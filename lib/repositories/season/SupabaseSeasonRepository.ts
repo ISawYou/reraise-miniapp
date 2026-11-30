@@ -118,4 +118,8 @@ export class SupabaseSeasonRepository implements SeasonRepository {
       throw new Error(error.message);
     }
   }
+
+  async createNextSeason(): Promise<never> {
+    throw new Error("Атомарное создание следующего сезона доступно только при DATABASE_PROVIDER=postgres");
+  }
 }

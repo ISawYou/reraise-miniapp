@@ -7,6 +7,14 @@ import {
   validateSeasonRanges,
 } from "@/lib/season-resolver";
 import type { SeasonFullRow } from "@/lib/repositories/season/SeasonRepository";
+import {
+  buildSeasonTransitionSeasons,
+  findMatchingInactiveNextSeason,
+  planUpcomingSeasonAssignments,
+  type SeasonTransitionInput,
+  type SeasonTransitionPreview,
+  type SeasonTransitionPlan,
+} from "@/lib/season-transition";
 
 const NUMBER_ONE_CODE = "number_one";
 
@@ -87,6 +95,38 @@ export type SeasonWriteInput = {
   start_date: string;
   end_date: string | null;
 };
+
+// Read-only preview for the atomic "create next season" workflow. It uses
+// the same canonical resolver as the write path and includes the tournament
+// title/id/date in every unresolved item so the administrator can correct the
+// final candidate before applying it.
+export async function previewNextSeason(
+  input: SeasonTransitionInput
+): Promise<SeasonTransitionPreview> {
+  const [existing, upcoming] = await Promise.all([
+    seasonRepository.listAll(),
+    tournamentRepository.listExcludingStatus("completed"),
+  ]);
+  const existingNext = findMatchingInactiveNextSeason(existing, input);
+  const seasons = buildSeasonTransitionSeasons(
+    existing,
+    input,
+    existingNext?.id ?? "candidate",
+    existingNext?.created_at
+  );
+  const plan = planUpcomingSeasonAssignments(seasons, upcoming);
+  return { seasons, plan };
+}
+
+// The Postgres repository performs the final validation again under row locks
+// and applies season + tournament assignments in one serializable transaction.
+// This is deliberately separate from createSeason/updateSeason, whose legacy
+// independent writes remain available for ordinary single-record edits.
+export async function createNextSeason(
+  input: SeasonTransitionInput
+): Promise<{ season: SeasonFullRow; plan: SeasonTransitionPlan }> {
+  return seasonRepository.createNextSeason(input);
+}
 
 // Super-Admin-only (route-level, same as listSeasonsAdmin). Validates the
 // FULL resulting season set (existing + this new one) before writing --
