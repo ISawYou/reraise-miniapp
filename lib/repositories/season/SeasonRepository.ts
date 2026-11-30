@@ -37,6 +37,11 @@ export type SeasonCreateInput = {
 
 export type SeasonUpdateInput = Partial<Pick<SeasonFullRow, "title" | "start_date" | "end_date">>;
 
+import type {
+  SeasonTransitionInput,
+  SeasonTransitionPlan,
+} from "@/lib/season-transition";
+
 export interface SeasonRepository {
   // Returns null both on a genuine "not found" (0 rows) and lets the
   // caller decide what error/response to produce — every one of today's
@@ -70,4 +75,11 @@ export interface SeasonRepository {
   // a prior, partially-failed attempt -- see features/seasons.ts::
   // rolloverSeason).
   setActivePair(deactivateId: string | null, activateId: string): Promise<void>;
+
+  // The only safe path for preparing the next season: Postgres implementations
+  // update the current range, create the inactive next season, validate all
+  // upcoming dates and reconcile their season_id values in one transaction.
+  createNextSeason(
+    input: SeasonTransitionInput
+  ): Promise<{ season: SeasonFullRow; plan: SeasonTransitionPlan }>;
 }

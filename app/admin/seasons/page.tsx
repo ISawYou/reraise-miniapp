@@ -24,6 +24,14 @@ type ResyncResult = {
   unresolved: Array<{ tournamentId: string; reason: string }>;
 };
 
+type TransitionPreview = {
+  seasons: SeasonRow[];
+  plan: {
+    reassignments: Array<{ tournamentId: string; fromSeasonId: string | null; toSeasonId: string }>;
+    unresolved: Array<{ tournamentId: string; title: string; startAt: string; reason: string }>;
+  };
+};
+
 function statusLabel(season: SeasonRow, seasons: SeasonRow[]) {
   if (season.is_active) return "Активный";
   // "Закрытый" (finalized) vs "Будущий" (not yet started) -- both are
@@ -47,6 +55,14 @@ export default function AdminSeasonsPage() {
   const [createTitle, setCreateTitle] = useState("");
   const [createStart, setCreateStart] = useState("");
   const [createEnd, setCreateEnd] = useState("");
+
+  const [showNextTransition, setShowNextTransition] = useState(false);
+  const [transitionCurrentId, setTransitionCurrentId] = useState("");
+  const [transitionCurrentEnd, setTransitionCurrentEnd] = useState("");
+  const [transitionTitle, setTransitionTitle] = useState("");
+  const [transitionStart, setTransitionStart] = useState("");
+  const [transitionEnd, setTransitionEnd] = useState("");
+  const [transitionPreview, setTransitionPreview] = useState<TransitionPreview | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -176,6 +192,95 @@ export default function AdminSeasonsPage() {
     }
   }
 
+  function openNextSeasonTransition() {
+    const current = activeSeason;
+    if (current) {
+      setTransitionCurrentId(current.id);
+      setTransitionCurrentEnd(current.end_date ?? "");
+      if (!transitionStart && current.end_date) {
+        const [year, month, day] = current.end_date.split("-").map(Number);
+        const next = new Date(Date.UTC(year, month - 1, day + 1));
+        setTransitionStart(next.toISOString().slice(0, 10));
+      }
+    }
+    setTransitionPreview(null);
+    setShowNextTransition(true);
+    setError(null);
+    setMessage(null);
+  }
+
+  function transitionBody() {
+    return {
+      currentSeasonId: transitionCurrentId,
+      currentEndDate: transitionCurrentEnd,
+      next: {
+        title: transitionTitle,
+        start_date: transitionStart,
+        end_date: transitionEnd || null,
+      },
+    };
+  }
+
+  async function handlePreviewNextSeason() {
+    if (!transitionCurrentId || !transitionCurrentEnd || !transitionTitle.trim() || !transitionStart) {
+      setError("Укажите текущий сезон, его дату окончания, название и дату начала следующего сезона");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await fetchAdminJson<{ preview: TransitionPreview }>("/api/admin/seasons/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preview", ...transitionBody() }),
+      });
+      setTransitionPreview(data.preview);
+    } catch (err) {
+      setTransitionPreview(null);
+      setError(err instanceof Error ? err.message : "Не удалось проверить конфигурацию сезонов");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApplyNextSeason() {
+    if (!transitionPreview) {
+      setError("Сначала выполните предварительную проверку");
+      return;
+    }
+    if (transitionPreview.plan.unresolved.length > 0) {
+      setError("Исправьте турниры без однозначного сезона перед применением");
+      return;
+    }
+    if (!confirm("Создать следующий сезон и переназначить предстоящие турниры? Новый сезон останется неактивным.")) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await fetchAdminJson<{
+        season: SeasonRow;
+        plan: TransitionPreview["plan"];
+      }>("/api/admin/seasons/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "apply", confirmed: true, ...transitionBody() }),
+      });
+      setMessage(
+        `Сезон "${data.season.title}" создан. Он не активирован; переназначено турниров: ${data.plan.reassignments.length}.`
+      );
+      setShowNextTransition(false);
+      setTransitionPreview(null);
+      await loadSeasons();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось создать следующий сезон");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRollover(currentSeasonId: string) {
     if (!rolloverNextId) {
       setError("Выберите следующий сезон");
@@ -220,6 +325,13 @@ export default function AdminSeasonsPage() {
     ? sortedSeasons.filter((s) => !s.is_active && s.start_date > activeSeason.start_date)
     : [];
 
+  useEffect(() => {
+    if (activeSeason && !transitionCurrentId) {
+      setTransitionCurrentId(activeSeason.id);
+      setTransitionCurrentEnd(activeSeason.end_date ?? "");
+    }
+  }, [activeSeason, transitionCurrentId]);
+
   if (!accessChecked || loading) {
     return (
       <main className="min-h-screen bg-black px-4 py-6 text-white">
@@ -251,16 +363,26 @@ export default function AdminSeasonsPage() {
       <div className="mx-auto max-w-3xl">
         <BackButton href="/admin" className="mb-4" />
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <h1 className="text-2xl font-bold">Сезоны</h1>
-          <button
-            type="button"
-            onClick={handleResync}
-            disabled={busy}
-            className="rounded-lg border border-white/10 px-3 py-2 text-xs text-white/70 disabled:opacity-50"
-          >
-            Пересчитать предстоящие турниры
-          </button>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+            <button
+              type="button"
+              onClick={openNextSeasonTransition}
+              disabled={busy || !activeSeason}
+              className="rounded-lg border border-yellow-500/30 px-3 py-2 text-xs text-yellow-300 disabled:opacity-50"
+            >
+              Создать следующий сезон
+            </button>
+            <button
+              type="button"
+              onClick={handleResync}
+              disabled={busy}
+              className="rounded-lg border border-white/10 px-3 py-2 text-xs text-white/70 disabled:opacity-50"
+            >
+              Пересчитать предстоящие турниры
+            </button>
+          </div>
         </div>
         <p className="mt-2 text-sm text-white/70">
           Даты сезонов видны только администраторам. Игрокам показывается только название сезона.
@@ -275,6 +397,135 @@ export default function AdminSeasonsPage() {
           <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
             {error}
           </div>
+        ) : null}
+
+        {showNextTransition ? (
+          <section className="mt-6 rounded-2xl border border-yellow-500/25 bg-yellow-500/5 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-yellow-100">Создать следующий сезон</h2>
+                <p className="mt-1 text-xs leading-5 text-white/65">
+                  Сначала задайте итоговую конфигурацию. Текущий сезон останется активным, а новый — неактивным;
+                  эта операция не завершает сезон и не начисляет достижения.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNextTransition(false)}
+                className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-white/65"
+              >
+                Закрыть
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="text-xs text-white/65">
+                Текущий сезон
+                <select
+                  value={transitionCurrentId}
+                  onChange={(e) => {
+                    setTransitionCurrentId(e.target.value);
+                    const selected = sortedSeasons.find((season) => season.id === e.target.value);
+                    setTransitionCurrentEnd(selected?.end_date ?? "");
+                    setTransitionPreview(null);
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
+                >
+                  <option value="">Выберите активный сезон</option>
+                  {sortedSeasons.filter((season) => season.is_active).map((season) => (
+                    <option key={season.id} value={season.id}>{season.title}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-white/65">
+                Дата окончания текущего сезона
+                <input
+                  type="date"
+                  value={transitionCurrentEnd}
+                  onChange={(e) => { setTransitionCurrentEnd(e.target.value); setTransitionPreview(null); }}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none"
+                />
+              </label>
+              <label className="text-xs text-white/65">
+                Название следующего сезона
+                <input
+                  type="text"
+                  value={transitionTitle}
+                  onChange={(e) => { setTransitionTitle(e.target.value); setTransitionPreview(null); }}
+                  placeholder="TVER POKER CHAMPIONSHIP - WINTER 2026/27"
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none"
+                />
+              </label>
+              <label className="text-xs text-white/65">
+                Начало следующего сезона
+                <input
+                  type="date"
+                  value={transitionStart}
+                  onChange={(e) => { setTransitionStart(e.target.value); setTransitionPreview(null); }}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none"
+                />
+              </label>
+              <label className="text-xs text-white/65 sm:col-span-2">
+                Окончание следующего сезона (необязательно)
+                <input
+                  type="date"
+                  value={transitionEnd}
+                  onChange={(e) => { setTransitionEnd(e.target.value); setTransitionPreview(null); }}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handlePreviewNextSeason}
+                className="rounded-lg border border-yellow-500/40 px-3 py-2 text-xs font-semibold text-yellow-200 disabled:opacity-60"
+              >
+                Проверить конфигурацию
+              </button>
+              <button
+                type="button"
+                disabled={busy || !transitionPreview || transitionPreview.plan.unresolved.length > 0}
+                onClick={handleApplyNextSeason}
+                className="rounded-lg bg-yellow-500 px-3 py-2 text-xs font-semibold text-black disabled:opacity-50"
+              >
+                Создать и переназначить атомарно
+              </button>
+            </div>
+
+            {transitionPreview ? (
+              <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-black/25 p-3 text-xs">
+                <p className="font-semibold text-white/85">Предварительный результат</p>
+                <div className="space-y-1 text-white/65">
+                  {transitionPreview.seasons.map((season) => (
+                    <p key={season.id}>
+                      {season.title}: {season.start_date} — {season.end_date ?? "открытый диапазон"}
+                      {season.is_active ? " · активен" : " · неактивен"}
+                    </p>
+                  ))}
+                </div>
+                <p className="text-white/65">
+                  Переназначений турниров: {transitionPreview.plan.reassignments.length}
+                </p>
+                {transitionPreview.plan.unresolved.length > 0 ? (
+                  <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-red-200">
+                    <p className="font-semibold">Нерешаемые турниры — операция не будет применена:</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {transitionPreview.plan.unresolved.map((item) => (
+                        <li key={item.tournamentId}>
+                          {item.title} · {item.tournamentId} · {item.startAt}: {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-emerald-200">Все предстоящие турниры разрешаются ровно в один сезон.</p>
+                )}
+              </div>
+            ) : null}
+          </section>
         ) : null}
 
         <div className="mt-6 space-y-3">
