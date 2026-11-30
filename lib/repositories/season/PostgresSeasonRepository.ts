@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { seasons, tournaments } from "@/lib/db/schema";
 import {
   buildSeasonTransitionSeasons,
+  findMatchingInactiveNextSeason,
   planUpcomingSeasonAssignments,
   rejectIfSeasonTransitionUnresolved,
   type SeasonTransitionInput,
@@ -37,6 +38,8 @@ function toFullRow(row: typeof seasons.$inferSelect): SeasonFullRow {
 // already threw on error, and Drizzle throws natively on the same failure —
 // no compensation needed for this one.
 export class PostgresSeasonRepository implements SeasonRepository {
+  constructor(private readonly afterSeasonWrite?: () => void) {}
+
   async findActive(): Promise<SeasonRow | null> {
     const [row] = await db
       .select({ id: seasons.id, title: seasons.title, is_active: seasons.isActive })
@@ -128,19 +131,7 @@ export class PostgresSeasonRepository implements SeasonRepository {
       const current = existing.find((season) => season.id === input.currentSeasonId);
       if (!current) throw new Error(`Текущий сезон "${input.currentSeasonId}" не найден`);
 
-      const matchingNext = existing.filter(
-        (season) =>
-          season.id !== current.id &&
-          !season.is_active &&
-          season.title === input.next.title.trim() &&
-          season.start_date === input.next.start_date &&
-          season.end_date === input.next.end_date
-      );
-      if (matchingNext.length > 1) {
-        throw new Error("Найдено несколько одинаковых будущих сезонов; операция остановлена");
-      }
-
-      const existingNext = matchingNext[0];
+      const existingNext = findMatchingInactiveNextSeason(existing, input);
       const candidateSeasons = buildSeasonTransitionSeasons(
         existing,
         input,
@@ -186,6 +177,7 @@ export class PostgresSeasonRepository implements SeasonRepository {
         if (!inserted) throw new Error("Не удалось создать следующий сезон");
         season = toFullRow(inserted);
       }
+      this.afterSeasonWrite?.();
 
       const targetId = season.id;
       for (const reassignment of plan.reassignments) {

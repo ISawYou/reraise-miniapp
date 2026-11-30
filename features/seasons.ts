@@ -9,6 +9,7 @@ import {
 import type { SeasonFullRow } from "@/lib/repositories/season/SeasonRepository";
 import {
   buildSeasonTransitionSeasons,
+  findMatchingInactiveNextSeason,
   planUpcomingSeasonAssignments,
   type SeasonTransitionInput,
   type SeasonTransitionPreview,
@@ -106,7 +107,13 @@ export async function previewNextSeason(
     seasonRepository.listAll(),
     tournamentRepository.listExcludingStatus("completed"),
   ]);
-  const seasons = buildSeasonTransitionSeasons(existing, input);
+  const existingNext = findMatchingInactiveNextSeason(existing, input);
+  const seasons = buildSeasonTransitionSeasons(
+    existing,
+    input,
+    existingNext?.id ?? "candidate",
+    existingNext?.created_at
+  );
   const plan = planUpcomingSeasonAssignments(seasons, upcoming);
   return { seasons, plan };
 }

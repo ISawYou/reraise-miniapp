@@ -50,6 +50,24 @@ export class SeasonTransitionRejectedError extends Error {
     this.name = "SeasonTransitionRejectedError";
   }
 }
+
+export function findMatchingInactiveNextSeason(
+  existing: SeasonFullRow[],
+  input: SeasonTransitionInput
+): SeasonFullRow | undefined {
+  const matching = existing.filter(
+    (season) =>
+      season.id !== input.currentSeasonId &&
+      !season.is_active &&
+      season.title === input.next.title.trim() &&
+      season.start_date === input.next.start_date &&
+      season.end_date === input.next.end_date
+  );
+  if (matching.length > 1) {
+    throw new Error("Найдено несколько одинаковых будущих сезонов; операция остановлена");
+  }
+  return matching[0];
+}
 export function buildSeasonTransitionSeasons(
   existing: SeasonFullRow[],
   input: SeasonTransitionInput,

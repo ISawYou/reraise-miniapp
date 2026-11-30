@@ -1,0 +1,82 @@
+name: Season Transition Verification
+
+on:
+  push:
+    branches: [fix/season-transition]
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/admin/seasons/**"
+      - "app/api/admin/seasons/**"
+      - "features/seasons.ts"
+      - "lib/season-transition.ts"
+      - "lib/repositories/season/**"
+      - "features/__tests__/season-transition*"
+      - "lib/__tests__/season-transition.test.ts"
+      - "lib/db/migrations/**"
+      - ".github/workflows/season-transition-verification.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Apply the real migration chain
+        run: npm run db:migrate
+      - name: Verify migration journal and disposable schema
+        run: |
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          import { readFileSync } from "node:fs";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          try {
+            const [row] = await sql`SELECT COUNT(*)::int AS count FROM drizzle.__drizzle_migrations`;
+            if (row.count !== journal.entries.length) throw new Error(`Applied migrations ${row.count} != journal entries ${journal.entries.length}`);
+            const [seasons] = await sql`SELECT to_regclass('public.seasons')::text AS name`;
+            const [tournaments] = await sql`SELECT to_regclass('public.tournaments')::text AS name`;
+            if (seasons.name !== "seasons" || tournaments.name !== "tournaments") throw new Error("Season schema missing");
+            console.log(`DISPOSABLE POSTGRES PASS: ${row.count} migrations, seasons/tournaments present`);
+          } finally { await sql.end(); }
+          NODE
+      - name: Season unit and real PostgreSQL integration tests
+        env:
+          RERAISE_SEASON_TRANSITION_POSTGRES: "true"
+        run: >-
+          npx vitest run
+          lib/__tests__/season-transition.test.ts
+          features/__tests__/season-transition-preview.test.ts
+          features/__tests__/season-transition.postgres.test.ts
+      - name: TypeScript and scoped lint
+        run: |
+          npx tsc --noEmit
+          npx eslint app/admin/seasons/page.tsx app/api/admin/seasons/next/route.ts features/seasons.ts lib/season-transition.ts lib/repositories/season/SeasonRepository.ts lib/repositories/season/PostgresSeasonRepository.ts lib/repositories/season/SupabaseSeasonRepository.ts lib/__tests__/season-transition.test.ts features/__tests__/season-transition-preview.test.ts features/__tests__/season-transition.postgres.test.ts
+      - name: Production build
+        run: npm run build
