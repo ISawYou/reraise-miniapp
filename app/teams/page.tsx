@@ -77,7 +77,7 @@ type MyTeamState = {
   is_captain: boolean;
 };
 
-type PublicSeason = { id: string; title: string; isActive: boolean };
+type PublicSeason = { id: string; title: string; isActive: boolean; isArchived?: boolean };
 
 type TopTab = "rating" | "my-team";
 type RatingMode = "current" | "all_time" | "archive";
@@ -349,7 +349,7 @@ function TeamsPageContent() {
               >
                 <option value="">Выберите сезон</option>
                 {seasons
-                  .filter((s) => !s.isActive)
+                  .filter((s) => !s.isActive && s.isArchived !== false)
                   .map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.title}

@@ -24,11 +24,19 @@ type LeaderboardRow = {
   telegram_avatar_url: string | null;
   custom_avatar_url: string | null;
   rating: number;
+  officialRank?: number;
   // Current-mode leaderboard rows only -- see
   // features/leaderboard.ts::getOfficialSeasonLeaderboardWithMovement.
   // Absent for all-time rows and for "Вне зачёта" rows -- callers never
   // render movement for either.
   rankMovement?: RankMovement;
+};
+
+type PublicSeason = {
+  id: string;
+  title: string;
+  isActive: boolean;
+  isArchived: boolean;
 };
 
 // Archive was removed from this player-facing screen only (RELEASE C1) --
@@ -39,7 +47,7 @@ type LeaderboardRow = {
 type Mode = "current" | "all-time" | "statistics";
 
 const MODE_LABEL: Record<Mode, string> = {
-  current: "Текущий сезон",
+  current: "Сезоны",
   "all-time": "Всё время",
   statistics: "Статистика",
 };
@@ -107,10 +115,12 @@ function RankRow({
 function YourPositionCard({
   standing,
   isAllTime = false,
+  isArchive = false,
   rankMovement,
 }: {
   standing: { rank: number | null; points: number; isOutOfCompetition: boolean };
   isAllTime?: boolean;
+  isArchive?: boolean;
   // Current mode only -- reuses the same movement already computed for
   // this player's leaderboard row (see LeaderboardPage below); never
   // recalculated here. Omitted entirely for all-time, and for an OOC
@@ -125,14 +135,14 @@ function YourPositionCard({
           <p className="text-lg font-bold text-white">
             {standing.isOutOfCompetition ? "Вне зачёта" : standing.rank ? `#${standing.rank}` : "Пока без позиции"}
           </p>
-          {!isAllTime && !standing.isOutOfCompetition ? (
+          {!isAllTime && !isArchive && !standing.isOutOfCompetition ? (
             <RankMovementBadge movement={rankMovement} />
           ) : null}
         </div>
       </div>
       <div className="text-right">
         <p className="text-xs font-medium uppercase tracking-wide text-white/50">
-          {isAllTime ? "Очков за всё время" : "Очки"}
+          {isAllTime ? "Очков за всё время" : isArchive ? "Итоговые очки" : "Очки"}
         </p>
         <p className="mt-1 text-lg font-bold text-[#f0d38a] tabular-nums">{standing.points}</p>
       </div>
@@ -185,12 +195,14 @@ function LeaderboardBody({
   outOfCompetition,
   currentPlayerId,
   showTopNine,
+  topNineLabel = "ТОП-9 → Финал месяца",
   emptyMessage,
 }: {
   rows: LeaderboardRow[];
   outOfCompetition: LeaderboardRow[];
   currentPlayerId: string | null;
   showTopNine: boolean;
+  topNineLabel?: string;
   emptyMessage: string;
 }) {
   if (rows.length === 0 && outOfCompetition.length === 0) {
@@ -207,14 +219,14 @@ function LeaderboardBody({
 
       {showTopNine && rows.length > 0 ? (
         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#8fa8ff]/20 bg-[#667eea]/10 px-3 py-1.5 text-xs font-medium text-[#bdc9ff]">
-          ТОП-9 → Финал месяца
+          {topNineLabel}
         </div>
       ) : null}
 
       {rest.length > 0 ? (
         <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
           {rest.map((row, index) => (
-            <RankRow key={row.player_id} row={row} rank={index + 4} currentPlayerId={currentPlayerId} />
+            <RankRow key={row.player_id} row={row} rank={row.officialRank ?? index + 4} currentPlayerId={currentPlayerId} />
           ))}
         </div>
       ) : null}
@@ -241,6 +253,7 @@ function FollowingView({
   onRetry,
   standing,
   rankMovement,
+  scopeLabel,
 }: {
   rows: LeaderboardRow[];
   outOfCompetition: LeaderboardRow[];
@@ -253,6 +266,7 @@ function FollowingView({
   onRetry: () => void;
   standing: { rank: number | null; points: number; isOutOfCompetition: boolean };
   rankMovement?: RankMovement;
+  scopeLabel: string;
 }) {
   let body: ReactNode;
   let showYourPosition = false;
@@ -262,7 +276,7 @@ function FollowingView({
   } else if (!currentPlayerId) {
     // Signed out: nobody to look up, and nothing to log in for -- just the
     // empty state, no request was made.
-    body = <EmptyState title="Вы пока ни на кого не подписаны" />;
+      body = <EmptyState title="Вы пока ни на кого не подписаны" />;
   } else if (error) {
     body = (
       <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
@@ -280,7 +294,7 @@ function FollowingView({
   } else {
     const filtered = filterFollowingStandings(rows, outOfCompetition, currentPlayerId, followingIds);
     if (filtered.ranked.length === 0 && filtered.outOfCompetition.length === 0) {
-      body = <EmptyState title="У ваших подписок пока нет результатов в этом сезоне" />;
+      body = <EmptyState title={`У ваших подписок пока нет результатов ${scopeLabel}`} />;
       showYourPosition = true;
     } else {
       const viewerListed =
@@ -305,7 +319,7 @@ function FollowingView({
           <OutOfCompetitionSection rows={filtered.outOfCompetition} currentPlayerId={currentPlayerId} />
           {followedWithResults === 0 ? (
             <p className="mt-3 text-center text-sm text-white/60" data-testid="following-no-results">
-              У ваших подписок пока нет результатов в этом сезоне
+              У ваших подписок пока нет результатов {scopeLabel}
             </p>
           ) : null}
         </>
@@ -345,6 +359,19 @@ export default function LeaderboardPage() {
   const [currentOOC, setCurrentOOC] = useState<LeaderboardRow[]>([]);
   const [currentLoading, setCurrentLoading] = useState(true);
   const [currentError, setCurrentError] = useState<string | null>(null);
+  const [seasons, setSeasons] = useState<PublicSeason[]>([]);
+  const [seasonsError, setSeasonsError] = useState<string | null>(null);
+  const [activeSeasonId, setActiveSeasonId] = useState<string | null>(null);
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
+  const [archiveRows, setArchiveRows] = useState<LeaderboardRow[]>([]);
+  const [archiveOOC, setArchiveOOC] = useState<LeaderboardRow[]>([]);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [archiveRetryNonce, setArchiveRetryNonce] = useState(0);
+  const archiveCacheRef = useRef(
+    new Map<string, { title: string; leaderboard: LeaderboardRow[]; outOfCompetition: LeaderboardRow[] }>()
+  );
+  const seasonRequestRef = useRef(0);
 
   const [allTimeRows, setAllTimeRows] = useState<LeaderboardRow[]>([]);
   const [allTimeLoading, setAllTimeLoading] = useState(false);
@@ -369,6 +396,31 @@ export default function LeaderboardPage() {
       .then((p) => setCurrentPlayerId(p.id))
       .catch(() => setCurrentPlayerId(null))
       .finally(() => setPlayerResolved(true));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/leaderboard/seasons")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Не удалось загрузить сезоны");
+        return (await response.json()) as { seasons: PublicSeason[] };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const available = (data.seasons ?? []).filter((season) => season.isActive || season.isArchived);
+        const active = available.find((season) => season.isActive);
+        setSeasons(available);
+        if (active) {
+          setActiveSeasonId(active.id);
+          setSelectedSeasonId((previous) => previous ?? active.id);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setSeasonsError(err instanceof Error ? err.message : "Не удалось загрузить сезоны");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Lazy: nothing is requested until "Подписки" is selected, never for a
@@ -411,6 +463,8 @@ export default function LeaderboardPage() {
           outOfCompetition?: LeaderboardRow[];
         };
         setSeasonTitle(data.season?.title?.trim() || "Активный сезон");
+        setActiveSeasonId(data.season?.id ?? null);
+        setSelectedSeasonId((previous) => previous ?? data.season?.id ?? null);
         setCurrentRows(data.leaderboard ?? []);
         setCurrentOOC(data.outOfCompetition ?? []);
       } catch (err) {
@@ -421,6 +475,56 @@ export default function LeaderboardPage() {
     }
     load();
   }, []);
+
+  useEffect(() => {
+    if (mode !== "current" || !selectedSeasonId || selectedSeasonId === activeSeasonId) return;
+    const cached = archiveCacheRef.current.get(selectedSeasonId);
+    if (cached) {
+      setArchiveRows(cached.leaderboard);
+      setArchiveOOC(cached.outOfCompetition);
+      setArchiveError(null);
+      setArchiveLoading(false);
+      return;
+    }
+
+    const requestId = ++seasonRequestRef.current;
+    let cancelled = false;
+    setArchiveLoading(true);
+    setArchiveError(null);
+    setArchiveRows([]);
+    setArchiveOOC([]);
+    fetch(`/api/leaderboard/archive/${encodeURIComponent(selectedSeasonId)}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(response.status === 404 ? "Сезон не найден" : "Ошибка загрузки архива рейтинга");
+        return (await response.json()) as {
+          season: { title: string };
+          leaderboard: LeaderboardRow[];
+          outOfCompetition?: LeaderboardRow[];
+        };
+      })
+      .then((data) => {
+        if (cancelled || requestId !== seasonRequestRef.current) return;
+        const value = {
+          title: data.season.title,
+          leaderboard: data.leaderboard ?? [],
+          outOfCompetition: data.outOfCompetition ?? [],
+        };
+        archiveCacheRef.current.set(selectedSeasonId, value);
+        setArchiveRows(value.leaderboard);
+        setArchiveOOC(value.outOfCompetition);
+      })
+      .catch((err: unknown) => {
+        if (cancelled || requestId !== seasonRequestRef.current) return;
+        setArchiveError(err instanceof Error ? err.message : "Ошибка загрузки архива рейтинга");
+      })
+      .finally(() => {
+        if (!cancelled && requestId === seasonRequestRef.current) setArchiveLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, selectedSeasonId, activeSeasonId, archiveRetryNonce]);
 
   useEffect(() => {
     if (mode !== "all-time" || allTimeLoaded || allTimeLoading) return;
@@ -460,9 +564,16 @@ export default function LeaderboardPage() {
     load();
   }, [mode, statisticMetric, statisticsCache]);
 
+  const selectedSeason = seasons.find((season) => season.id === selectedSeasonId) ?? null;
+  const selectedArchive = Boolean(selectedSeason && !selectedSeason.isActive);
+  const displayedRows = selectedArchive ? archiveRows : currentRows;
+  const displayedOOC = selectedArchive ? archiveOOC : currentOOC;
+  const displayedLoading = selectedArchive ? archiveLoading : currentLoading;
+  const displayedError = selectedArchive ? archiveError : currentError;
+  const displayedTitle = selectedArchive ? selectedSeason?.title ?? seasonTitle : seasonTitle;
   const currentStanding = resolvePlayerStanding(
-    currentRows.map((row, index) => ({ player_id: row.player_id, officialRank: index + 1, rating: row.rating })),
-    currentOOC,
+    displayedRows.map((row, index) => ({ player_id: row.player_id, officialRank: index + 1, rating: row.rating })),
+    displayedOOC,
     currentPlayerId
   );
   const allTimeStanding = resolvePlayerStanding(
@@ -474,9 +585,9 @@ export default function LeaderboardPage() {
   // recalculated client-side (task: reuse the same movement data already
   // returned for leaderboard rows). Undefined for an OOC/unranked player,
   // same as any other row without a rankMovement field.
-  const currentPlayerRankMovement = currentRows.find(
+  const currentPlayerRankMovement = !selectedArchive ? displayedRows.find(
     (row) => row.player_id === currentPlayerId
-  )?.rankMovement;
+  )?.rankMovement : undefined;
 
   const statisticRows = statisticsCache[statisticMetric] ?? [];
 
@@ -518,6 +629,28 @@ export default function LeaderboardPage() {
 
         {mode === "current" ? (
           <>
+            <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+              <label className="block text-xs font-medium uppercase tracking-wide text-white/45" htmlFor="rating-season">
+                Сезон
+              </label>
+              <select
+                id="rating-season"
+                aria-label="Выбор сезона рейтинга"
+                value={selectedSeasonId ?? ""}
+                onChange={(event) => {
+                  setSelectedSeasonId(event.target.value || activeSeasonId);
+                  setCurrentView("all");
+                }}
+                className="mt-1.5 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-sm text-white outline-none"
+              >
+                {seasons.map((season) => (
+                  <option key={season.id} value={season.id}>
+                    {season.title}{season.isActive ? " — текущий" : " — завершён"}
+                  </option>
+                ))}
+              </select>
+              {seasonsError ? <p className="mt-2 text-xs text-amber-200">{seasonsError}</p> : null}
+            </div>
             <div className="mb-4 flex gap-2" role="group" aria-label="Фильтр рейтинга сезона">
               {(
                 [
@@ -540,18 +673,33 @@ export default function LeaderboardPage() {
                 </button>
               ))}
             </div>
-            <p className="mb-3 text-sm font-medium text-white/70">{currentLoading ? "Загружаем..." : seasonTitle}</p>
+            <p className="mb-1 text-sm font-medium text-white/70">{displayedLoading ? "Загружаем..." : displayedTitle}</p>
+            {selectedArchive ? <p className="mb-3 text-xs text-[#f0d38a]">Итоговый рейтинг</p> : null}
             {currentView === "following" ? (
               <p className="-mt-1 mb-3 text-xs text-white/50">Игроки, на которых вы подписаны</p>
             ) : null}
-            {currentError ? (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{currentError}</div>
-            ) : currentLoading ? (
+            {displayedError ? (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+                <p>{displayedError}</p>
+                {selectedArchive ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedSeasonId) archiveCacheRef.current.delete(selectedSeasonId);
+                      setArchiveRetryNonce((value) => value + 1);
+                    }}
+                    className="mt-2 text-xs underline"
+                  >
+                    Повторить
+                  </button>
+                ) : null}
+              </div>
+            ) : displayedLoading ? (
               <p className="text-sm text-white/60">Загружаем рейтинг...</p>
             ) : currentView === "following" ? (
               <FollowingView
-                rows={currentRows}
-                outOfCompetition={currentOOC}
+                rows={displayedRows}
+                outOfCompetition={displayedOOC}
                 currentPlayerId={currentPlayerId}
                 playerResolved={playerResolved}
                 followingIds={followingIds && followingIds.playerId === currentPlayerId ? followingIds.ids : null}
@@ -559,18 +707,20 @@ export default function LeaderboardPage() {
                 onRetry={() => setFollowingError(null)}
                 standing={currentStanding}
                 rankMovement={currentPlayerRankMovement}
+                scopeLabel={selectedArchive ? "в этом архиве" : "в этом сезоне"}
               />
             ) : (
               <>
                 <LeaderboardBody
-                  rows={currentRows}
-                  outOfCompetition={currentOOC}
+                  rows={displayedRows}
+                  outOfCompetition={displayedOOC}
                   currentPlayerId={currentPlayerId}
                   showTopNine
-                  emptyMessage="Рейтинг сезона начнётся после первого завершённого турнира"
+                  topNineLabel={selectedArchive ? "Итоговый ТОП-9 сезона" : undefined}
+                  emptyMessage={selectedArchive ? "В этом сезоне ещё нет официальных результатов" : "Рейтинг сезона начнётся после первого завершённого турнира"}
                 />
                 {currentPlayerId ? (
-                  <YourPositionCard standing={currentStanding} rankMovement={currentPlayerRankMovement} />
+                  <YourPositionCard standing={currentStanding} isArchive={selectedArchive} rankMovement={currentPlayerRankMovement} />
                 ) : null}
               </>
             )}

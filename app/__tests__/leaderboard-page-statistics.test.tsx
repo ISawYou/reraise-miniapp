@@ -1,5 +1,5 @@
-// RELEASE C1: verifies the player-facing Rating screen's tab rewiring --
-// Archive removed, Current/All-time behavior unchanged, Statistics tab
+// Verifies the player-facing Rating screen's three-tab structure --
+// season history restored, All-time behavior unchanged, Statistics tab
 // wired to the new shared endpoint. Same render convention as
 // app/__tests__/home-carousel-lazy-loading.test.tsx (raw react-dom/client,
 // not a testing-library dependency this repo doesn't have).
@@ -84,7 +84,7 @@ function modeButtons(): HTMLButtonElement[] {
   // The mode selector is the only button group with exactly these three
   // labels rendered as sibling buttons at the top of the page.
   return Array.from(container.querySelectorAll("button")).filter((btn) =>
-    ["Текущий сезон", "Всё время", "Статистика"].includes(btn.textContent ?? "")
+    ["Сезоны", "Всё время", "Статистика"].includes(btn.textContent ?? "")
   );
 }
 
@@ -106,14 +106,14 @@ async function renderPage() {
 }
 
 describe("Rating screen tabs (RELEASE C1)", () => {
-  it("shows exactly Текущий сезон / Всё время / Статистика -- Архив is gone", async () => {
+  it("shows exactly Сезоны / Всё время / Статистика", async () => {
     await renderPage();
     const labels = modeButtons().map((b) => b.textContent);
-    expect(labels).toEqual(["Текущий сезон", "Всё время", "Статистика"]);
+    expect(labels).toEqual(["Сезоны", "Всё время", "Статистика"]);
     expect(container.textContent).not.toContain("Архив");
   });
 
-  it("Current (Текущий сезон) is unchanged: loads /api/leaderboard and renders the season row", async () => {
+  it("Current season is unchanged: loads /api/leaderboard and renders the season row", async () => {
     await renderPage();
     expect(fetchMock).toHaveBeenCalledWith("/api/leaderboard");
     expect(container.textContent).toContain("Alice");

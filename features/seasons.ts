@@ -26,11 +26,11 @@ export type PublicSeason = {
   id: string;
   title: string;
   isActive: boolean;
+  // Server-derived chronology flag. Future inactive seasons remain hidden
+  // from public archive selectors while historical inactive seasons remain
+  // available; dates themselves never leave the server.
+  isArchived: boolean;
 };
-
-function toPublicSeason(season: SeasonFullRow): PublicSeason {
-  return { id: season.id, title: season.title, isActive: season.is_active };
-}
 
 // Super-Admin-only (see app/api/admin/seasons/route.ts -- not on the
 // operator allowlist in lib/admin-permissions.ts, so middleware.ts denies
@@ -43,7 +43,14 @@ export async function listSeasonsAdmin(): Promise<SeasonFullRow[]> {
 // Player-safe listing -- for any future archive-season picker UI.
 export async function listSeasonsPublic(): Promise<PublicSeason[]> {
   const seasons = await listSeasonsAdmin();
-  return seasons.map(toPublicSeason);
+  const active = seasons.find((season) => season.is_active);
+  const archiveBoundary = active?.start_date ?? new Date().toISOString().slice(0, 10);
+  return [...seasons].sort((a, b) => b.start_date.localeCompare(a.start_date)).map((season) => ({
+    id: season.id,
+    title: season.title,
+    isActive: season.is_active,
+    isArchived: !season.is_active && season.start_date <= archiveBoundary,
+  }));
 }
 
 // THE canonical tournament -> season lookup (see lib/season-resolver.ts).

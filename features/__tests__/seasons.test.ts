@@ -544,15 +544,15 @@ describe("rolloverSeason", () => {
 });
 
 describe("listSeasonsPublic -- privacy", () => {
-  it("never includes start_date/end_date, only id/title/isActive", async () => {
+  it("never includes start_date/end_date and marks archive availability without exposing dates", async () => {
     mockSeasonRepository.listAll.mockResolvedValue([OPENING_SEASON, AUTUMN_SEASON]);
 
     const { listSeasonsPublic } = await import("@/features/seasons");
     const publicSeasons = await listSeasonsPublic();
 
     expect(publicSeasons).toEqual([
-      { id: "opening", title: "Открытие", isActive: true },
-      { id: "autumn", title: "Осень 2026", isActive: false },
+      { id: "autumn", title: "Осень 2026", isActive: false, isArchived: false },
+      { id: "opening", title: "Открытие", isActive: true, isArchived: false },
     ]);
     for (const season of publicSeasons) {
       expect(season).not.toHaveProperty("start_date");

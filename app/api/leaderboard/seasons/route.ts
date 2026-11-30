@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { listSeasonsPublic } from "@/features/seasons";
 
-// Public season list -- for an archive-season picker. Player-safe shape
-// only: id/title/isActive, never start_date/end_date (see
-// features/seasons.ts::PublicSeason and listSeasonsPublic).
+// Public season list -- for archive pickers. Player-safe shape only:
+// id/title/isActive plus server-derived isArchived; never start_date/end_date
+// (see features/seasons.ts::PublicSeason and listSeasonsPublic).
 export const dynamic = "force-dynamic";
 
 export async function GET() {

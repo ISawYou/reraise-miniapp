@@ -1,4 +1,4 @@
-// Batch E: the "Подписки" view inside «Текущий сезон» -- a client-side filter
+// Season history + the "Подписки" view inside «Сезоны» -- a client-side filter
 // of the official standings to "me + the players I follow", with OFFICIAL
 // ranks. Same render convention as leaderboard-page-statistics.test.tsx (raw
 // react-dom/client). Renders the REAL page, the REAL lib/follows-client.ts and
@@ -151,14 +151,14 @@ const idsCalls = () => fetchMock.mock.calls.filter(([url]) => /\/following\/ids$
 const text = () => container.textContent ?? "";
 
 describe("placement and defaults", () => {
-  it("A. the top-level tabs are still exactly Текущий сезон / Всё время / Статистика (no fourth «Подписки» tab)", async () => {
+  it("A. the top-level tabs are exactly Сезоны / Всё время / Статистика", async () => {
     await renderPage();
 
     const tabs = Array.from(container.querySelectorAll(".grid-cols-3 > button")).map((b) => b.textContent);
-    expect(tabs).toEqual(["Текущий сезон", "Всё время", "Статистика"]);
+    expect(tabs).toEqual(["Сезоны", "Всё время", "Статистика"]);
   });
 
-  it("B. inside «Текущий сезон» there is a secondary Все / Подписки selector", async () => {
+  it("B. inside «Сезоны» there is a secondary Все / Подписки selector", async () => {
     await renderPage();
 
     const group = container.querySelector('[role="group"]');
@@ -218,7 +218,7 @@ describe("loading following ids", () => {
     await renderPage();
     await click("Подписки");
     await click("Всё время");
-    await click("Текущий сезон");
+    await click("Сезоны");
 
     // The chosen view lives in page state like the statistics metric does.
     expect(buttonByText("Подписки")?.getAttribute("aria-pressed")).toBe("true");
@@ -626,7 +626,7 @@ describe("stale and concurrent requests", () => {
     expect(text()).toContain("1900");
     expect(container.querySelector('[role="group"]')).toBeNull();
 
-    await click("Текущий сезон");
+    await click("Сезоны");
     expect(names()).toEqual(["Bob", "Viewer", "Kate"]);
     expect(idsCalls()).toHaveLength(1);
   });
