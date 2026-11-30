@@ -1702,9 +1702,14 @@ export default function HomePage() {
                   {leaderboardLoading ? " " : getCompactLeaderboardSummary()}
                 </p>
                 {!leaderboardLoading && !currentPlayerLeaderboardRow && !currentPlayerOutOfCompetitionRow ? (
-                  <p className="mt-1 text-sm text-white/60">
-                    Сыграйте первый турнир, чтобы попасть в таблицу рейтинга
-                  </p>
+                  <>
+                    <p className="mt-1 text-sm text-white/60">
+                      Сыграйте первый турнир, чтобы попасть в таблицу рейтинга
+                    </p>
+                    <Link href="/leaderboard" className="mt-2 inline-flex text-sm font-medium text-[#d7b55a]">
+                      Итоги прошлых сезонов доступны в разделе Рейтинг →
+                    </Link>
+                  </>
                 ) : null}
               </div>
             </section>

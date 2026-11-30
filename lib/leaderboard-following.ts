@@ -23,7 +23,7 @@ export type FollowingStandings<T> = {
   outOfCompetition: T[];
 };
 
-export function filterFollowingStandings<T extends { player_id: string }>(
+export function filterFollowingStandings<T extends { player_id: string; officialRank?: number }>(
   rows: readonly T[],
   outOfCompetition: readonly T[],
   currentPlayerId: string | null,
@@ -39,7 +39,7 @@ export function filterFollowingStandings<T extends { player_id: string }>(
   return {
     // map FIRST (rank = position in the full official list), filter second.
     ranked: rows
-      .map((row, index): RankedStanding<T> => ({ row, rank: index + 1 }))
+      .map((row, index): RankedStanding<T> => ({ row, rank: row.officialRank ?? index + 1 }))
       .filter(({ row }) => isIncluded(row.player_id)),
     outOfCompetition: outOfCompetition.filter((row) => isIncluded(row.player_id)),
   };

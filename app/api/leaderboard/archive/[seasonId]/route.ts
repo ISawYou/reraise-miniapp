@@ -17,16 +17,15 @@ export async function GET(
   const { seasonId } = await context.params;
 
   try {
-    const [seasons, { leaderboard, outOfCompetition }] = await Promise.all([
-      listSeasonsPublic(),
-      getOfficialSeasonLeaderboard(seasonId),
-    ]);
+    const seasons = await listSeasonsPublic();
 
     const season = seasons.find((s) => s.id === seasonId);
 
-    if (!season) {
+    if (!season || (!season.isActive && !season.isArchived)) {
       return NextResponse.json({ error: "Сезон не найден" }, { status: 404 });
     }
+
+    const { leaderboard, outOfCompetition } = await getOfficialSeasonLeaderboard(seasonId);
 
     return NextResponse.json({ season, leaderboard, outOfCompetition });
   } catch (error) {
