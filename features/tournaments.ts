@@ -134,6 +134,7 @@ function mapTournamentRow(row: TournamentRow): Tournament {
     status: row.status as TournamentStatus,
     created_at: row.created_at,
     rating_formula_version: row.rating_formula_version ?? "legacy",
+    scoring_rules_version: row.scoring_rules_version ?? "current",
     rating_guarantee: row.rating_guarantee ?? null,
     // Defensive default only (legacy Supabase rows / partial embeds that
     // predate the column); Postgres reads it from a NOT NULL column. Stored
@@ -967,6 +968,7 @@ export async function completeTournamentFromLiveEntries(tournamentId: string) {
     {
       ratingGuarantee: tournament.rating_guarantee,
       placementPointsMultiplier: tournament.placement_points_multiplier,
+      scoringRulesVersion: tournament.scoring_rules_version ?? "current",
     },
     isRatingEligibleTournament(tournament)
   );

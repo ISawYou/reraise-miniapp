@@ -51,6 +51,7 @@ export type TournamentRow = {
   status: string;
   created_at: string;
   rating_formula_version: "legacy" | "v2";
+  scoring_rules_version?: "current" | "bounty_rebalance_v1";
   rating_guarantee: number | null;
   placement_points_multiplier: number;
   is_final: boolean;

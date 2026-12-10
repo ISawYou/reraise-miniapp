@@ -61,6 +61,7 @@ function mapLateRegistrationRow(
     tournament_type: row.tournamentType as TournamentLateRegistrationSnapshot["tournament_type"],
     rating_formula_version:
       row.ratingFormulaVersion as TournamentLateRegistrationSnapshot["rating_formula_version"],
+    scoring_rules_version: row.scoringRulesVersion as TournamentLateRegistrationSnapshot["scoring_rules_version"],
     rating_guarantee: row.ratingGuarantee,
     rating_places: row.ratingPlaces,
     closed_at: row.closedAt.toISOString(),
@@ -145,6 +146,7 @@ async function closeGenericSnapshotLocked(
       ratingGuarantee: tournament.rating_guarantee,
       // Boost is frozen INTO rating_places here; completion never re-boosts.
       placementPointsMultiplier: tournament.placement_points_multiplier,
+      scoringRulesVersion: tournament.scoring_rules_version ?? "current",
     },
     isRatingEligibleTournament(tournament)
   );
@@ -165,6 +167,7 @@ async function closeGenericSnapshotLocked(
       addonsCount,
       tournamentType: tournament.tournament_type,
       ratingFormulaVersion: tournament.rating_formula_version,
+      scoringRulesVersion: tournament.scoring_rules_version ?? "current",
       ratingGuarantee: tournament.rating_guarantee,
       ratingPlaces,
     })

@@ -410,10 +410,10 @@ export default function TournamentDetailsPage() {
     : null;
   const expectedPrizePlaces = tournament?.frozen_rating_places_count ?? getExpectedPrizePlaces(participants.length);
   const tournamentTypeBonusLines = tournament
-    ? getTournamentTypeBonusLines(tournament.tournament_type, tournament.rating_formula_version)
+    ? getTournamentTypeBonusLines(tournament.tournament_type, tournament.rating_formula_version, tournament.scoring_rules_version ?? "current")
     : [];
   const tournamentTypeInstructionLines = tournament
-    ? getTournamentTypeInstructionLines(tournament.tournament_type)
+    ? getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
     : [];
   // Results tab: KO column only for formats that actually have ordinary
   // knockouts -- elsewhere it's a column of zeros. Full literal class

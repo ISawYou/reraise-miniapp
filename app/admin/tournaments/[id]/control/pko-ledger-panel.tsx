@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitPkoBounty, type PkoEvent } from "@/lib/progressive-knockout-core";
 import { isPkoMutationBlocked, usePkoLedgerController } from "./pko-ledger-controller";
+import type { TournamentScoringRulesVersion } from "@/types/domain";
+import { REBALANCED_PKO_STARTING_BOUNTY } from "@/lib/rating-scoring-rules";
 
 type Roster = { id: string; name: string; status: string; arrived: boolean; eliminated: boolean; rebuys: number };
-type Props = { id: string; players: Roster[]; locked: boolean; onChanged: () => void };
+type Props = { id: string; players: Roster[]; locked: boolean; onChanged: () => void; scoringRulesVersion?: TournamentScoringRulesVersion };
 type KnockoutHistoryItem = {
   event: Extract<PkoEvent, { kind: "knockout" }>;
   knockoutNumber: number;
@@ -12,7 +14,7 @@ type KnockoutHistoryItem = {
   bounty: number;
   recipientRows: { entryId: string; name: string; points: number }[];
 };
-export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
+export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVersion = "current" }: Props) {
   const { controller, state } = usePkoLedgerController(id, locked, onChanged);
   const sectionRef = useRef<HTMLElement>(null);
   const ledger = state.ledger;
@@ -105,7 +107,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   return <section ref={sectionRef} aria-label="Журнал Progressive Knockout" data-pko-ledger data-expanded={expanded} className="my-6 rounded-xl border border-amber-700 bg-zinc-900 p-4 text-zinc-100">
       <div className="mb-4 flex flex-wrap justify-between gap-3">
       <div><h2 className="text-lg font-bold text-amber-200">PROGRESSIVE KNOCKOUT · журнал</h2>
-        <p className="text-sm text-zinc-400">6 очков за вход · 50% KO в рейтинг, 50% увеличивает баунти (остаток в баунти)</p></div>
+        <p className="text-sm text-zinc-400">{scoringRulesVersion === "bounty_rebalance_v1" ? REBALANCED_PKO_STARTING_BOUNTY : 6} очков за вход · 50% KO в рейтинг, 50% увеличивает баунти (остаток в баунти)</p></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" aria-expanded={expanded} aria-controls={`pko-ledger-content-${id}`} className="rounded border border-amber-600 px-3 py-1 text-sm text-amber-200" onClick={() => controller.toggleExpanded()}>
           {expanded ? "Свернуть журнал PKO" : "Показать журнал PKO"}

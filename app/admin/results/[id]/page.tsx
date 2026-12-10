@@ -27,6 +27,7 @@ import {
   supportsTournamentBossKnockouts,
   supportsTournamentKnockouts,
 } from "@/lib/tournament-helpers";
+import { getScoringRulesDescription } from "@/lib/rating-scoring-rules";
 import { calculateRatingPointsV2, type RatingPointsV2Meta } from "@/features/rating-v2";
 import { describeResultPlaceIssues } from "@/lib/tournament-results-validation";
 import { reconcileCompletionRosterRows } from "@/lib/tournament-completion-roster";
@@ -553,8 +554,11 @@ export default function AdminTournamentResultsPage() {
   // formula (features/rating.ts) -- v2 tournaments never call
   // getTournamentTypeMultiplier at all (see features/rating-v2.ts), so
   // showing it there would be actively misleading.
-  const tournamentTypeBonusLines =
-    tournament && isLegacyFormula ? getTournamentTypeBonusLines(tournament.tournament_type) : [];
+  const tournamentTypeBonusLines = tournament
+    ? isLegacyFormula
+      ? getTournamentTypeBonusLines(tournament.tournament_type)
+      : getScoringRulesDescription(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
+    : [];
 
   // Live Rating Engine v2 preview -- computed client-side from the current
   // (possibly unsaved) freeRows state via the exact same pure engine the
@@ -598,6 +602,7 @@ export default function AdminTournamentResultsPage() {
     const { meta } = calculateRatingPointsV2(players, tournament.tournament_type, {
       ratingGuarantee: tournament.rating_guarantee,
       placementPointsMultiplier: tournament.placement_points_multiplier,
+      scoringRulesVersion: tournament.scoring_rules_version ?? "current",
     });
 
     return {

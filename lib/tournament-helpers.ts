@@ -1,4 +1,5 @@
 import type { TournamentKind, TournamentType, TournamentParticipant } from "@/types/domain";
+import { getScoringRulesDescription, type ScoringRulesVersion } from "@/lib/rating-scoring-rules";
 
 // The ONE canonical rating-eligibility check -- a tournament with
 // is_final=true is a championship ("на звание чемпиона Твери по покеру"),
@@ -107,7 +108,8 @@ export function supportsTournamentBossKnockouts(type: TournamentType): boolean {
   return type === "boss_bounty";
 }
 
-export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy"): string[] {
+export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy", scoringRulesVersion: ScoringRulesVersion = "current"): string[] {
+  if (scoringRulesVersion === "bounty_rebalance_v1" && ["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return getScoringRulesDescription(type, scoringRulesVersion);
   const lines: string[] = [];
   const multiplier = getTournamentTypeMultiplier(type);
 
@@ -129,7 +131,8 @@ export function getTournamentTypeBonusLines(type: TournamentType, formula: "lega
   return lines;
 }
 
-export function getTournamentTypeInstructionLines(type: TournamentType): string[] {
+export function getTournamentTypeInstructionLines(type: TournamentType, scoringRulesVersion: ScoringRulesVersion = "current"): string[] {
+  if (type === "progressive_knockout" && scoringRulesVersion === "bounty_rebalance_v1") return getScoringRulesDescription(type, scoringRulesVersion);
   if (type === "progressive_knockout") return [
     "Каждый вход создаёт 6 очков баунти; нокаут делится: половина в рейтинг, половина увеличивает ваше баунти.",
     "При нечётном числе очков остаток идёт в растущий баунти. После повторного входа баунти сбрасывается до 6, заработанные очки сохраняются.",

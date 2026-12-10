@@ -4,11 +4,13 @@ import { asc, and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { players, registrations, tournaments, tournamentPkoEvents, tournamentAttendance, tournamentRebuyState } from "@/lib/db/schema";
 import {
+  LEGACY_PKO_STARTING_BOUNTY,
   parsePkoEvent,
   replayPkoEvents,
   type PkoEvent,
   type PkoSnapshot,
 } from "@/lib/progressive-knockout-core";
+import { REBALANCED_PKO_STARTING_BOUNTY } from "@/lib/rating-scoring-rules";
 
 export class PkoLedgerError extends Error {
   constructor(message: string, public status: number) {
@@ -43,13 +45,20 @@ export class PostgresPkoLedgerRepository {
     if (t.ratingFormulaVersion !== "v2") throw new PkoLedgerError("PKO требует Rating Engine v2", 409);
   }
 
-  private fromRows(rows: readonly { sequence: number; eventId: string; eventData: PkoEvent }[]): PkoLedgerRead {
+  private startingBounty(rules: string | null | undefined): number {
+    return rules === "bounty_rebalance_v1" ? REBALANCED_PKO_STARTING_BOUNTY : LEGACY_PKO_STARTING_BOUNTY;
+  }
+
+  private fromRows(rows: readonly { sequence: number; eventId: string; eventData: PkoEvent }[], expectedStartingBounty: number): PkoLedgerRead {
     for (const [index, row] of rows.entries()) {
       if (row.sequence !== index + 1 || row.eventId !== row.eventData.eventId) {
         throw new PkoLedgerError("История PKO повреждена: несогласованная последовательность", 500);
       }
     }
     const events = rows.map(row => parsePkoEvent(row.eventData));
+    if (events.some(event => event.kind === "entry" && (event.startingBounty ?? LEGACY_PKO_STARTING_BOUNTY) !== expectedStartingBounty)) {
+      throw new PkoLedgerError("История PKO содержит входы с другой версией правил", 500);
+    }
     return { revision: events.length, events, snapshot: replayPkoEvents(events) };
   }
 
@@ -62,7 +71,7 @@ export class PostgresPkoLedgerRepository {
       eventData: tournamentPkoEvents.eventData,
     }).from(tournamentPkoEvents).where(eq(tournamentPkoEvents.tournamentId, tournamentId))
       .orderBy(asc(tournamentPkoEvents.sequence));
-    return this.fromRows(rows);
+    return this.fromRows(rows, this.startingBounty(t?.scoringRulesVersion));
   }
 
   async append(input: {
@@ -74,12 +83,20 @@ export class PostgresPkoLedgerRepository {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0 || input.expectedRevision > 2147483646) {
       throw new PkoLedgerError("Некорректная версия журнала PKO", 400);
     }
-    const event = parsePkoEvent(input.event);
+    let event = parsePkoEvent(input.event);
     return db.transaction(async tx => {
       // This lock is the single writer serialization boundary for the tournament.
       const [t] = await tx.select().from(tournaments)
         .where(eq(tournaments.id, input.tournamentId)).for("update");
       this.assertPkoTournament(t);
+      const startingBounty = this.startingBounty(t!.scoringRulesVersion);
+      if (event.kind === "entry") {
+        if (event.startingBounty !== undefined && event.startingBounty !== startingBounty) {
+          throw new PkoLedgerError("Баунти входа не совпадает с версией правил турнира", 409);
+        }
+        event = { ...event, startingBounty };
+      }
+      const entryPlayerId = event.kind === "entry" ? event.playerId : null;
       if (t!.status === "completed" || t!.status === "draft") {
         throw new PkoLedgerError("В турнире с этим статусом нельзя менять PKO", 409);
       }
@@ -97,7 +114,7 @@ export class PostgresPkoLedgerRepository {
       }).from(tournamentPkoEvents)
         .where(eq(tournamentPkoEvents.tournamentId, input.tournamentId))
         .orderBy(asc(tournamentPkoEvents.sequence));
-      const current = this.fromRows(rows);
+      const current = this.fromRows(rows, startingBounty);
 
       const matching = current.events.find(existing => existing.eventId === event.eventId);
       if (matching) {
@@ -131,7 +148,7 @@ export class PostgresPkoLedgerRepository {
             eq(tournamentRebuyState.tournamentId, input.tournamentId),
             eq(tournamentRebuyState.playerId, event.playerId),
           )).for("update");
-        const recordedEntries = current.snapshot.entries.filter(e => e.playerId === event.playerId).length;
+        const recordedEntries = current.snapshot.entries.filter(e => e.playerId === entryPlayerId).length;
         if ((state?.rebuys ?? 0) !== recordedEntries) throw new PkoLedgerError("Количество входов расходится с журналом PKO", 409);
       }
 
@@ -147,9 +164,9 @@ export class PostgresPkoLedgerRepository {
       if (event.kind === "entry") {
         // A PKO entry and its ordinary total-entries counter are one atomic
         // fact. No separate manual re-buy edit or two-step UI race.
-        const totalEntries = next.entries.filter(e => e.playerId === event.playerId).length;
+        const totalEntries = next.entries.filter(e => e.playerId === entryPlayerId).length;
         await tx.insert(tournamentRebuyState).values({
-          tournamentId: input.tournamentId, playerId: event.playerId, rebuys: totalEntries, addons: 0,
+          tournamentId: input.tournamentId, playerId: entryPlayerId!, rebuys: totalEntries, addons: 0,
         }).onConflictDoUpdate({
           target: [tournamentRebuyState.tournamentId, tournamentRebuyState.playerId],
           set: { rebuys: totalEntries, updatedAt: new Date() },
@@ -179,9 +196,9 @@ export class PostgresPkoLedgerRepository {
         eq(registrations.tournamentId, input.tournamentId), eq(registrations.playerId, input.playerId),
       ));
       if (!registration || !["registered", "attended"].includes(registration.status)) throw new PkoLedgerError("Игрок не зарегистрирован", 409);
-      const eventRows = await tx.select({ eventData: tournamentPkoEvents.eventData }).from(tournamentPkoEvents)
+      const eventRows = await tx.select({ sequence: tournamentPkoEvents.sequence, eventId: tournamentPkoEvents.eventId, eventData: tournamentPkoEvents.eventData }).from(tournamentPkoEvents)
         .where(eq(tournamentPkoEvents.tournamentId, input.tournamentId)).orderBy(asc(tournamentPkoEvents.sequence));
-      const snapshot = replayPkoEvents(eventRows.map(x => x.eventData));
+      const snapshot = this.fromRows(eventRows, this.startingBounty(t!.scoringRulesVersion)).snapshot;
       const totalEntries = snapshot.entries.filter(entry => entry.playerId === input.playerId).length;
       if (input.expectedEntries !== totalEntries) throw new PkoLedgerError("Входы изменились в PKO — обновите страницу", 409);
       const [current] = await tx.select({ rebuys: tournamentRebuyState.rebuys }).from(tournamentRebuyState)

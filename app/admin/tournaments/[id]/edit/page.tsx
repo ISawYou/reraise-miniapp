@@ -200,6 +200,7 @@ export default function AdminTournamentEditPage() {
   const [resolvedSeason, setResolvedSeason] = useState<{ title: string } | null>(null);
   const [seasonError, setSeasonError] = useState<string | null>(null);
   const [tournamentStatus, setTournamentStatus] = useState<string | null>(null);
+  const [scoringRulesVersion, setScoringRulesVersion] = useState<"current" | "bounty_rebalance_v1">("current");
   const [participants, setParticipants] = useState<AdminTournamentParticipant[]>([]);
   // Snapshot remains frozen; staff additions use separately confirmed admission.
   const [lateRegistrationClosed, setLateRegistrationClosed] = useState(false);
@@ -297,6 +298,7 @@ export default function AdminTournamentEditPage() {
           )
         );
         setTournamentStatus(tournament.status);
+        setScoringRulesVersion(tournament.scoring_rules_version ?? "current");
         setSavedIsFinal(tournament.is_final === true);
         setParticipants(participantsData);
         await refreshLateRegistrationClosed(tournamentId);
@@ -601,8 +603,8 @@ export default function AdminTournamentEditPage() {
     [participants.length,frozenPrizeCount]
   );
   const tournamentTypeBonusLines = useMemo(
-    () => getTournamentTypeBonusLines(tournamentType),
-    [tournamentType]
+    () => getTournamentTypeBonusLines(tournamentType, "v2", scoringRulesVersion),
+    [tournamentType, scoringRulesVersion]
   );
 
   const filteredPlayers = useMemo(() => {

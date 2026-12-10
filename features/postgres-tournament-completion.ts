@@ -71,7 +71,9 @@ export async function previewPostgresCompletion(id:string){
   ? validatePkoCompletion(rows, (await pkoLedgerRepository.read(id)).events)
   : null;
  const effectiveRows=allocation?rows.map(row=>({...row,knockouts:allocation.perPlayer.get(row.player_id)?.soloKnockouts??0})):rows;
- const rating=calculateRatingPointsForTournament(effectiveRows,t.tournament_type,t.rating_formula_version,{ratingGuarantee:t.rating_guarantee,placementPointsMultiplier:t.placement_points_multiplier,ratingPlaces:frozen?.rating_places},isRatingEligibleTournament(t));
+ const scoringRulesVersion=t.scoring_rules_version??"current";
+ if(frozen?.scoring_rules_version&&frozen.scoring_rules_version!==scoringRulesVersion)throw new OperationsError("Версия рейтинговых правил не совпадает с зафиксированной сеткой мест",409);
+ const rating=calculateRatingPointsForTournament(effectiveRows,t.tournament_type,t.rating_formula_version,{ratingGuarantee:t.rating_guarantee,placementPointsMultiplier:t.placement_points_multiplier,scoringRulesVersion,ratingPlaces:frozen?.rating_places},isRatingEligibleTournament(t));
  const finalRating=allocation?addPkoRatingPoints(rating.results,allocation):rating.results;
  if(await postgresCompletionFingerprint(id)!==fingerprint)throw new OperationsError("Данные изменились; повторите предварительный расчёт",409);
  return {fingerprint,rows:effectiveRows,rating:finalRating,frozenPool:frozen?.rating_places.reduce((s,p)=>s+p.points,0)??null};

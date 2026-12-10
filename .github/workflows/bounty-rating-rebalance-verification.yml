@@ -1,0 +1,157 @@
+name: Bounty Rating Rebalance Verification
+
+on:
+  pull_request:
+    branches: [main, hotfix/pko-quick-actions]
+    paths:
+      - "features/rating-v2.ts"
+      - "features/late-registration.ts"
+      - "features/postgres-tournament-completion.ts"
+      - "features/tournaments.ts"
+      - "lib/rating-scoring-rules.ts"
+      - "lib/progressive-knockout-core.ts"
+      - "lib/repositories/pko/**"
+      - "lib/db/schema/tournaments.ts"
+      - "lib/db/schema/tournamentLateRegistration.ts"
+      - "lib/db/migrations/0050_bounty_rating_rules_v1.sql"
+      - "lib/db/migrations/meta/**"
+      - "features/__tests__/bounty-rating-rebalance.test.ts"
+      - "features/__tests__/bounty-rating-rules.postgres.test.ts"
+      - "config/faq-content.ts"
+      - "config/tournament-presets.ts"
+      - "docs/RATING_RULES.md"
+      - "app/tournaments/[id]/**"
+      - "app/admin/results/[id]/**"
+      - "app/admin/tournaments/[id]/edit/**"
+      - "app/admin/tournaments/[id]/control/**"
+      - "tests/pko-browser/**"
+      - ".github/workflows/bounty-rating-rebalance-verification.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise_bounty_rules_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise_bounty_rules_test"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_bounty_rules_test
+      RERAISE_BOUNTY_RULES_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_bounty_rules_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Focused rating and PKO tests
+        run: >-
+          npx vitest run
+          features/__tests__/bounty-rating-rebalance.test.ts
+          features/__tests__/rating-v2.test.ts
+          features/__tests__/postgres-tournament-completion.test.ts
+          lib/__tests__/progressive-knockout-core.test.ts
+          app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
+          app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
+          lib/__tests__/tournament-helpers.test.ts
+      - name: Apply real migrations and verify additive scoring schema on disposable PostgreSQL
+        run: >-
+          npx vitest run features/__tests__/bounty-rating-rules.postgres.test.ts
+      - name: Verify the full disposable migration chain and unchanged prior hashes
+        run: |
+          git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
+          cat > /tmp/expected-migrations <<'FILES'
+          lib/db/migrations/0050_bounty_rating_rules_v1.sql
+          lib/db/migrations/meta/0050_snapshot.json
+          lib/db/migrations/meta/_journal.json
+          FILES
+          diff -u /tmp/expected-migrations /tmp/changed-migrations
+          npm run db:migrate
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          import { readFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          try {
+            const [count] = await sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`;
+            if (count.count !== journal.entries.length) throw new Error(`Applied ${count.count} migrations, journal has ${journal.entries.length}`);
+            const [column] = await sql`SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='tournaments' AND column_name='scoring_rules_version'`;
+            if (!column || !String(column.column_default).includes("current")) throw new Error("Scoring rules migration default is not current");
+            const applied = await sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY created_at,id`;
+            const tags = journal.entries.map(entry => entry.tag);
+            const hashes = tags.map(tag => createHash("sha256").update(readFileSync(`lib/db/migrations/${tag}.sql`)).digest("hex"));
+            if (JSON.stringify(applied.map(x => x.hash)) !== JSON.stringify(hashes)) throw new Error("Migration hashes differ from the journal files");
+            console.log(`PASS: ${count.count} disposable migrations; scoring defaults current; hashes match.`);
+          } finally { await sql.end(); }
+          NODE
+          npx drizzle-kit check
+      - name: TypeScript
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: npx tsc --noEmit
+      - name: Scoped ESLint
+        run: >-
+          npx eslint features/rating-v2.ts features/late-registration.ts features/postgres-tournament-completion.ts features/tournaments.ts
+          lib/rating-scoring-rules.ts lib/progressive-knockout-core.ts
+          lib/repositories/pko/PostgresPkoLedgerRepository.ts
+          lib/tournament-helpers.ts lib/tournament-creation.ts
+          lib/db/schema/tournaments.ts lib/db/schema/tournamentLateRegistration.ts
+          app/admin/results/\[id\]/page.tsx app/admin/tournaments/\[id\]/edit/page.tsx
+          app/tournaments/\[id\]/page.tsx
+          config/tournament-presets.ts config/__tests__/bounty-rating-rules.test.ts
+          app/admin/tournaments/\[id\]/control/table.tsx
+          app/admin/tournaments/\[id\]/control/pko-ledger-panel.tsx
+          features/__tests__/bounty-rating-rebalance.test.ts
+          features/__tests__/bounty-rating-rules.postgres.test.ts
+      - name: Diff check
+        run: git diff --check
+      - name: Production build
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
+          NEXT_PUBLIC_APP_URL: https://preview.invalid
+          NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+        run: npm run build
+
+  browser-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium and Playwright runner
+        run: |
+          npm install --no-save --package-lock=false @playwright/test
+          npx playwright install --with-deps chromium
+      - name: Run existing PKO component browser QA at mobile and desktop sizes
+        env:
+          CI: "true"
+        run: npx playwright test --config tests/pko-browser/playwright.config.mjs
+      - name: Upload screenshots and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bounty-rating-pko-browser-qa
+          path: |
+            test-results/pko-browser/
+            playwright-report/pko-browser/
+          if-no-files-found: warn

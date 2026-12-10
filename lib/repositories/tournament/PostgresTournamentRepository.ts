@@ -27,6 +27,7 @@ function mapRowToTournament(row: typeof tournaments.$inferSelect): Tournament {
     status: row.status as TournamentStatus,
     created_at: row.createdAt.toISOString(),
     rating_formula_version: row.ratingFormulaVersion as Tournament["rating_formula_version"],
+    scoring_rules_version: (row.scoringRulesVersion ?? "current") as Tournament["scoring_rules_version"],
     rating_guarantee: row.ratingGuarantee,
     placement_points_multiplier: row.placementPointsMultiplier,
     is_final: row.isFinal,
@@ -55,6 +56,7 @@ export function tournamentColumnValues(data: TournamentInsert | TournamentPatch)
   if (data.status !== undefined) values.status = data.status;
   if (data.created_at !== undefined) values.createdAt = new Date(data.created_at);
   if (data.rating_formula_version !== undefined) values.ratingFormulaVersion = data.rating_formula_version;
+  if (data.scoring_rules_version !== undefined) values.scoringRulesVersion = data.scoring_rules_version;
   if (data.rating_guarantee !== undefined) values.ratingGuarantee = data.rating_guarantee;
   if (data.placement_points_multiplier !== undefined) {
     values.placementPointsMultiplier = data.placement_points_multiplier;

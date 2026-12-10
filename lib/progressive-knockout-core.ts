@@ -5,6 +5,8 @@
  * this module deliberately does NOT invent a side-pot or odd-unit tie-break.
  */
 export const PKO_STARTING_BOUNTY = 6;
+/** Historical/default value. Never change: old event payloads omit this. */
+export const LEGACY_PKO_STARTING_BOUNTY = 6;
 
 export type PkoEntry = {
   entryId: string;
@@ -16,7 +18,7 @@ export type PkoEntry = {
 };
 
 export type PkoEvent =
-  | { eventId: string; kind: "entry"; entryId: string; playerId: string }
+  | { eventId: string; kind: "entry"; entryId: string; playerId: string; startingBounty?: number }
   | { eventId: string; kind: "knockout"; eliminatedEntryId: string; shares: readonly { recipientEntryId: string; points: number }[] }
   | { eventId: string; kind: "finish"; winnerEntryId: string }
   | { eventId: string; kind: "void_knockout"; targetEventId: string }
@@ -110,11 +112,13 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
       if ([...entries.values()].some(x => x.playerId === event.playerId && x.status === "active")) {
         throw new PkoAccountingError("Player already has an active entry");
       }
+      const startingBounty = event.startingBounty ?? LEGACY_PKO_STARTING_BOUNTY;
+      safePositiveInteger(startingBounty, "Starting bounty");
       entries.set(event.entryId, {
         entryId: event.entryId, playerId: event.playerId,
-        bounty: PKO_STARTING_BOUNTY, earnedKoPoints: 0, winnerBountyPoints: 0, status: "active",
+        bounty: startingBounty, earnedKoPoints: 0, winnerBountyPoints: 0, status: "active",
       });
-      created = safeSum(created, PKO_STARTING_BOUNTY);
+      created = safeSum(created, startingBounty);
       continue;
     }
 
@@ -201,8 +205,11 @@ export function parsePkoEvent(raw: unknown): PkoEvent {
   const eventId = id(obj.eventId, "eventId");
   switch (obj.kind) {
     case "entry":
-      only(["kind", "eventId", "entryId", "playerId"]);
-      return { kind: "entry", eventId, entryId: id(obj.entryId, "entryId"), playerId: id(obj.playerId, "playerId") };
+      only(["kind", "eventId", "entryId", "playerId", "startingBounty"]);
+      if (obj.startingBounty !== undefined && (!Number.isSafeInteger(obj.startingBounty) || (obj.startingBounty !== 6 && obj.startingBounty !== 10))) {
+        throw new PkoAccountingError("Unsupported PKO starting bounty");
+      }
+      return { kind: "entry", eventId, entryId: id(obj.entryId, "entryId"), playerId: id(obj.playerId, "playerId"), ...(obj.startingBounty === undefined ? {} : { startingBounty: obj.startingBounty as number }) };
     case "knockout": {
       only(["kind", "eventId", "eliminatedEntryId", "shares"]);
       if (!Array.isArray(obj.shares) || obj.shares.length < 1 || obj.shares.length > 100) {
