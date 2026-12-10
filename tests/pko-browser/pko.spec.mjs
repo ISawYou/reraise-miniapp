@@ -37,7 +37,7 @@ test("mobile 390x844: entry, re-entry, row KO, void and no horizontal overflow",
   await voidedKo.getByRole("button", { name: "Отменить KO" }).click();
   await expect(voidedKo).toContainText("Отменён");
   await expect(voidedKo.getByRole("button", { name: "Отменить KO" })).toHaveCount(0);
-  await expect(page.locator("[data-pko-ledger] [data-pko-player-summary]").first()).toBeVisible();
+  await expect(page.locator("[data-pko-ledger] [data-ko-history]")).toBeVisible();
   const widths = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
   await page.screenshot({ path: testInfo.outputPath("pko-mobile-390-history.png"), fullPage: true });
