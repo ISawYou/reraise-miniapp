@@ -138,6 +138,7 @@ describe("PKO console ledger UI", () => {
       choose.value = "b1";
       choose.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await act(async () => element.querySelector<HTMLInputElement>('input[aria-label="Получатель совместного KO Alpha"]')!.click());
     expect(element.querySelector<HTMLInputElement>('input[aria-label="Доля KO Alpha"]')).not.toBeNull();
     expect(element.textContent).toContain("Распределено: 0 / 6");
     const submit = Array.from(element.querySelectorAll("button")).find(button => button.textContent === "Записать KO")!;

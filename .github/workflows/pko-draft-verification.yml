@@ -3,6 +3,15 @@ name: PKO Draft Verification
 on:
   push:
     branches: [feature/progressive-knockout-core]
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/admin/tournaments/**/control/pko-ledger-panel.tsx"
+      - "app/admin/tournaments/**/control/__tests__/pko-ledger-panel.test.tsx"
+      - "lib/progressive-knockout-core.ts"
+      - "lib/repositories/pko/**"
+      - "app/api/admin/tournaments/**/pko-ledger/**"
+      - ".github/workflows/pko-draft-verification.yml"
 
 permissions:
   contents: read

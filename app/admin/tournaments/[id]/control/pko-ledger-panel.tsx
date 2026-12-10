@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAdminJson } from "@/lib/client-request";
 import { splitPkoBounty, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
 
@@ -24,6 +24,9 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   const [koMode, setKoMode] = useState<"single" | "shared">("single");
   const [recipientEntryId, setRecipientEntryId] = useState("");
   const [playerSearch, setPlayerSearch] = useState("");
+  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
+  const [uncertain, setUncertain] = useState<{ event: PkoEvent; revision: number } | null>(null);
+  const mutationLock = useRef(false);
   const url = "/api/admin/tournaments/" + id + "/pko-ledger";
   const name = useCallback((id: string) => players.find(p => p.id === id)?.name ?? id, [players]);
   const reload = useCallback(async () => {
@@ -41,20 +44,26 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   const voided = new Set(snapshot?.voidedKnockoutIds ?? []);
   const winner = active.length === 1 ? active[0] : null;
 
-  async function send(event: PkoEvent) {
-    if (!ledger || busy || locked || (snapshot?.finished && event.kind !== "void_finish")) return;
+  async function send(event: PkoEvent, retry = false) {
+    if (!ledger || mutationLock.current || locked || (snapshot?.finished && event.kind !== "void_finish")) return;
+    if (retry && !uncertain) return;
+    const pending = retry ? uncertain! : { event, revision: ledger.revision };
+    mutationLock.current = true;
+    if (!retry) setUncertain(pending);
     setBusy(true); setMessage("");
     try {
       const response = await fetchAdminJson<Ledger>(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedRevision: ledger.revision, event }),
+        body: JSON.stringify({ expectedRevision: pending.revision, event: pending.event }),
       }, { retries: 0 });
-      setLedger(response); setVictimId(""); setEntryPlayerId(""); setShares({});
+      setLedger(response); setUncertain(null); setVictimId(""); setEntryPlayerId(""); setShares({}); setRecipientEntryId(""); setSelectedRecipients([]);
       onChanged();
     } catch (error) {
       await reload();
-      setMessage((error as Error).message + ". Другие KO не изменены; проверьте журнал и обратитесь к старшему администратору при необходимости.");
-    } finally { setBusy(false); }
+      const errorMessage = (error as Error).message;
+      if (/изменился|обновите данные/i.test(errorMessage)) setUncertain(null);
+      setMessage(/изменился|обновите данные/i.test(errorMessage) ? `${errorMessage}. Сверьте актуальный баунти и подтвердите действие заново.` : `${errorMessage}. Другие KO не изменены; проверьте журнал. Повтор использует тот же eventId и payload.`);
+    } finally { mutationLock.current = false; setBusy(false); }
   }
   function addEntry() {
     if (!candidates.find(p => p.id === entryPlayerId)) return setMessage("Выберите игрока без активного входа, отмеченного «Пришёл»");
@@ -62,9 +71,10 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   }
   function knockOut() {
     if (!victim) return;
+    if (koMode === "single" && !recipients.some(entry => entry.entryId === recipientEntryId)) return setMessage("Получатель больше не активен. Обновите журнал и выберите заново.");
     const allocation = koMode === "single"
       ? recipientEntryId ? [{ recipientEntryId, points: victim.bounty }] : []
-      : recipients.flatMap(e => {
+      : recipients.filter(e => selectedRecipients.includes(e.entryId)).flatMap(e => {
       const value = shares[e.entryId];
       return value == null || value.trim() === "" ? [] : [{ recipientEntryId: e.entryId, points: Number(value) }];
     });
@@ -124,7 +134,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
       </div>
     </div>
     <div id={`pko-ledger-content-${id}`} hidden={!expanded}>
-      {message && <p role="alert" className="mb-3 rounded bg-red-950 p-3 text-red-200">{message}</p>}
+      {message && <div role="alert" className="mb-3 rounded bg-red-950 p-3 text-red-200"><p>{message}</p>{uncertain && <button type="button" disabled={busy} className="mt-2 rounded border border-red-300 px-3 py-1" onClick={() => void send(uncertain.event, true)}>Повторить то же событие</button>}</div>}
       {!snapshot ? <p>Чтение журнала…</p> : <>
       <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
         <span>Версия: <strong>{ledger?.revision}</strong></span>
@@ -179,7 +189,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
         <div className="rounded border border-zinc-700 p-3">
           <h3 className="mb-2 font-semibold">Нокаут</h3>
           <label className="mb-2 block text-sm">Режим<select aria-label="Режим нокаута" className="ml-2 rounded bg-zinc-800 p-2" value={koMode} onChange={e => { setKoMode(e.target.value as "single" | "shared"); setShares({}); setRecipientEntryId(""); }}><option value="single">Обычный KO</option><option value="shared">Совместный нокаут</option></select></label>
-          <select aria-label="Выбывший вход PKO" className="w-full rounded bg-zinc-800 p-2" value={victimId} onChange={e => {setVictimId(e.target.value);setShares({});}}>
+          <select aria-label="Выбывший вход PKO" className="w-full rounded bg-zinc-800 p-2" value={victimId} onChange={e => {setVictimId(e.target.value);setShares({});setRecipientEntryId("");setSelectedRecipients([]);}}>
             <option value="">Кого выбили?</option>
             {active.map(e => <option key={e.entryId} value={e.entryId}>{name(e.playerId)} · {e.bounty} очков</option>)}
           </select>
@@ -190,7 +200,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
               <select aria-label="Получатель KO" className="mt-2 w-full rounded bg-zinc-800 p-2" value={recipientEntryId} onChange={e => setRecipientEntryId(e.target.value)}><option value="">Выбрать выбившего игрока</option>{recipients.filter(e => name(e.playerId).toLocaleLowerCase().includes(playerSearch.toLocaleLowerCase())).map(e => <option key={e.entryId} value={e.entryId}>{name(e.playerId)} · после KO {e.bounty + splitPkoBounty(victim.bounty).growingBounty}</option>)}</select>
               {recipientEntryId && <p className="mt-2 rounded bg-zinc-800 p-2 text-sm">Весь баунти {victim.bounty} → {name(active.find(e => e.entryId === recipientEntryId)?.playerId ?? recipientEntryId)} · рейтинг +{splitPkoBounty(victim.bounty).earnedPoints} · баунти +{splitPkoBounty(victim.bounty).growingBounty}</p>}
             </> : <>
-              {recipients.filter(e => name(e.playerId).toLocaleLowerCase().includes(playerSearch.toLocaleLowerCase())).map(e => <label className="mt-2 flex items-center justify-between gap-2 text-sm" key={e.entryId}><span>{name(e.playerId)} · баунти {e.bounty}</span><input aria-label={"Доля KO " + name(e.playerId)} type="number" min="1" max={victim.bounty} step="1" className="w-24 rounded bg-zinc-800 p-2" value={shares[e.entryId] ?? ""} onChange={v => setShares(old => ({...old, [e.entryId]: v.target.value}))}/></label>)}
+              {recipients.filter(e => name(e.playerId).toLocaleLowerCase().includes(playerSearch.toLocaleLowerCase())).map(e => <label className="mt-2 flex items-center gap-2 text-sm" key={e.entryId}><input aria-label={"Получатель совместного KO " + name(e.playerId)} type="checkbox" checked={selectedRecipients.includes(e.entryId)} onChange={event => { setSelectedRecipients(old => event.target.checked ? [...old, e.entryId] : old.filter(id => id !== e.entryId)); setShares(old => { const next = { ...old }; if (!event.target.checked) delete next[e.entryId]; return next; }); }}/><span className="min-w-0 flex-1">{name(e.playerId)} · баунти {e.bounty}</span>{selectedRecipients.includes(e.entryId) && <input aria-label={"Доля KO " + name(e.playerId)} type="number" min="1" max={victim.bounty} step="1" className="w-24 rounded bg-zinc-800 p-2" value={shares[e.entryId] ?? ""} onChange={v => setShares(old => ({...old, [e.entryId]: v.target.value}))}/>}</label>)}
               <p className={allocated === victim.bounty ? "mt-2 text-emerald-300" : "mt-2 text-amber-300"}>Распределено: {allocated} / {victim.bounty} · остаток {victim.bounty - allocated}</p>
             </>}
           </>}
