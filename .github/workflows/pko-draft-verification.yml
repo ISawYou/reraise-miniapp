@@ -41,6 +41,8 @@ jobs:
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
