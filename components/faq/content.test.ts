@@ -46,3 +46,6 @@ it("keeps all fourteen formats including monthly final, excluding archived final
   expect(formats.some((a) => a.title === "Финал месяца")).toBe(true);
   expect(formats.some((a) => a.title.includes("Калининград"))).toBe(false);
 });
+it("keeps scoring-version guidance as prose, not an unknown tournament format", () => {
+  expect(articles.some((article) => article.text.includes("Версия правил `bounty_rebalance_v1`"))).toBe(true);
+});
