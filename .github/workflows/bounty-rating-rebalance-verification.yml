@@ -8,9 +8,11 @@ on:
       - "features/late-registration.ts"
       - "features/postgres-tournament-completion.ts"
       - "features/tournaments.ts"
+      - "app/api/admin/tournaments/route.ts"
       - "lib/rating-scoring-rules.ts"
       - "lib/progressive-knockout-core.ts"
       - "lib/repositories/pko/**"
+      - "lib/repositories/tournament-late-registration/**"
       - "lib/db/schema/tournaments.ts"
       - "lib/db/schema/tournamentLateRegistration.ts"
       - "lib/db/migrations/0050_bounty_rating_rules_v1.sql"
@@ -107,11 +109,14 @@ jobs:
           npx eslint features/rating-v2.ts features/late-registration.ts features/postgres-tournament-completion.ts features/tournaments.ts
           lib/rating-scoring-rules.ts lib/progressive-knockout-core.ts
           lib/repositories/pko/PostgresPkoLedgerRepository.ts
+          lib/repositories/tournament-late-registration/PostgresTournamentLateRegistrationRepository.ts
+          lib/repositories/tournament-late-registration/TournamentLateRegistrationRepository.ts
           lib/tournament-helpers.ts lib/tournament-creation.ts
           lib/db/schema/tournaments.ts lib/db/schema/tournamentLateRegistration.ts
           app/admin/results/\[id\]/page.tsx app/admin/tournaments/\[id\]/edit/page.tsx
+          app/api/admin/tournaments/route.ts
           app/tournaments/\[id\]/page.tsx
-          config/tournament-presets.ts config/__tests__/bounty-rating-rules.test.ts
+          config/tournament-presets.ts
           app/admin/tournaments/\[id\]/control/table.tsx
           app/admin/tournaments/\[id\]/control/pko-ledger-panel.tsx
           features/__tests__/bounty-rating-rebalance.test.ts

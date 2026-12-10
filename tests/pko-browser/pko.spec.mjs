@@ -110,7 +110,7 @@ test("versioned scoring descriptions and first entry match the assigned PKO rule
     await page.setViewportSize(viewport);
     await page.goto("/?rules=rebalance");
     await expect(page.locator("[data-pko-ledger]")).toContainText("10 очков за вход");
-    await expect(page.locator('[data-pko-player-actions="p1"]')).toContainText("баунти 10");
+    await expect(page.locator('[data-pko-player-actions="p1"]').first()).toContainText("баунти 10");
     const row = viewport.width < 600 ? '[data-mobile-player="p46"]' : '[data-player-id="p46"]';
     await page.locator(`${row} [data-pko-entry]`).click();
     await expect(page.locator(`${row} [data-pko-player-summary]`)).toContainText("баунти 10");

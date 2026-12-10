@@ -6,7 +6,7 @@ import {
 } from "@/features/tournaments";
 import { NoSeasonForDateError, AmbiguousSeasonError } from "@/lib/season-resolver";
 import { tournamentRepository } from "@/lib/repositories";
-import type { TournamentType } from "@/types/domain";
+import type { TournamentScoringRulesVersion, TournamentType } from "@/types/domain";
 
 export async function GET(request: Request) {
   try {
@@ -52,6 +52,9 @@ export async function POST(request: Request) {
       // Boost Rating placement multiplier -- kept only for boost_rating
       // (default 2 when absent), normalized to 1 for every other type.
       placement_points_multiplier?: number | null;
+      // Optional, tournament-scoped rating ruleset. Omission always keeps
+      // the existing `current` behavior; new rules remain server-gated.
+      scoring_rules_version?: TournamentScoringRulesVersion;
       // "Финал месяца" preset (config/tournament-presets.ts) always submits
       // tournament_type "classic" + is_final true from the admin UI.
       // Absent is treated as false.
@@ -76,6 +79,7 @@ export async function POST(request: Request) {
         late_registration_ends_at: body.late_registration_ends_at,
         rating_guarantee: body.rating_guarantee ?? null,
         placement_points_multiplier: body.placement_points_multiplier ?? null,
+        scoring_rules_version: body.scoring_rules_version,
         is_final: body.is_final ?? false,
       });
     } catch (err) {

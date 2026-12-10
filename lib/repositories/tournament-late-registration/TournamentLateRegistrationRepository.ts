@@ -1,4 +1,4 @@
-import type { RatingFormulaVersion, RatingPlace, TournamentType } from "@/types/domain";
+import type { RatingFormulaVersion, RatingPlace, TournamentScoringRulesVersion, TournamentType } from "@/types/domain";
 
 export type TournamentLateRegistrationRow = {
   tournament_id: string;
@@ -9,6 +9,7 @@ export type TournamentLateRegistrationRow = {
   addons_count: number;
   tournament_type: TournamentType;
   rating_formula_version: RatingFormulaVersion;
+  scoring_rules_version?: TournamentScoringRulesVersion;
   rating_guarantee: number | null;
   rating_places: RatingPlace[];
   closed_at: string;

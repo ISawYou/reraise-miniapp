@@ -22,6 +22,7 @@ function mapRow(
     tournament_type: row.tournamentType as TournamentLateRegistrationRow["tournament_type"],
     rating_formula_version:
       row.ratingFormulaVersion as TournamentLateRegistrationRow["rating_formula_version"],
+    scoring_rules_version: row.scoringRulesVersion as TournamentLateRegistrationRow["scoring_rules_version"],
     rating_guarantee: row.ratingGuarantee,
     rating_places: row.ratingPlaces,
     closed_at: row.closedAt.toISOString(),
@@ -56,6 +57,7 @@ export class PostgresTournamentLateRegistrationRepository
         addonsCount: data.addons_count,
         tournamentType: data.tournament_type,
         ratingFormulaVersion: data.rating_formula_version,
+        scoringRulesVersion: data.scoring_rules_version ?? "current",
         ratingGuarantee: data.rating_guarantee,
         ratingPlaces: data.rating_places,
       })
