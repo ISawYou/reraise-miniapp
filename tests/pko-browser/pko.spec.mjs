@@ -69,7 +69,11 @@ test("desktop 1440x900: shared KO, changing victim clears recipient state, ledge
     scrollWidth: document.documentElement.scrollWidth,
     pageHeight: document.documentElement.scrollHeight,
     height: window.innerHeight,
-    controlsBeforeHistory: document.querySelector('[aria-label="Режим нокаута"]')!.compareDocumentPosition(document.querySelector('[data-ko-history]')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    controlsBeforeHistory: (() => {
+      const controls = document.querySelector('[aria-label="Режим нокаута"]');
+      const history = document.querySelector('[data-ko-history]');
+      return !!controls && !!history && !!(controls.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })(),
   }));
   expect(scrollState.scrollWidth).toBeLessThanOrEqual(scrollState.clientWidth);
   expect(scrollState.pageHeight).toBeGreaterThan(scrollState.height);
