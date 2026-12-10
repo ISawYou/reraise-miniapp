@@ -27,6 +27,7 @@ test("mobile 390x844: entry, re-entry, row KO, void and no horizontal overflow",
 
   await page.locator('[data-mobile-player="p46"] [data-pko-entry]').click();
   await expect(page.locator('[data-mobile-player="p46"] [data-pko-player-summary]')).toContainText("Входы 2");
+  await page.locator('[data-mobile-player="p47"] [data-pko-entry]').click();
   await page.locator('[data-mobile-player="p47"] [data-pko-ko]').click();
   await page.locator('[aria-label="Получатель KO"]').selectOption("entry-1");
   page.once("dialog", dialog => dialog.accept());
