@@ -131,6 +131,8 @@ describe("PKO console ledger UI", () => {
 
   it("requires exact explicit KO shares, not a guessed recipient", async () => {
     await mount();
+    const mode = element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')!;
+    await act(async () => { mode.value = "shared"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
     const choose = element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
     await act(async () => {
       choose.value = "b1";
