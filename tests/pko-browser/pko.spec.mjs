@@ -10,11 +10,10 @@ const gotoHarness = async (page, viewport) => {
 test("mobile 390x844: entry, re-entry, row KO, void and no horizontal overflow", async ({ page }, testInfo) => {
   await gotoHarness(page, { width: 390, height: 844 });
   await expect(page.locator("[data-pko-player-actions]").first()).toBeVisible();
-  await expect(page.locator('[data-row="p49"]')).toContainText("Игрок-");
+  await expect(page.locator('.mobile [data-row="p49"]')).toContainText("Игрок-");
   await page.screenshot({ path: testInfo.outputPath("pko-mobile-390-initial.png"), fullPage: true });
 
   await page.locator('[data-mobile-player="p46"] [data-pko-entry]').click();
-  await expect(page.locator('[data-mobile-player="p46"] [data-pko-entry]')).toHaveText("Повторный вход");
   const firstEntry = JSON.parse(await page.evaluate(() => window.__pkoQA.posts[0])).event.entryId;
   await page.locator('[data-mobile-player="p46"] [data-pko-ko]').click();
   await expect(page.locator('[aria-label="Выбывший вход PKO"]')).toHaveValue(firstEntry);
@@ -26,10 +25,17 @@ test("mobile 390x844: entry, re-entry, row KO, void and no horizontal overflow",
   expect(confirmation).toContain("Баунти: 6");
   await expect(page.locator('[data-ko-history]')).toContainText("Игрок 01 выбил Игрок 46");
 
+  await page.locator('[data-mobile-player="p46"] [data-pko-entry]').click();
+  await expect(page.locator('[data-mobile-player="p46"] [data-pko-player-summary]')).toContainText("Входы 2");
+  await page.locator('[data-mobile-player="p47"] [data-pko-ko]').click();
+  await page.locator('[aria-label="Получатель KO"]').selectOption("entry-1");
   page.once("dialog", dialog => dialog.accept());
-  await page.locator('[data-ko-event-id]').getByRole("button", { name: "Отменить KO" }).click();
-  await expect(page.locator('[data-ko-event-id]')).toContainText("Отменён");
-  await expect(page.locator('[data-ko-event-id] button')).toHaveCount(0);
+  await page.getByRole("button", { name: "Записать KO" }).click();
+  const voidedKo = page.locator('[data-ko-event-id]').filter({ hasText: "Игрок 01 выбил Игрок 47" });
+  page.once("dialog", dialog => dialog.accept());
+  await voidedKo.getByRole("button", { name: "Отменить KO" }).click();
+  await expect(voidedKo).toContainText("Отменён");
+  await expect(voidedKo.getByRole("button", { name: "Отменить KO" })).toHaveCount(0);
   await expect(page.locator("[data-pko-ledger] [data-pko-player-summary]").first()).toBeVisible();
   const widths = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
@@ -79,7 +85,7 @@ test("desktop 1440x900: shared KO, changing victim clears recipient state, ledge
   expect(scrollState.pageHeight).toBeGreaterThan(scrollState.height);
   expect(scrollState.controlsBeforeHistory).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(page.locator('[data-row="p50"]')).toBeAttached();
+  await expect(page.locator('.desktop [data-row="p50"]')).toBeAttached();
   await page.screenshot({ path: testInfo.outputPath("pko-desktop-1440-shared-ko.png"), fullPage: true });
 });
 
@@ -88,8 +94,14 @@ test("desktop player row creates first entry and re-entry directly", async ({ pa
   const first = page.locator('[data-player-id="p46"] [data-pko-entry]');
   await expect(first).toHaveText("Первый вход");
   await first.click();
+  await expect(page.locator('[data-player-id="p46"] [data-pko-ko]')).toBeVisible();
+  await page.locator('[data-player-id="p46"] [data-pko-ko]').click();
+  await page.locator('[aria-label="Получатель KO"]').selectOption("entry-1");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Записать KO" }).click();
   await expect(page.locator('[data-player-id="p46"] [data-pko-entry]')).toHaveText("Повторный вход");
-  await expect(page.locator('[data-player-id="p46"] [data-pko-player-summary]')).toContainText("Входы 1 · баунти 6");
+  await page.locator('[data-player-id="p46"] [data-pko-entry]').click();
+  await expect(page.locator('[data-player-id="p46"] [data-pko-player-summary]')).toContainText("Входы 2 · баунти 6");
 });
 
 test("unavailable ledger keeps entry and KO shortcuts disabled with an explanation", async ({ page }) => {
@@ -112,7 +124,7 @@ test("uncertain POST preserves exact retry; conflict requires canonical refresh;
   await page.getByRole("button", { name: "Повторить то же событие" }).click();
   await expect.poll(() => page.evaluate(() => window.__pkoQA.posts.length)).toBe(2);
   expect(await page.evaluate(() => window.__pkoQA.posts[1])).toBe(original);
-  await expect(page.locator('[data-mobile-player="p46"] [data-pko-entry]')).toHaveText("Повторный вход");
+  await expect(page.locator('[data-mobile-player="p46"] [data-pko-ko]')).toBeVisible();
 
   await page.evaluate(() => window.__pkoQA.setConflict());
   await page.locator('[data-mobile-player="p47"] [data-pko-entry]').click();
@@ -130,10 +142,10 @@ test("uncertain POST preserves exact retry; conflict requires canonical refresh;
   await expect(page.locator('[data-pko-ledger]')).toContainText("Версия: 47");
 });
 
-test("finish lost response reconciles, finished and locked ledgers disable row shortcuts", async ({ page }) => {
+test("finish lost response reconciles, finished and locked ledgers disable row shortcuts", async ({ page }, testInfo) => {
   await gotoHarness(page, { width: 1440, height: 900 });
   await page.goto("/?entries=2");
-  await expect(page.locator('[data-pko-player-actions="p1"]')).toContainText("баунти 6");
+  await expect(page.locator('.desktop [data-pko-player-actions="p1"]')).toContainText("баунти 6");
   await expect(page.locator('[data-pko-ledger]')).toContainText("Версия: 2");
   await page.locator('[data-player-id="p2"] [data-pko-ko]').click();
   await page.locator('[aria-label="Получатель KO"]').selectOption("entry-1");
@@ -144,7 +156,7 @@ test("finish lost response reconciles, finished and locked ledgers disable row s
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Начислить и закрыть журнал" }).click();
   await expect(page.locator('[data-pko-ledger]')).toContainText("Журнал закрыт");
-  await expect(page.locator('[data-player-id="p1"] [role="status"]')).toContainText("завершён");
+  await expect(page.locator('.desktop [data-player-id="p1"] [role="status"]')).toContainText("завершён");
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Отменить ошибочное закрытие журнала" }).click();
   await expect(page.getByRole("button", { name: "Начислить и закрыть журнал" })).toBeEnabled();
