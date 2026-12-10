@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchAdminJson } from "@/lib/client-request";
-import type { PkoEvent, PkoSnapshot } from "@/lib/progressive-knockout-core";
+import { splitPkoBounty, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
 
 type Roster = { id: string; name: string; status: string; arrived: boolean; eliminated: boolean; rebuys: number };
 type Ledger = { revision: number; events: PkoEvent[]; snapshot: PkoSnapshot; duplicate?: boolean };
@@ -21,6 +21,9 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   const [entryPlayerId, setEntryPlayerId] = useState("");
   const [victimId, setVictimId] = useState("");
   const [shares, setShares] = useState<Record<string, string>>({});
+  const [koMode, setKoMode] = useState<"single" | "shared">("single");
+  const [recipientEntryId, setRecipientEntryId] = useState("");
+  const [playerSearch, setPlayerSearch] = useState("");
   const url = "/api/admin/tournaments/" + id + "/pko-ledger";
   const name = useCallback((id: string) => players.find(p => p.id === id)?.name ?? id, [players]);
   const reload = useCallback(async () => {
@@ -34,7 +37,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   const recipients = active.filter(e => e.entryId !== victimId);
   const candidates = players.filter(p => p.arrived && ["registered", "attended"].includes(p.status) &&
     !active.some(e => e.playerId === p.id));
-  const allocated = Object.values(shares).reduce((sum, s) => sum + (s.trim() && Number.isSafeInteger(Number(s)) && Number(s) >= 0 ? Number(s) : 0), 0);
+  const allocated = Object.values(shares).reduce((sum, s) => sum + (s.trim() && Number.isSafeInteger(Number(s)) && Number(s) > 0 ? Number(s) : 0), 0);
   const voided = new Set(snapshot?.voidedKnockoutIds ?? []);
   const winner = active.length === 1 ? active[0] : null;
 
@@ -59,15 +62,22 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
   }
   function knockOut() {
     if (!victim) return;
-    const allocation = recipients.flatMap(e => {
+    const allocation = koMode === "single"
+      ? recipientEntryId ? [{ recipientEntryId, points: victim.bounty }] : []
+      : recipients.flatMap(e => {
       const value = shares[e.entryId];
-      return value == null || value.trim() === "" || value.trim() === "0" ? [] : [{ recipientEntryId: e.entryId, points: Number(value) }];
+      return value == null || value.trim() === "" ? [] : [{ recipientEntryId: e.entryId, points: Number(value) }];
     });
     if (!allocation.length || allocation.some(s => !Number.isSafeInteger(s.points) || s.points <= 0) ||
       allocation.reduce((sum, s) => sum + s.points, 0) !== victim.bounty) {
-      return setMessage("Распределите ровно " + victim.bounty + " очков баунти между выбившими игроками.");
+      return setMessage("Укажите получателя и распределите ровно " + victim.bounty + " очков баунти.");
     }
-    if (!window.confirm("Записать нокаут " + name(victim.playerId) + "?")) return;
+    const description = allocation.map(share => {
+      const entry = active.find(item => item.entryId === share.recipientEntryId);
+      const split = splitPkoBounty(share.points);
+      return `${name(entry?.playerId ?? share.recipientEntryId)}: ${share.points} всего · ${split.earnedPoints} рейтинговых · +${split.growingBounty} к баунти · итог ${Number(entry?.bounty ?? 0) + split.growingBounty}`;
+    }).join("\n");
+    if (!window.confirm(`Кого выбили: ${name(victim.playerId)}\nБаунти: ${victim.bounty}\n${description}\nЗаписать KO?`)) return;
     void send({ kind: "knockout", eventId: crypto.randomUUID(), eliminatedEntryId: victim.entryId, shares: allocation });
   }
   const entryNames = new Map((ledger?.events ?? [])
@@ -168,19 +178,23 @@ export function PkoLedgerPanel({ id, players, locked, onChanged }: Props) {
         </div>
         <div className="rounded border border-zinc-700 p-3">
           <h3 className="mb-2 font-semibold">Нокаут</h3>
+          <label className="mb-2 block text-sm">Режим<select aria-label="Режим нокаута" className="ml-2 rounded bg-zinc-800 p-2" value={koMode} onChange={e => { setKoMode(e.target.value as "single" | "shared"); setShares({}); setRecipientEntryId(""); }}><option value="single">Обычный KO</option><option value="shared">Совместный нокаут</option></select></label>
           <select aria-label="Выбывший вход PKO" className="w-full rounded bg-zinc-800 p-2" value={victimId} onChange={e => {setVictimId(e.target.value);setShares({});}}>
             <option value="">Кого выбили?</option>
             {active.map(e => <option key={e.entryId} value={e.entryId}>{name(e.playerId)} · {e.bounty} очков</option>)}
           </select>
           {victim && <>
-            <p className="mt-2 text-xs text-zinc-400">Кому начислить {victim.bounty} очков? При совместном KO укажите доли каждого.</p>
-            {recipients.map(e => <label className="mt-2 flex items-center justify-between gap-2 text-sm" key={e.entryId}>
-              <span>{name(e.playerId)}</span>
-              <input aria-label={"Доля KO " + name(e.playerId)} type="number" min="0" max={victim.bounty} className="w-24 rounded bg-zinc-800 p-2" value={shares[e.entryId] ?? ""} onChange={v => setShares(old => ({...old, [e.entryId]: v.target.value}))}/>
-            </label>)}
-            <p className={allocated === victim.bounty ? "mt-2 text-emerald-300" : "mt-2 text-amber-300"}>Распределено: {allocated} / {victim.bounty}</p>
+            <p className="mt-2 text-xs text-zinc-400">Баунти выбывшего: {victim.bounty} · рейтинг KO: {splitPkoBounty(victim.bounty).earnedPoints}</p>
+            <input aria-label="Поиск получателя KO" className="mt-2 w-full rounded bg-zinc-800 p-2" placeholder="Найти игрока" value={playerSearch} onChange={e => setPlayerSearch(e.target.value)} />
+            {koMode === "single" ? <>
+              <select aria-label="Получатель KO" className="mt-2 w-full rounded bg-zinc-800 p-2" value={recipientEntryId} onChange={e => setRecipientEntryId(e.target.value)}><option value="">Выбрать выбившего игрока</option>{recipients.filter(e => name(e.playerId).toLocaleLowerCase().includes(playerSearch.toLocaleLowerCase())).map(e => <option key={e.entryId} value={e.entryId}>{name(e.playerId)} · после KO {e.bounty + splitPkoBounty(victim.bounty).growingBounty}</option>)}</select>
+              {recipientEntryId && <p className="mt-2 rounded bg-zinc-800 p-2 text-sm">Весь баунти {victim.bounty} → {name(active.find(e => e.entryId === recipientEntryId)?.playerId ?? recipientEntryId)} · рейтинг +{splitPkoBounty(victim.bounty).earnedPoints} · баунти +{splitPkoBounty(victim.bounty).growingBounty}</p>}
+            </> : <>
+              {recipients.filter(e => name(e.playerId).toLocaleLowerCase().includes(playerSearch.toLocaleLowerCase())).map(e => <label className="mt-2 flex items-center justify-between gap-2 text-sm" key={e.entryId}><span>{name(e.playerId)} · баунти {e.bounty}</span><input aria-label={"Доля KO " + name(e.playerId)} type="number" min="1" max={victim.bounty} step="1" className="w-24 rounded bg-zinc-800 p-2" value={shares[e.entryId] ?? ""} onChange={v => setShares(old => ({...old, [e.entryId]: v.target.value}))}/></label>)}
+              <p className={allocated === victim.bounty ? "mt-2 text-emerald-300" : "mt-2 text-amber-300"}>Распределено: {allocated} / {victim.bounty} · остаток {victim.bounty - allocated}</p>
+            </>}
           </>}
-          <button className="mt-2 rounded bg-amber-600 px-3 py-2 font-semibold text-black disabled:opacity-50" disabled={busy || !victim || allocated !== victim.bounty || !recipients.length} onClick={knockOut}>Записать KO</button>
+          <button className="mt-2 rounded bg-amber-600 px-3 py-2 font-semibold text-black disabled:opacity-50" disabled={busy || !victim || !recipients.length || (koMode === "single" ? !recipientEntryId : allocated !== victim.bounty)} onClick={knockOut}>Записать KO</button>
           <p className="mt-2 text-xs text-zinc-400">После окончательного вылета отметьте игрока «Выбыл» в общей таблице.</p>
         </div>
         <div className="rounded border border-zinc-700 p-3">
