@@ -7,11 +7,16 @@ on:
     branches: [main]
     paths:
       - "app/admin/tournaments/**/control/pko-ledger-panel.tsx"
+      - "app/admin/tournaments/**/control/pko-ledger-controller.ts"
+      - "app/admin/tournaments/**/control/table.tsx"
+      - "app/admin/tournaments/**/control/mobile-player-list.tsx"
       - "app/admin/tournaments/**/control/__tests__/pko-ledger-panel.test.tsx"
+      - "app/admin/tournaments/**/control/__tests__/table.test.tsx"
       - "lib/progressive-knockout-core.ts"
       - "lib/repositories/pko/**"
       - "app/api/admin/tournaments/**/pko-ledger/**"
       - ".github/workflows/pko-draft-verification.yml"
+      - "lib/client-request.ts"
 
 permissions:
   contents: read
@@ -58,7 +63,7 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
         run: npx tsc --noEmit
       - name: Lint PKO code
-        run: npx eslint lib/progressive-knockout-core.ts lib/__tests__/progressive-knockout-core.test.ts lib/db/schema/tournamentPkoEvents.ts lib/repositories/pko/PostgresPkoLedgerRepository.ts app/api/admin/tournaments/\[id\]/pko-ledger/route.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts
+        run: npx eslint lib/client-request.ts app/admin/tournaments/\[id\]/control/pko-ledger-controller.ts app/admin/tournaments/\[id\]/control/pko-ledger-panel.tsx app/admin/tournaments/\[id\]/control/table.tsx app/admin/tournaments/\[id\]/control/mobile-player-list.tsx app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx lib/progressive-knockout-core.ts lib/__tests__/progressive-knockout-core.test.ts lib/db/schema/tournamentPkoEvents.ts lib/repositories/pko/PostgresPkoLedgerRepository.ts app/api/admin/tournaments/\[id\]/pko-ledger/route.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts
       - name: Disposable PostgreSQL migration chain + 0048 verification
         run: |
           npm run db:migrate

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replayPkoEvents, type PkoEvent } from "@/lib/progressive-knockout-core";
 import { PkoLedgerPanel } from "../pko-ledger-panel";
+import { resetPkoLedgerControllersForTests } from "../pko-ledger-controller";
 
 const h = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/client-request", () => ({ fetchAdminJson: h.request }));
@@ -32,6 +33,7 @@ const historyEvents: PkoEvent[] = [
 ];
 
 beforeEach(() => {
+  resetPkoLedgerControllersForTests();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   element = document.createElement("div");
   document.body.append(element);
@@ -144,5 +146,71 @@ describe("PKO console ledger UI", () => {
     const submit = Array.from(element.querySelectorAll("button")).find(button => button.textContent === "Записать KO")!;
     expect(submit.disabled).toBe(true);
     expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks conflicting actions and preserves the exact retry after reload", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(new Error("network timeout"))
+      .mockResolvedValueOnce(snapshot(events))
+      .mockResolvedValueOnce(snapshot(events));
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const victim=element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
+      await act(async()=>{victim.value="b1";victim.dispatchEvent(new Event("change",{bubbles:true}));});
+      const recipient=element.querySelector<HTMLSelectElement>('select[aria-label="Получатель KO"]')!;
+      await act(async()=>{recipient.value="a1";recipient.dispatchEvent(new Event("change",{bubbles:true}));});
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Записать KO")!.click());
+      const original=JSON.parse(h.request.mock.calls[1][1].body);
+      expect(element.querySelector<HTMLButtonElement>("[role=alert] button")?.textContent).toContain("Повторить");
+      expect(element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')?.disabled).toBe(true);
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Обновить")!.click()); // reload must preserve retry state
+      expect(element.querySelector("[role=alert]")?.textContent).toContain("Повторить то же событие");
+      h.request.mockResolvedValueOnce(snapshot([...events,{kind:"knockout",eventId:(original.event as PkoEvent).eventId,eliminatedEntryId:"b1",shares:[{recipientEntryId:"a1",points:6}]}]));
+      await act(async()=>element.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+      const retried=JSON.parse(h.request.mock.calls[4][1].body);
+      expect(retried).toEqual(original);
+      expect(h.request.mock.calls[4][1].body).toBe(h.request.mock.calls[1][1].body);
+    } finally {confirm.mockRestore();}
+  });
+
+  it("reconciles a finish whose POST response was lost from canonical events", async () => {
+    const before:PkoEvent[]=[
+      {kind:"entry",eventId:"ea",entryId:"a1",playerId:"a"},
+      {kind:"entry",eventId:"eb",entryId:"b1",playerId:"b"},
+      {kind:"knockout",eventId:"kb",eliminatedEntryId:"b1",shares:[{recipientEntryId:"a1",points:6}]},
+    ];
+    h.request.mockReset().mockResolvedValueOnce(snapshot(before)).mockRejectedValueOnce(new Error("gateway timeout")).mockImplementationOnce(async()=>{
+      const event=JSON.parse(h.request.mock.calls[1][1].body).event as PkoEvent;
+      return snapshot([...before,event]);
+    });
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Начислить и закрыть журнал")!.click());
+      expect(h.request.mock.calls[1][1].body).toContain('"kind":"finish"');
+      expect(element.textContent).toMatch(/Журнал закрыт/);
+      expect(element.querySelector("[role=alert] button")).toBeNull();
+    } finally {confirm.mockRestore();}
+  });
+
+  it("uses structured 409 status instead of matching error text", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(Object.assign(new Error("Conflict"),{status:409}))
+      .mockResolvedValueOnce(snapshot(events));
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const victim=element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
+      await act(async()=>{victim.value="b1";victim.dispatchEvent(new Event("change",{bubbles:true}));});
+      const recipient=element.querySelector<HTMLSelectElement>('select[aria-label="Получатель KO"]')!;
+      await act(async()=>{recipient.value="a1";recipient.dispatchEvent(new Event("change",{bubbles:true}));});
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Записать KO")!.click());
+      expect(element.textContent).toContain("подтвердите новое действие");
+      expect(element.querySelector("[role=alert]")?.textContent).not.toContain("Повторить то же событие");
+    } finally {confirm.mockRestore();}
   });
 });

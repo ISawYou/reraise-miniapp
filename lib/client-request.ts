@@ -72,7 +72,7 @@ export async function fetchJsonWithRetry<T>(
             : "Не удалось выполнить запрос";
         // Preserve structured validation details for actionable callers while
         // keeping the existing Error/message and retry contracts unchanged.
-        throw Object.assign(new Error(message), {details: payload});
+        throw Object.assign(new Error(message), {details: payload, status: response.status});
       }
 
       return payload as T;
