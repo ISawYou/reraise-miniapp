@@ -9,7 +9,7 @@ const gotoHarness = async (page, viewport) => {
 
 test("mobile 390x844: entry, re-entry, row KO, void and no horizontal overflow", async ({ page }, testInfo) => {
   await gotoHarness(page, { width: 390, height: 844 });
-  await expect(page.locator("[data-pko-player-actions]").first()).toBeVisible();
+  await expect(page.locator('.mobile [data-pko-player-actions]').first()).toBeVisible();
   await expect(page.locator('.mobile [data-row="p49"]')).toContainText("Игрок-");
   await page.screenshot({ path: testInfo.outputPath("pko-mobile-390-initial.png"), fullPage: true });
 
@@ -129,7 +129,8 @@ test("uncertain POST preserves exact retry; conflict requires canonical refresh;
   await page.evaluate(() => window.__pkoQA.setConflict());
   await page.locator('[data-mobile-player="p47"] [data-pko-entry]').click();
   await expect(page.getByRole("button", { name: "Сверил, продолжить" })).toBeVisible();
-  await expect(page.locator('[data-mobile-player="p48"] [data-pko-entry]')).toBeDisabled();
+  await expect(page.locator('[data-mobile-player="p48"] [role="status"]')).toBeVisible();
+  await expect(page.locator('[data-mobile-player="p48"] [data-pko-entry]')).toHaveCount(0);
   await page.getByRole("button", { name: "Сверил, продолжить" }).click();
   await expect(page.locator('[data-mobile-player="p48"] [data-pko-entry]')).toBeEnabled();
 

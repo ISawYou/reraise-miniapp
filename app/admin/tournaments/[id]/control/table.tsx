@@ -11,7 +11,8 @@ import {resolveOperationalNumbers,usesNumericDefaults,operationFieldsFor} from "
 import {MobilePlayerList} from "./mobile-player-list";
 import {CompletionAction} from "./completion-action";
 import {PkoLedgerPanel} from "./pko-ledger-panel";
-import {PkoPlayerQuickActions} from "./pko-player-quick-actions";
+import {usePkoLedgerController} from "./pko-ledger-controller";
+import type {PkoEvent} from "@/lib/progressive-knockout-core";
 import type {ReactNode} from "react";
 export type Row={id:string;name:string;status:string;arrived:boolean;eliminated:boolean;time:string|null;rebuys:number;addons:number;derivedPlace?:number|null;attendanceKnown?:boolean;entriesKnown?:boolean;ratingPoints?:number|null};
 type Field="arrived"|"eliminated"|"rebuys"|"addons";
@@ -20,6 +21,7 @@ const registrationLabel=(status:string)=>({registered:"Зарегистриро�
 const typeLabels:Record<string,string>={classic:"CLASSIC",bounty:"BOUNTY",boss_bounty:"BOSS BOUNTY",mystery_bounty:"MYSTERY",phoenix:"PHOENIX",free_roll:"FREE ROLL",qualification_final:"ФИНАЛ ОТБОРА"};
 const typeLabel=(type:TournamentType)=>typeLabels[type]??type.replaceAll("_"," ").toUpperCase();
 function PlayerRow({row,id,locked,onPersist,type,operations,hidden,rating,onOperationSaved,missing=[],onEliminationSaved,defaultsEnabled=false,finalLiveEditable=false}:{row:Row;id:string;locked:boolean;onPersist:(r:Row)=>void;type:TournamentType;operations?:Operations;hidden?:boolean;rating?:number;onOperationSaved?:(row:Operations)=>void;missing?:string[];onEliminationSaved?:()=>void;defaultsEnabled?:boolean;finalLiveEditable?:boolean}) {
+ const {controller:pko, state:pkoState}=usePkoLedgerController(id,locked,undefined,type==="progressive_knockout");
  const [draft,setDraft]=useState({arrived:row.arrived,eliminated:row.eliminated,rebuys:row.entriesKnown===false?"":String(row.rebuys),addons:row.entriesKnown===false?"":String(row.addons)});
  const [states,setStates]=useState<Partial<Record<Field,string>>>({});
  const persisted=useRef(row),queue=useRef(Promise.resolve()),pending=useRef<Partial<Record<Field,string|boolean>>>({}),revision=useRef<Partial<Record<Field,number>>>({});
@@ -47,7 +49,13 @@ function PlayerRow({row,id,locked,onPersist,type,operations,hidden,rating,onOper
    finally{if(revision.current[field]===version)delete pending.current[field];}
   });
  }
- return <tr hidden={hidden} data-player-id={row.id}><td>{row.name}<span data-registration>{registrationLabel(row.status)}</span>{type==="progressive_knockout"&&<PkoPlayerQuickActions tournamentId={id} player={row} locked={locked} compact/>}</td>
+ const pkoEntries=pkoState.ledger?.snapshot.entries.filter(e=>e.playerId===row.id)??[];
+ const pkoActive=pkoEntries.filter(e=>e.status==="active");
+ const physicalEntries=pkoState.ledger?.events.filter((e):e is Extract<PkoEvent,{kind:"entry"}>=>e.kind==="entry"&&e.playerId===row.id).length??0;
+ const pkoPoints=pkoEntries.reduce((sum,e)=>sum+e.earnedKoPoints+e.winnerBountyPoints,0);
+ const pkoBounty=pkoActive.reduce((sum,e)=>sum+e.bounty,0);
+ const pkoEligible=type==="progressive_knockout"&&!locked&&participant(row)&&row.arrived;
+ return <tr hidden={hidden} data-player-id={row.id}><td>{row.name}<span data-registration>{registrationLabel(row.status)}</span>{type==="progressive_knockout"&&<div data-pko-player-summary>Входы {physicalEntries} · баунти {pkoBounty} · очки KO {pkoPoints}{pkoEligible&&<div className="mt-1 flex flex-wrap gap-1">{pkoActive.length===0&&<button type="button" data-pko-entry disabled={pkoState.mutation!=="idle"||!pkoState.ledger} onClick={()=>void pko.append({kind:"entry",eventId:crypto.randomUUID(),entryId:crypto.randomUUID(),playerId:row.id})}>{physicalEntries?"Повторный вход":"Первый вход"}</button>}{pkoActive.map(entry=><button type="button" data-pko-ko key={entry.entryId} disabled={pkoState.mutation!=="idle"} onClick={()=>pko.beginQuickKo(entry.entryId)}>KO · {entry.bounty}</button>)}</div>}</div>}</td>
  {(["arrived","eliminated","rebuys","addons"] as const).filter(field=>field!=="addons"||!["phoenix","qualification_final"].includes(type)).map(field=><td key={field} data-live-field={field} data-missing={missing.some(f=>field==="arrived"?f==="Приход":field==="rebuys"?f.includes("Вход")||f.includes("вход"):field==="eliminated"?f.includes("порядок"):false)||undefined} data-group-start={field==="rebuys"||undefined}>
   {field==="arrived"||field==="eliminated"?<input aria-label={`${row.name}: ${field}`} type="checkbox" ref={node=>{if(node)node.indeterminate=field==="arrived"&&row.attendanceKnown===false&&!dirty.current.has(field);}} checked={draft[field]} disabled={readonly} onChange={e=>{const value=e.target.checked;dirty.current.add(field);setDraft(d=>({...d,[field]:value}));save(field,value);}}/>:
   <input aria-label={`${row.name}: ${field}`} aria-invalid={states[field]?.startsWith("Не сохранено")||undefined} type="number" min="0" step="1" value={draft[field]} disabled={readonly||type==="qualification_final"||(type==="progressive_knockout"&&field==="rebuys")} title={type==="progressive_knockout"&&field==="rebuys"?"PKO: входы учитываются автоматически в журнале":undefined} className="w-20 rounded border border-zinc-600 bg-zinc-900 p-1 focus:outline-2 focus:outline-emerald-400" onChange={e=>{const value=e.target.value;dirty.current.add(field);setDraft(d=>({...d,[field]:value}));setStates(s=>({...s,[field]:"Не сохранено"}));}} onBlur={()=>save(field,draft[field])}/>}

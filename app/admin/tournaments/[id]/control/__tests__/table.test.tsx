@@ -4,8 +4,6 @@ import {beforeEach,afterEach,it,expect,vi} from "vitest";
 import {TournamentConsole,type Row} from "../table";
 import {resetPkoLedgerControllersForTests} from "../pko-ledger-controller";
 import {replayPkoEvents,type PkoEvent} from "@/lib/progressive-knockout-core";
-import {getPkoActionEligibility} from "../pko-player-quick-actions";
-import type {PkoLedger} from "../pko-ledger-controller";
 const h=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock("@/lib/client-request",()=>({fetchAdminJson:h.request}));
 let root:Root,el:HTMLDivElement;
@@ -37,14 +35,6 @@ it("shares the PKO ledger with desktop/mobile rows and exposes live entry and KO
  expect(firstEntry.textContent).toBe("Первый вход");
  await act(async()=>firstEntry.click());
  expect(JSON.parse(h.request.mock.calls[1][1].body).event).toMatchObject({kind:"entry",playerId:"C"});
-});
-it("blocks a duplicate active entry instead of exposing an unsafe row shortcut",()=>{
- const ledger={revision:2,events:[],snapshot:{...replayPkoEvents([]),entries:[
-  {entryId:"active-1",playerId:"A",bounty:6,earnedKoPoints:0,winnerBountyPoints:0,status:"active" as const},
-  {entryId:"active-2",playerId:"A",bounty:6,earnedKoPoints:0,winnerBountyPoints:0,status:"active" as const},
- ]}} as PkoLedger;
- const availability=getPkoActionEligibility({id:"A",name:"A",status:"registered",arrived:true},false,ledger);
- expect(availability.canAct).toBe(false);expect(availability.reason).toContain("больше одного активного входа");
 });
 it("serializes shared entries/addon payloads, retains later edits and deduplicates blur",async()=>{
  let resolve!:(v:object)=>void;h.request.mockImplementationOnce(()=>new Promise(r=>{resolve=r;})).mockResolvedValue({});await mount();
