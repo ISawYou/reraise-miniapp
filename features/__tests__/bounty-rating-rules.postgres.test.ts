@@ -33,7 +33,7 @@ describe.runIf(!!url)("Bounty rating rules migration on disposable PostgreSQL", 
     await client`insert into players(id,display_name) values (${pid},'Historical sentinel'),(${actor},'Staff sentinel')`;
     await client`insert into tournaments(id,title,kind,status,start_at,max_players,tournament_type,rating_formula_version) values (${tid},'Historical Bounty','free','completed','2026-01-01',46,'progressive_knockout','v2')`;
     await client`insert into results(tournament_id,player_id,place,rating_points,knockouts) values (${tid},${pid},1,123,2)`;
-    await client`insert into tournament_pko_events(tournament_id,sequence,event_id,event_data,actor_id) values (${tid},1,'old-entry',${client.json({kind:"entry",eventId:"old-entry",entryId:"historical-entry",playerId:pid})},${actor})`;
+    await client`insert into tournament_pko_events(tournament_id,sequence,event_id,event_data,actor_id) values (${tid},1,'old-entry',${JSON.stringify({kind:"entry",eventId:"old-entry",entryId:"historical-entry",playerId:pid})}::jsonb,${actor})`;
   }, 120_000);
 
   afterAll(async () => { await client?.end(); if (folder) rmSync(folder, { recursive: true, force: true }); });
