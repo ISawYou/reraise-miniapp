@@ -328,6 +328,13 @@ export class PostgresShadowFloorRepository {
     });
   }
 
+  async archiveSession(input: MutationInput) {
+    return this.mutate(input, "session_archived", {}, async ({ tx, session }) => {
+      await tx.update(floorShadowSessions).set({ status: "archived" }).where(eq(floorShadowSessions.id, session.id));
+      return { sessionId: session.id, status: "archived" };
+    });
+  }
+
   private async assertArrivedUnseated(tx: CommandContext["tx"], sessionId: string, participantId: string) {
     const [p] = await tx.select().from(floorShadowParticipants).where(and(eq(floorShadowParticipants.sessionId, sessionId), eq(floorShadowParticipants.id, participantId))).for("update");
     if (!p) throw new ShadowFloorError("Тестовый игрок не найден в этой сессии", 404);

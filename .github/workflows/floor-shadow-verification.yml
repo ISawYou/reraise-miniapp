@@ -16,7 +16,9 @@ on:
       - "lib/db/migrations/meta/_journal.json"
       - "lib/repositories/floor-shadow/**"
       - "lib/__tests__/floor-shadow-authorization.test.ts"
+      - "features/__tests__/floor-shadow.test.ts"
       - "tests/floor-shadow-browser/**"
+      - "tests/floor-shadow-e2e/**"
       - ".github/workflows/floor-shadow-verification.yml"
       - "package.json"
       - "package-lock.json"
@@ -101,16 +103,15 @@ jobs:
               const [row] = await sql`SELECT to_regclass(${`public.${table}`})::text AS name`;
               if (!row.name) throw new Error(`Missing shadow table ${table}`);
             }
-            const [canonical] = await sql`SELECT
-              (SELECT count(*) FROM registrations) +
-              (SELECT count(*) FROM tournament_attendance) +
-              (SELECT count(*) FROM tournament_live_entries) +
-              (SELECT count(*) FROM tournament_rebuy_state) +
-              (SELECT count(*) FROM tournament_operations) +
-              (SELECT count(*) FROM tournament_pko_events) +
-              (SELECT count(*) FROM results) AS n`;
+            const canonicalTables = [
+              "players", "tournaments", "registrations", "tournament_attendance", "tournament_live_entries",
+              "tournament_rebuy_state", "tournament_player_eliminations", "tournament_operations", "tournament_operation_audit",
+              "tournament_late_registration", "tournament_pko_events", "results", "seasons", "season_rating_exclusions",
+              "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
+            ];
+            const [canonical] = await sql.unsafe(`SELECT ${canonicalTables.map(t => `(SELECT count(*) FROM public."${t}")`).join(" + ")} AS n`);
             if (Number(canonical.n) !== 0) throw new Error("Disposable DB expected canonical operational tables to be empty before tests");
-            console.log(`PASS: ${m.n} actual migrations; 7 isolated shadow tables; canonical fixtures start empty`);
+            console.log(`PASS: ${m.n} actual migrations; 7 isolated shadow tables; fresh disposable canonical domain starts empty before non-empty fixture tests`);
           } finally { await sql.end(); }
           NODE
       - name: Shadow core PostgreSQL integration and authorization
@@ -118,9 +119,30 @@ jobs:
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e
       - name: Production build
         run: npm run build
+      - name: Install authenticated E2E runner
+        run: npm install --no-save --package-lock=false @playwright/test
+      - name: Install Chromium for actual application E2E
+        run: npx playwright install --with-deps chromium
+      - name: Seed synthetic authenticated identities
+        run: node tests/floor-shadow-e2e/seed.mjs
+      - name: Authenticated E2E with Shadow OFF
+        run: npx playwright test --config tests/floor-shadow-e2e/playwright-off.config.mjs
+      - name: Authenticated E2E through actual Next.js routes and PostgreSQL
+        run: npx playwright test --config tests/floor-shadow-e2e/playwright-on.config.mjs
+      - name: Upload authenticated E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: floor-shadow-authenticated-e2e
+          path: |
+            test-results-e2e-off/**
+            test-results-e2e-on/**
+            playwright-report-e2e-off/**
+            playwright-report-e2e-on/**
+          if-no-files-found: warn
 
   browser-qa:
     runs-on: ubuntu-latest

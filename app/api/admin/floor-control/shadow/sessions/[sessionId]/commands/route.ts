@@ -3,7 +3,7 @@ import { executeShadowCommand, type ShadowCommand, ShadowFloorError } from "@/fe
 
 export const runtime = "nodejs";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const names = new Set(["add_participant", "simulate_arrival", "queue_participant", "seat_participant", "seat_next", "move_participant", "swap_participants", "release_seat", "add_table", "set_table_state", "set_tenth_seat"]);
+const names = new Set(["add_participant", "simulate_arrival", "queue_participant", "seat_participant", "seat_next", "move_participant", "swap_participants", "release_seat", "add_table", "set_table_state", "set_tenth_seat", "archive_session"]);
 const validId = (value: unknown) => typeof value === "string" && uuid.test(value);
 const validSeat = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 1 && Number(value) <= 10;
 
@@ -12,7 +12,7 @@ function validate(body: unknown): body is ShadowCommand {
   const b = body as Record<string, unknown>;
   if (typeof b.command !== "string" || !names.has(b.command) || !Number.isSafeInteger(b.expectedRevision) || Number(b.expectedRevision) < 0) return false;
   switch (b.command) {
-    case "add_participant": case "add_table": return true;
+    case "add_participant": case "add_table": case "archive_session": return true;
     case "simulate_arrival": case "queue_participant": case "release_seat": return validId(b.participantId);
     case "seat_participant": case "move_participant": return validId(b.participantId) && validId(b.tableId) && validSeat(b.seatNumber);
     case "seat_next": return validId(b.tableId) && validSeat(b.seatNumber);

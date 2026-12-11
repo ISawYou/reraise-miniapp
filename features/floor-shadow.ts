@@ -49,7 +49,8 @@ export type ShadowCommand =
   | { command: "release_seat"; expectedRevision: number; participantId: string }
   | { command: "add_table"; expectedRevision: number }
   | { command: "set_table_state"; expectedRevision: number; tableId: string; state: "open" | "closed" }
-  | { command: "set_tenth_seat"; expectedRevision: number; tableId: string; enabled: boolean };
+  | { command: "set_tenth_seat"; expectedRevision: number; tableId: string; enabled: boolean }
+  | { command: "archive_session"; expectedRevision: number };
 
 export async function executeShadowCommand(sessionId: string, idempotencyKey: string, input: ShadowCommand) {
   const actor = await requireSuperAdmin();
@@ -69,5 +70,6 @@ export async function executeShadowCommand(sessionId: string, idempotencyKey: st
     case "add_table": return postgresShadowFloorRepository.addTable(common);
     case "set_table_state": return postgresShadowFloorRepository.setTableState({ ...common, tableId: input.tableId, state: input.state });
     case "set_tenth_seat": return postgresShadowFloorRepository.setTenthSeat({ ...common, tableId: input.tableId, enabled: input.enabled });
+    case "archive_session": return postgresShadowFloorRepository.archiveSession(common);
   }
 }

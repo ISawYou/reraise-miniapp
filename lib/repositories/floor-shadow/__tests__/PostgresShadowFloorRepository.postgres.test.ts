@@ -26,10 +26,20 @@ const { signSession } = await import("@/lib/telegram-web-session");
 let client: ReturnType<typeof postgres>;
 const actorId = randomUUID();
 const canonicalPlayerId = randomUUID();
+const dealerPlayerId = randomUUID();
 const canonicalTournamentId = randomUUID();
+const completedTournamentId = randomUUID();
+const pkoTournamentId = randomUUID();
+const seasonId = randomUUID();
 const canonicalRegistrationId = randomUUID();
+const completedRegistrationId = randomUUID();
 const key = () => randomUUID();
-const canonicalTables = ["registrations", "tournament_attendance", "tournament_live_entries", "tournament_rebuy_state", "tournament_operations", "tournament_pko_events", "results"];
+const canonicalTables = [
+  "players", "tournaments", "registrations", "tournament_attendance", "tournament_live_entries",
+  "tournament_rebuy_state", "tournament_player_eliminations", "tournament_operations",
+  "tournament_operation_audit", "tournament_late_registration", "tournament_pko_events", "results",
+  "seasons", "season_rating_exclusions", "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
+];
 
 async function newSession() { return repo.createSession({ actorId, idempotencyKey: key() }); }
 async function participant(sessionId: string, revision: number) {
@@ -55,14 +65,53 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     await h.db.insert(schema.players).values([
       { id: actorId, displayName: "Shadow Integration Admin", role: "admin" },
       { id: canonicalPlayerId, displayName: "Canonical Fixture Player", role: "player" },
+      { id: dealerPlayerId, displayName: "Canonical Fixture Dealer", role: "player" },
     ]);
-    await h.db.insert(schema.tournaments).values({ id: canonicalTournamentId, title: "Disposable canonical fixture", startAt: new Date("2026-12-10T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "classic" });
+    await h.db.insert(schema.seasons).values({ id: seasonId, title: "Disposable Shadow Season", startDate: "2026-12-01", endDate: "2027-02-28", isActive: true });
+    await h.db.insert(schema.tournaments).values([
+      { id: canonicalTournamentId, title: "Disposable canonical live fixture", startAt: new Date("2026-12-10T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "classic", seasonId },
+      { id: completedTournamentId, title: "Disposable canonical completed fixture", startAt: new Date("2026-12-08T12:00:00Z"), maxPlayers: 10, status: "completed", kind: "free", tournamentType: "classic", seasonId },
+      { id: pkoTournamentId, title: "Disposable canonical PKO fixture", startAt: new Date("2026-12-12T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "progressive_knockout", seasonId },
+    ]);
     await h.db.insert(schema.registrations).values({ id: canonicalRegistrationId, tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, status: "registered" });
+    await h.db.insert(schema.registrations).values([
+      { id: completedRegistrationId, tournamentId: completedTournamentId, playerId: canonicalPlayerId, status: "attended" },
+      { tournamentId: pkoTournamentId, playerId: canonicalPlayerId, status: "registered" },
+    ]);
     await h.db.insert(schema.tournamentAttendance).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, arrived: true });
     await h.db.insert(schema.tournamentLiveEntries).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, registrationId: canonicalRegistrationId, arrived: true, rebuys: 2, addons: 1, knockouts: 1 });
     await h.db.insert(schema.tournamentRebuyState).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, rebuys: 2, addons: 1 });
     await h.db.insert(schema.tournamentOperations).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, paid: true, knockouts: 1, version: 1, updatedBy: actorId });
+    await h.db.insert(schema.tournamentOperationAudit).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, actorId, before: { paid: false }, after: { paid: true, knockouts: 1 } });
+    await h.db.insert(schema.tournamentPlayerEliminations).values({ tournamentId: completedTournamentId, playerId: canonicalPlayerId, eliminated: true, eliminatedAt: new Date("2026-12-08T14:00:00Z") });
+    await h.db.insert(schema.tournamentLateRegistration).values({
+      tournamentId: completedTournamentId, arrivedPlayersCount: 1, initialStacksCount: 1, totalEntriesCount: 2,
+      rebuysCount: 1, addonsCount: 0, tournamentType: "classic", ratingFormulaVersion: "v2",
+      ratingPlaces: [{ place: 1, points: 15 }], closedAt: new Date("2026-12-08T13:00:00Z"),
+    });
+    await h.db.insert(schema.tournamentPkoEvents).values({
+      tournamentId: pkoTournamentId, sequence: 1, eventId: "fixture-pko-entry-1", actorId,
+      eventData: { eventId: "fixture-pko-entry-1", kind: "entry", entryId: "fixture-pko-entry-1", playerId: canonicalPlayerId, startingBounty: 6 },
+    });
+    await h.db.insert(schema.results).values({
+      tournamentId: completedTournamentId, playerId: canonicalPlayerId, seasonId, place: 1, reentries: 1, addons: 0,
+      knockouts: 1, bossKnockouts: 0, freeReentries: 0, mysteryBountyPoints: 0, ratingPoints: 17, arrived: true,
+      participationPoints: 2, knockoutPoints: 5, bossBountyPoints: 0, itmPoints: 10,
+    });
+    await h.db.insert(schema.playerAchievements).values({ playerId: canonicalPlayerId, achievementCode: "shadow-fixture-completed", currentValue: 3, completedAt: new Date("2026-12-08T14:00:00Z") });
+    await h.db.insert(schema.seasonRatingExclusions).values({ seasonId, playerId: dealerPlayerId, createdByPlayerId: actorId, reason: "Synthetic isolation fixture" });
+    await h.db.insert(schema.dealerProfiles).values({ playerId: dealerPlayerId, isActive: true, hourlyRateRub: 700 });
+    await h.db.insert(schema.dealerShifts).values({
+      dealerPlayerId, startedAt: new Date("2026-12-08T10:00:00Z"), endedAt: new Date("2026-12-08T12:00:00Z"),
+      hourlyRateRub: 700, workedMinutes: 120, paidHours: 2, amountRub: 1400, taxiAllowanceRub: 500,
+      tournamentId: completedTournamentId, createdByPlayerId: actorId, endedByPlayerId: actorId,
+    });
+    await h.db.insert(schema.adminShifts).values({
+      adminPlayerId: actorId, startedAt: new Date("2026-12-08T09:00:00Z"), endedAt: new Date("2026-12-08T13:00:00Z"),
+      amountRub: 4000, tournamentId: completedTournamentId, createdByPlayerId: actorId, endedByPlayerId: actorId,
+    });
     canonicalBefore = await canonicalCounts();
+    for (const table of canonicalTables) expect(canonicalBefore[table].count, `${table} fixture must be non-empty`).toBeGreaterThan(0);
   });
   afterAll(async () => { if (client) { expect(await canonicalCounts()).toEqual(canonicalBefore); await client.end(); } });
 
@@ -200,6 +249,16 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     const reopened = await repo.readSession(session.sessionId);
     expect(reopened.participants).toHaveLength(1);
     expect(reopened.events.length).toBeGreaterThan(1);
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+  });
+
+  it("archives a synthetic session transactionally and rejects later mutations", async () => {
+    const session = await newSession();
+    const archived = await repo.archiveSession({ sessionId: session.sessionId, actorId, key: "archive-once", expectedRevision: session.revision });
+    expect(archived).toMatchObject({ sessionId: session.sessionId, status: "archived", revision: 2 });
+    expect(await repo.archiveSession({ sessionId: session.sessionId, actorId, key: "archive-once", expectedRevision: session.revision })).toEqual(archived);
+    await expect(repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: archived.revision })).rejects.toThrow(/закрыта/);
+    expect((await repo.readSession(session.sessionId)).session.status).toBe("archived");
     expect(await canonicalCounts()).toEqual(canonicalBefore);
   });
 
