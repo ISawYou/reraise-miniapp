@@ -90,10 +90,12 @@ jobs:
           npx vitest run lib/repositories/pko/__tests__/pko-ledger.postgres.test.ts lib/repositories/pko/__tests__/pko-completion.postgres.test.ts
       - name: Run completed KO correction on isolated disposable PostgreSQL
         env:
-          RERAISE_KO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_ko_test
+          RERAISE_KO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_ko_test_ci
           PGPASSWORD: test-only-password
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
         run: |
-          createdb -h localhost -U reraise reraise_ko_test
+          createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
       - name: Verify the full disposable migration chain and unchanged prior hashes
         run: |
