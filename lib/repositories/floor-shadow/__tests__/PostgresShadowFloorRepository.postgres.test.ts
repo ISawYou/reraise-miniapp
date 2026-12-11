@@ -78,8 +78,6 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       { id: completedRegistrationId, tournamentId: completedTournamentId, playerId: canonicalPlayerId, status: "attended" },
       { tournamentId: pkoTournamentId, playerId: canonicalPlayerId, status: "registered" },
     ]);
-    // Seed existing historical registration while open, then mark the fixture completed.
-    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, completedTournamentId));
     await h.db.insert(schema.tournamentAttendance).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, arrived: true });
     await h.db.insert(schema.tournamentLiveEntries).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, registrationId: canonicalRegistrationId, arrived: true, rebuys: 2, addons: 1, knockouts: 1 });
     await h.db.insert(schema.tournamentRebuyState).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, rebuys: 2, addons: 1 });
@@ -112,6 +110,8 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       adminPlayerId: actorId, startedAt: new Date("2026-12-08T09:00:00Z"), endedAt: new Date("2026-12-08T13:00:00Z"),
       amountRub: 4000, tournamentId: completedTournamentId, createdByPlayerId: actorId, endedByPlayerId: actorId,
     });
+    // Seed historical facts while open, then freeze the canonical fixture as completed.
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, completedTournamentId));
     canonicalBefore = await canonicalCounts();
     for (const table of canonicalTables) expect(canonicalBefore[table].count, `${table} fixture must be non-empty`).toBeGreaterThan(0);
   });
