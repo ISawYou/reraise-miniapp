@@ -113,7 +113,7 @@ describe("compact version-aware public rating copy", () => {
   });
 
   it("normalizes generated scoring phrases at render time and preserves custom and qualification text", () => {
-    const saved = "Отборочный турнир. Для финала квалифицируются первые три места.\n\nУчастие — 2 очка. Обычный нокаут — 5 очков. Пул за места = max(P − 5 × E, ceil(20% P), M).";
+    const saved = "Отборочный турнир. Для финала квалифицируются первые три места.\n\nУчастие — 2 очка. Обычный нокаут — 5 очков. Пул за места = max(P − 5 × max(0, E−1), ceil(20% P), M).";
     expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", saved))
       .toBe("Отборочный турнир. Для финала квалифицируются первые три места.");
     expect(saved).toContain("Обычный нокаут — 5 очков");
@@ -123,7 +123,14 @@ describe("compact version-aware public rating copy", () => {
     const saved = "Для финала проходят два лучших игрока.\n\nЗа KO начисляются 5 очков по отдельному условию организатора.";
     expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", saved)).toBe(true);
     expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", saved))
-      .toBe("Для финала проходят два лучших игрока.");
+      .toBe(saved);
+  });
+
+  it("preserves mixed scoring/custom sentences and qualification details", () => {
+    const mixed = "Обычный нокаут — +10 очков, а участник, занявший первое место в отборе, получает приглашение в финал.";
+    const qualification = "Квалификация: первые 3 места проходят в финал. Стек 50 000, повторные входы закрыты после 20:00.";
+    expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", mixed)).toBe(mixed);
+    expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", qualification)).toBe(qualification);
   });
 });
 

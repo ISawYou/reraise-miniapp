@@ -178,27 +178,25 @@ export function normalizeTournamentDescriptionForPublic(
   description: string | null | undefined,
 ): string {
   if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return description ?? "";
-  const conflict = getTournamentDescriptionScoringConflict(type, scoringRulesVersion, description);
   const paragraphs = description.split(/\n{2,}/);
   return paragraphs.map((paragraph) => paragraph
     .split(/(?<=[.!?])\s+/)
     .map((sentence) => sentence.replace(
-      /^повторный вход созда[её]т нов(?:ое|ый) баунти\s+\d+\s*очк[аои]?/i,
+      /^повторный вход созда[её]т нов(?:ое|ый) баунти\s+(?:6|10)\s*очк(?:а|о|и|ов)?/i,
       "Повторный вход создаёт новый баунти",
     ))
     .filter((sentence) => {
       const normalized = sentence.trim().toLocaleLowerCase("ru-RU");
-      if (/^(?:пул за места|очки за место)\s*=/.test(normalized)) return false;
-      if (/^участие\s*[—-]\s*\d+\s*очк/.test(normalized)) return false;
-      if (/^обычный нокаут\s*[—-]\s*\+?\d+\s*очк/.test(normalized)) return false;
-      if (/^нокауты?\s*:\s*\+?\d+\s*очк/.test(normalized)) return false;
-      if (/^каждый вход созда[её]т (?:стартовый )?баунти\s+\d+\s*очк/.test(normalized)) return false;
-      if (
-        conflict &&
-        /(?:нокаут|\bko\b|баунти|рейтингов\w*\s+очк)/i.test(normalized) &&
-        /\d/.test(normalized) &&
-        !/(?:квалификац|отбор)/i.test(normalized)
-      ) return false;
+      if (/^участие\s*[—-]\s*2\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "bounty" && /^обычный нокаут\s*[—-]\s*\+?(?:5|10)\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^обычный нокаут\s*[—-]\s*\+?5\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^участие\s*[—-]\s*2\s*очк(?:а|о|и|ов)?\.\s*обычный нокаут\s*[—-]\s*5\s*очков; при нокауте игрока со статусом босс к обычным 5 начисляется дополнительный бонус \+10(?: очков)?(?: \(итого \+15\))?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^дополнительный бонус\s*\+?10\s*(?:очк(?:а|о|и|ов)?\s*)?(?:за выбивание босса или за нокаут, совершённый боссом)\.?$/.test(normalized)) return false;
+      if (/^каждый вход созда[её]т (?:стартовый )?баунти\s+(?:6|10)\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "bounty" || type === "boss_bounty") {
+        if (/^пул за места = max\(p − 5 × max\(0, e−1\), ceil\(20% p\), m\)\.?$/.test(normalized)) return false;
+      }
+      if (type === "progressive_knockout" && /^пул за места = max\(p − 5e − 5, ceil\(20% p\), m\)\.?$/.test(normalized)) return false;
       return true;
     })
     .join(" "))
