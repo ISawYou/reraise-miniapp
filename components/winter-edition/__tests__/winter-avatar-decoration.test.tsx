@@ -11,7 +11,7 @@ function render(enabled: boolean) {
   const node = document.createElement("div");
   document.body.append(node);
   const root = createRoot(node);
-  act(() => root.render(<WinterEditionProvider enabled={enabled}><WinterAvatarDecoration testId="avatar"><img src="/synthetic-avatar.webp" alt="Игрок" /></WinterAvatarDecoration></WinterEditionProvider>));
+  act(() => root.render(<WinterEditionProvider initialEnabled={enabled}><WinterAvatarDecoration testId="avatar"><img src="/synthetic-avatar.webp" alt="Игрок" /></WinterAvatarDecoration></WinterEditionProvider>));
   roots.push({ root, node });
   return node;
 }
