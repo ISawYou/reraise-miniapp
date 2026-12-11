@@ -82,6 +82,8 @@ jobs:
           RERAISE_PKO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
           PKO_DISPOSABLE_DATABASE: "true"
           PGPASSWORD: test-only-password
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
         run: |
           createdb -h localhost -U reraise reraise
           npm run db:migrate
