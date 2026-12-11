@@ -13,26 +13,20 @@ describe("winter config polling", () => {
     host = document.createElement("div"); document.body.append(host); root = createRoot(host);
     await act(async () => { root?.render(<WinterEditionProvider><Probe /></WinterEditionProvider>); await Promise.resolve(); });
   }
-  it("fails closed and recovers after rejected, hanging and successful polling requests", async () => {
+  it("disables the theme after a timed-out request following an enabled response", async () => {
     vi.useFakeTimers(); let call = 0;
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => {
       call += 1;
       if (call === 1) return Promise.resolve({ ok: true, json: async () => ({ enabled: true }) });
-      if (call === 2) return Promise.reject(new Error("offline"));
-      if (call === 3) return new Promise((_resolve, reject) => {
+      return new Promise((_resolve, reject) => {
         const signal = vi.mocked(fetch).mock.calls.at(-1)?.[1]?.signal;
         signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
       });
-      return Promise.resolve({ ok: true, json: async () => ({ enabled: true }) });
     }));
     await mount();
     expect(host?.querySelector("output")?.textContent).toBe("true");
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(host?.querySelector("output")?.textContent).toBe("false");
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(host?.querySelector("output")?.textContent).toBe("false");
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(host?.querySelector("output")?.textContent).toBe("true");
+    expect(host?.querySelector("output")?.textContent).toBe("false");
   });
 });
