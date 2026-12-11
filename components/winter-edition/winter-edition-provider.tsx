@@ -8,13 +8,25 @@ export function WinterEditionProvider({ children, initialEnabled = false }: Read
   const [enabled, setEnabled] = useState(initialEnabled);
   useEffect(() => {
     let active = true;
-    const readConfig = () => fetch("/api/runtime/winter-edition", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
-      .then((config: { enabled?: boolean } | null) => { if (active) setEnabled(config?.enabled === true); })
-      .catch(() => { if (active) setEnabled(false); });
+    let timer: number | undefined;
+    let request: AbortController | undefined;
+    const readConfig = async () => {
+      request?.abort();
+      const currentRequest = new AbortController();
+      request = currentRequest;
+      try {
+        const response = await fetch("/api/runtime/winter-edition", { cache: "no-store", signal: currentRequest.signal });
+        if (!response.ok) throw new Error("winter config unavailable");
+        const config = await response.json() as { enabled?: boolean };
+        if (active && request === currentRequest) setEnabled(config.enabled === true);
+      } catch {
+        if (active && request === currentRequest && !currentRequest.signal.aborted) setEnabled(false);
+      } finally {
+        if (active && request === currentRequest) timer = window.setTimeout(() => void readConfig(), 60_000);
+      }
+    };
     void readConfig();
-    const timer = window.setInterval(() => void readConfig(), 60_000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; request?.abort(); if (timer !== undefined) window.clearTimeout(timer); };
   }, []);
   return <WinterEditionContext.Provider value={enabled}>{children}</WinterEditionContext.Provider>;
 }
