@@ -178,7 +178,7 @@ jobs:
           features/tournament-scoring-rule-transition.ts
           app/api/admin/tournaments/route.test.ts app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.ts
           app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.test.ts
-          app/admin/tournaments/create/page.tsx app/admin/tournaments/\[id\]/edit/scoring-rule-transition-panel.tsx
+          app/admin/tournaments/create/page.tsx
           app/admin/tournaments/\[id\]/edit/page.tsx
           lib/__tests__/tournament-helpers.test.ts
           tests/pko-browser/main.tsx
