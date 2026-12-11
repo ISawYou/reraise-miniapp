@@ -120,7 +120,7 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          node --input-type=module <<'NODE'
+          cat > "$RUNNER_TEMP/verify-migration-diff.mjs" <<'NODE'
           import { execFileSync } from "node:child_process";
           import { createHash } from "node:crypto";
           import { existsSync, readFileSync } from "node:fs";
@@ -177,6 +177,12 @@ jobs:
           if (JSON.stringify(changed) !== JSON.stringify(expectedAdded.sort())) fail(`migration diff is not exactly appended SQL/snapshots/journal: ${changed.join(", ") || "<empty>"}`);
           console.log(`PASS: ${baseEntries.length} published entries preserved; ${appended.length} strictly additive migrations validated.`);
           NODE
+          node "$RUNNER_TEMP/verify-migration-diff.mjs"
+          (
+            cd "$RUNNER_TEMP/reraise-pr59-migration-fixture"
+            candidate_base="$(git merge-base origin/main refs/remotes/origin/pr-59-head)"
+            PR_BASE_SHA="$candidate_base" node "$RUNNER_TEMP/verify-migration-diff.mjs"
+          )
           npm run db:migrate
           node --input-type=module <<'NODE'
           import postgres from "postgres";
