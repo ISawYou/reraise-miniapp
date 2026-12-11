@@ -10,6 +10,7 @@ import {
   TG_DEBUG_VISUAL_STORAGE_KEY,
 } from "@/components/telegram-debug-overlay";
 import type { Player } from "@/types/domain";
+import { DEFAULT_SEASONAL_APPEARANCE, type SeasonalAppearance } from "@/config/seasonal-appearance";
 
 export default function AdminSettingsPage() {
   const [player, setPlayer] = useState<Player | null>(null);
@@ -22,6 +23,10 @@ export default function AdminSettingsPage() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [tgDebugEnabled, setTgDebugEnabled] = useState(false);
   const [tgDebugVisualEnabled, setTgDebugVisualEnabled] = useState(false);
+  const [seasonal, setSeasonal] = useState<SeasonalAppearance>(DEFAULT_SEASONAL_APPEARANCE);
+  const [seasonalEffective, setSeasonalEffective] = useState(false);
+  const [seasonalError, setSeasonalError] = useState<string | null>(null);
+  const [seasonalSaved, setSeasonalSaved] = useState(false);
 
   useEffect(() => {
     try {
@@ -45,10 +50,14 @@ export default function AdminSettingsPage() {
               show_email_link_prompt?: boolean;
               include_admin_activity?: boolean;
               automatic_achievements_enabled?: boolean;
+              seasonal_appearance?: SeasonalAppearance;
+              seasonal_appearance_effective?: { enabled?: boolean };
             };
             setEmailLinkPromptEnabled(data.show_email_link_prompt === true);
             setIncludeAdminActivity(data.include_admin_activity === true);
             setAutomaticAchievementsEnabled(data.automatic_achievements_enabled === true);
+            setSeasonal(data.seasonal_appearance ?? DEFAULT_SEASONAL_APPEARANCE);
+            setSeasonalEffective(data.seasonal_appearance_effective?.enabled === true);
           }
         }
       } catch (error) {
@@ -157,6 +166,18 @@ export default function AdminSettingsPage() {
     }
   }
 
+  async function saveSeasonal(next: SeasonalAppearance) {
+    setSettingsLoading(true); setSeasonalError(null); setSeasonalSaved(false);
+    try {
+      const initData = await getTelegramInitData();
+      const res = await fetch("/api/admin/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "x-telegram-init-data": initData }, body: JSON.stringify({ seasonal_appearance: next }) });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Не удалось сохранить настройки");
+      setSeasonal(next); setSeasonalEffective(body.effective?.enabled === true); setSeasonalSaved(true);
+    } catch (error) { setSeasonalError(error instanceof Error ? error.message : "Ошибка сохранения"); }
+    finally { setSettingsLoading(false); }
+  }
+
   if (!accessChecked) {
     return (
       <main className="min-h-screen bg-black px-4 py-6 text-white">
@@ -193,6 +214,19 @@ export default function AdminSettingsPage() {
         <p className="mt-2 text-sm text-white/70">
           Параметры отладки и пользовательского опыта.
         </p>
+
+        <section aria-labelledby="seasonal-heading" className="mt-6 rounded-xl border border-[#c9a84c]/20 bg-[#10130f] p-4">
+          <h2 id="seasonal-heading" className="text-lg font-semibold">Оформление приложения</h2>
+          <p className="mt-1 text-xs text-white/55">Состояние: {seasonalEffective ? "праздничное оформление активно" : "обычное оформление"}. Дата истечения действует до конца дня по Москве (UTC+3).</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {([["enabled","Новогодний режим"],["avatarHats","Шапочки на аватарках"],["animatedSnow","Анимированный снег"],["garlands","Праздничные гирлянды"],["holidayBanner","Новогодний баннер"]] as const).map(([key,label]) => <label key={key} className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2 text-sm"><span>{label}</span><input aria-label={label} type="checkbox" checked={seasonal[key]} disabled={settingsLoading} onChange={(event) => setSeasonal({ ...seasonal, [key]: event.target.checked })} className="h-4 w-4 accent-[#c9a84c]" /></label>)}
+          </div>
+          <label className="mt-4 block text-sm">Дата автоматического отключения
+            <input aria-label="Дата автоматического отключения" type="date" value={seasonal.expiresOn} onChange={(event) => setSeasonal({ ...seasonal, expiresOn: event.target.value })} className="mt-1 block min-h-11 rounded-lg border border-white/15 bg-black px-3 text-white" />
+          </label>
+          <div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" disabled={settingsLoading} onClick={() => void saveSeasonal(seasonal)} className="min-h-11 rounded-lg bg-[#c9a84c] px-4 font-semibold text-black disabled:opacity-50">Сохранить оформление</button>{seasonalSaved ? <span role="status" className="text-sm text-emerald-300">Сохранено</span> : null}{seasonalError ? <span role="alert" className="text-sm text-red-300">{seasonalError}</span> : null}</div>
+          <p className="mt-3 text-xs text-white/45">Аварийный override RERAISE_WINTER_EDITION=false принудительно выключает оформление. Пустое значение разрешает управление здесь.</p>
+        </section>
 
         <section className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
           <div className="flex items-start justify-between gap-4">
