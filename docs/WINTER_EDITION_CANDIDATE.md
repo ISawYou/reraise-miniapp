@@ -11,7 +11,7 @@ RERAISE_WINTER_EDITION=on
 RERAISE_WINTER_EDITION_EXPIRES_AT=2027-01-31T23:59:59Z
 ```
 
-Expiry is enforced server-side. Rollback is removing/unsetting `RERAISE_WINTER_EDITION` (or setting it to `off`); no code rollback or avatar cleanup is needed. After the winter window, remove the provider, banner and CSS in one small follow-up and unset the variables.
+Expiry is enforced server-side. The app container receives environment variables only when created: changing the host `.env` does not update a running container. To activate or roll back, change `RERAISE_WINTER_EDITION` / `RERAISE_WINTER_EDITION_EXPIRES_AT` in the host environment and recreate the app container using the approved operational procedure. The client polls the no-store endpoint every 60 seconds; expiry takes effect in the running process when the configured timestamp passes. After the winter window, remove the provider, banner and CSS in one small follow-up and unset the variables.
 
 ## Scope and QA
 
