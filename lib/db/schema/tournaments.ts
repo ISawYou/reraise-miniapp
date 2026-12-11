@@ -27,6 +27,9 @@ export const tournaments = pgTable("tournaments", {
   // untouched legacy formula (features/rating.ts) instead of silently
   // picking up v2 math because the code changed underneath it.
   ratingFormulaVersion: text("rating_formula_version").notNull().default("v2"),
+  // Separate from the engine implementation version. New rules remain
+  // opt-in; all existing and newly created tournaments default to current.
+  scoringRulesVersion: text("scoring_rules_version").notNull().default("current"),
 
   // Phoenix Rating Guarantee (spec §15) -- admin-set minimum floor for the tournament's
   // TOTAL rating pool (participation + placement). null = no guarantee, the
@@ -74,6 +77,9 @@ export const tournaments = pgTable("tournaments", {
     "tournaments_rating_formula_version_check",
     sql`${table.ratingFormulaVersion} IN ('legacy', 'v2')`,
   ),
+  check("tournaments_scoring_rules_version_check", sql`${table.scoringRulesVersion} IN ('current', 'bounty_rebalance_v1')`),
+  check("tournaments_bounty_rebalance_type_check", sql`${table.scoringRulesVersion} = 'current' OR ${table.tournamentType} IN ('bounty', 'boss_bounty', 'progressive_knockout')`),
+  check("tournaments_bounty_rebalance_v2_check", sql`${table.scoringRulesVersion} = 'current' OR ${table.ratingFormulaVersion} = 'v2'`),
   check(
     "tournaments_rating_guarantee_check",
     sql`${table.ratingGuarantee} IS NULL OR ${table.ratingGuarantee} >= 0`,

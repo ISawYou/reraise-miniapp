@@ -1,5 +1,12 @@
 import type { RatingFormulaVersion, RatingPlace, TournamentType } from "@/types/domain";
 import {
+  allocateExactPlacementBudget,
+  DEFAULT_SCORING_RULES_VERSION,
+  rebalancedPlacementBudget,
+  REBALANCED_BOUNTY_KO_POINTS,
+  type ScoringRulesVersion,
+} from "@/lib/rating-scoring-rules";
+import {
   calculateRatingPoints,
   getBasePlacePoints,
   getFieldCoefficient,
@@ -44,6 +51,7 @@ export type PlayerRatingInputV2 = {
 };
 
 export type CalculateRatingPointsV2Options = {
+  scoringRulesVersion?: ScoringRulesVersion;
   // Phoenix only. null/undefined = no guarantee, the natural pool applies
   // unchanged.
   ratingGuarantee?: number | null;
@@ -303,10 +311,35 @@ export function calculateRatingPointsV2(
   const addonShare = weightedVolume > 0 ? (2 * totalAddons) / weightedVolume : 0;
   const placementMultiplier = computeAddonPlacementMultiplier(addonShare);
 
+  const scoringRulesVersion = options.scoringRulesVersion ?? DEFAULT_SCORING_RULES_VERSION;
+  let versionedPlacementByPlace: Map<number, number> | null = null;
+  if (scoringRulesVersion === "bounty_rebalance_v1" &&
+      !options.ratingPlaces &&
+      (tournamentType === "bounty" || tournamentType === "boss_bounty" || tournamentType === "progressive_knockout")) {
+    const currentPlaces = Array.from({ length: ratingZoneSize }, (_, index) => ({
+      place: index + 1,
+      points: roundHalfUp(getBasePlacePoints(index + 1) * fieldCoefficient * placementMultiplier),
+    }));
+    const currentPool = currentPlaces.reduce((sum, item) => sum + item.points, 0);
+    const budget = rebalancedPlacementBudget({
+      tournamentType,
+      currentPlacementPool: currentPool,
+      uniquePlayers: fieldSize,
+      physicalEntries: totalEntries,
+    });
+    if (budget !== null) {
+      versionedPlacementByPlace = new Map(
+        allocateExactPlacementBudget(budget, currentPlaces, tournamentType).map((item) => [item.place, item.points]),
+      );
+    }
+  }
+
   function placementPointsFor(place: number): number {
     if (place > ratingZoneSize) {
       return 0;
     }
+
+    if (versionedPlacementByPlace) return versionedPlacementByPlace.get(place) ?? 0;
 
     const base = getBasePlacePoints(place);
 
@@ -341,7 +374,10 @@ export function calculateRatingPointsV2(
     }
 
     const placement = placementPointsFor(player.place);
-    const knockoutPoints = hasKnockouts ? player.knockouts * KNOCKOUT_POINTS : 0;
+    const knockoutRate = scoringRulesVersion === "bounty_rebalance_v1" && tournamentType === "bounty"
+      ? REBALANCED_BOUNTY_KO_POINTS
+      : KNOCKOUT_POINTS;
+    const knockoutPoints = hasKnockouts ? player.knockouts * knockoutRate : 0;
     const bossKnockoutPoints = hasBossKnockouts ? (player.boss_knockouts ?? 0) * BOSS_KNOCKOUT_POINTS : 0;
     const mysteryPoints = isMystery ? player.mystery_bounty_points ?? 0 : 0;
     const participationPoints = PARTICIPATION_POINTS;
@@ -493,6 +529,9 @@ export function calculateRatingPointsForTournament(
   }
 
   assertTournamentTypeSupportsFormula(tournamentType, ratingFormulaVersion);
+  if (options.scoringRulesVersion === "bounty_rebalance_v1" && ratingFormulaVersion !== "v2") {
+    throw new Error("Версия bounty_rebalance_v1 требует Rating Engine v2");
+  }
 
   let calculated: { results: RatingPointsV2Result[]; meta: RatingPointsV2Meta | null };
 
@@ -580,6 +619,7 @@ export function calculateRatingPlaceStructureForTournament(
       // already boosted; completion then uses it verbatim (see
       // calculateRatingPointsForTournament's ratingPlaces override).
       placementPointsMultiplier: options.placementPointsMultiplier,
+      scoringRulesVersion: options.scoringRulesVersion,
     },
     ratingEligible
   );

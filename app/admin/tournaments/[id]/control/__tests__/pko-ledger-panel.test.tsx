@@ -44,8 +44,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   element.remove();
 });
-async function mount(locked = false) {
-  await act(async () => root.render(<PkoLedgerPanel id="tour" players={players} locked={locked} onChanged={vi.fn()} />));
+async function mount(locked = false, scoringRulesVersion: "current" | "bounty_rebalance_v1" = "current") {
+  await act(async () => root.render(<PkoLedgerPanel id="tour" players={players} locked={locked} scoringRulesVersion={scoringRulesVersion} onChanged={vi.fn()} />));
 }
 
 describe("PKO console ledger UI", () => {
@@ -74,6 +74,57 @@ describe("PKO console ledger UI", () => {
     const recipient = element.querySelector<HTMLSelectElement>('select[aria-label="Игрок PKO для нового входа"]')!;
     expect(Array.from(recipient.options).map(option => option.value)).toEqual([""]);
   });
+
+  it.each([{ version: "current" as const, nominal: 6 }, { version: "bounty_rebalance_v1" as const, nominal: 10 }])(
+    "labels entry creation with the assigned $version bounty",
+    async ({ version, nominal }) => {
+      await mount(false, version);
+      await act(async () => element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      expect(element.querySelector<HTMLButtonElement>('button')?.textContent).not.toContain("+6");
+      expect(element.textContent).toContain(`Зафиксировать вход (баунти ${nominal})`);
+    },
+  );
+
+  it.each([{ version: "current" as const, nominal: 6 }, { version: "bounty_rebalance_v1" as const, nominal: 10 }])(
+    "reconciles server-enriched entry payloads for $version and remains ready for KO and re-entry",
+    async ({ version, nominal }) => {
+      const base = events.map(event => event.kind === "entry" ? { ...event, startingBounty: nominal } : event);
+      const added: PkoEvent = { kind: "entry", eventId: "client-entry", entryId: "c1", playerId: "c" };
+      const canonicalEntry: PkoEvent = { ...added, startingBounty: nominal };
+      const ko: PkoEvent = { kind: "knockout", eventId: "ko-b1", eliminatedEntryId: "b1", shares: [{ recipientEntryId: "a1", points: nominal }] };
+      const reentry: PkoEvent = { kind: "entry", eventId: "b-entry-2", entryId: "b2", playerId: "b" };
+      h.request.mockReset()
+        .mockResolvedValueOnce(snapshot(base))
+        .mockResolvedValueOnce(snapshot([...base, canonicalEntry]))
+        .mockResolvedValueOnce(snapshot([...base, canonicalEntry, ko]))
+        .mockResolvedValueOnce(snapshot([...base, canonicalEntry, ko, { ...reentry, startingBounty: nominal } as PkoEvent]));
+      await mount(false, version);
+      expect(await act(async () => getPkoLedgerController("tour").append(added))).toBe(true);
+      expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("idle");
+      expect(getPkoLedgerController("tour").getSnapshot().ledger?.events.at(-1)).toEqual(canonicalEntry);
+      expect(await act(async () => getPkoLedgerController("tour").append(ko))).toBe(true);
+      expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("idle");
+      expect(await act(async () => getPkoLedgerController("tour").append(reentry))).toBe(true);
+      expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("idle");
+      expect(getPkoLedgerController("tour").getSnapshot().ledger?.snapshot.entries.find(entry => entry.entryId === "b2")?.bounty).toBe(nominal);
+    },
+  );
+
+  it.each([{ version: "current" as const, nominal: 6 }, { version: "bounty_rebalance_v1" as const, nominal: 10 }])(
+    "reconciles a lost committed entry response against canonical $version ledger",
+    async ({ version, nominal }) => {
+      const base = events.map(event => event.kind === "entry" ? { ...event, startingBounty: nominal } : event);
+      const sent: PkoEvent = { kind: "entry", eventId: "lost-entry", entryId: "lost-entry-1", playerId: "c" };
+      h.request.mockReset().mockResolvedValueOnce(snapshot(base))
+        .mockRejectedValueOnce(new Error("gateway timeout"))
+        .mockResolvedValueOnce(snapshot([...base, { ...sent, startingBounty: nominal }]));
+      await mount(false, version);
+      expect(await act(async () => getPkoLedgerController("tour").append(sent))).toBe(true);
+      expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("idle");
+      expect(getPkoLedgerController("tour").getSnapshot().pending).toBeNull();
+      expect(getPkoLedgerController("tour").getSnapshot().ledger?.snapshot.entries.find(entry => entry.entryId === "lost-entry-1")?.bounty).toBe(nominal);
+    },
+  );
 
   it("renders KO history from entry IDs, including joint shares and later re-entry recipients", async () => {
     h.request.mockReset().mockResolvedValue(snapshot(historyEvents));
@@ -285,6 +336,16 @@ describe("PKO console ledger UI", () => {
     expect(isPkoMutationBlocked(state)).toBe(true);
     getPkoLedgerController("tour").clearConflict();
     expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("conflict");
+  });
+
+  it("rejects a reused entry eventId with a non-canonical starting bounty", async () => {
+    const sent: PkoEvent = { kind: "entry", eventId: "bounty-id", entryId: "new-entry", playerId: "c" };
+    const collision: PkoEvent = { ...sent, startingBounty: 10 };
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events)).mockRejectedValueOnce(new Error("gateway timeout"))
+      .mockResolvedValueOnce(snapshot([...events, collision]));
+    await mount(false, "current");
+    await act(async () => { await getPkoLedgerController("tour").append(sent); });
+    expect(getPkoLedgerController("tour").getSnapshot()).toMatchObject({ mutation: "conflict", integrityConflict: true });
   });
 
   it("resets shared recipient allocations on victim change and keeps shared mode selectable from row quick KO", async () => {

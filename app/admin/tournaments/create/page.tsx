@@ -16,6 +16,7 @@ import {
   type TournamentPreset,
 } from "@/config/tournament-presets";
 import type { Player } from "@/types/domain";
+import { getScoringRulesDescription } from "@/lib/rating-scoring-rules";
 
 export const TOURNAMENT_TYPE_OPTIONS: Array<{ value: TournamentPreset; label: string }> = [
   { value: "classic", label: "Classic" },
@@ -47,6 +48,8 @@ export default function AdminTournamentCreatePage() {
   const [lateRegistrationEndsAt, setLateRegistrationEndsAt] = useState("");
   const [maxPlayers, setMaxPlayers] = useState("20");
   const [preset, setPreset] = useState<TournamentPreset>(DEFAULT_TOURNAMENT_TYPE);
+  const [rebalanceRulesEnabled, setRebalanceRulesEnabled] = useState(false);
+  const [scoringRulesVersion, setScoringRulesVersion] = useState<"current" | "bounty_rebalance_v1">("current");
   // Only shown for Boost / PHOENIX; all other presets submit 1.
   const [placementPointsMultiplier, setPlacementPointsMultiplier] = useState(
     String(DEFAULT_BOOST_PLACEMENT_POINTS_MULTIPLIER)
@@ -62,6 +65,15 @@ export default function AdminTournamentCreatePage() {
       try {
         const ensuredPlayer = await resolveCurrentPlayer();
         setPlayer(ensuredPlayer);
+        if (ensuredPlayer.role === "admin") {
+          try {
+            const rules = await fetchAdminJson<{ enabled: boolean }>("/api/admin/tournaments?scope=scoring-rules");
+            setRebalanceRulesEnabled(rules.enabled === true);
+          } catch {
+            // Fail closed: the optional ruleset selector stays hidden.
+            setRebalanceRulesEnabled(false);
+          }
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Ошибка загрузки страницы");
       } finally {
@@ -161,6 +173,7 @@ export default function AdminTournamentCreatePage() {
           tournament_type,
           is_final,
           placement_points_multiplier: parsedPlacementPointsMultiplier,
+          scoring_rules_version: scoringRulesVersion,
         }),
       });
 
@@ -170,6 +183,7 @@ export default function AdminTournamentCreatePage() {
       setStartAt("");
       setMaxPlayers("20");
       setPreset(DEFAULT_TOURNAMENT_TYPE);
+      setScoringRulesVersion("current");
       setPlacementPointsMultiplier(String(DEFAULT_BOOST_PLACEMENT_POINTS_MULTIPLIER));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка создания турнира");
@@ -282,6 +296,7 @@ export default function AdminTournamentCreatePage() {
               const nextPreset = e.target.value as TournamentPreset;
               const template = TOURNAMENT_PRESET_TEMPLATES[nextPreset];
               setPreset(nextPreset);
+              if (!['bounty', 'boss_bounty', 'progressive_knockout'].includes(nextPreset)) setScoringRulesVersion("current");
               if (nextPreset === "qualification_final") { setMaxPlayers("18"); setLateRegistrationEndsAt(""); }
               setTitle(template.title);
               setDescription(template.description);
@@ -298,6 +313,32 @@ export default function AdminTournamentCreatePage() {
               </option>
             ))}
           </select>
+
+          {rebalanceRulesEnabled && player?.role === "admin" &&
+          ["bounty", "boss_bounty", "progressive_knockout"].includes(preset) ? (
+            <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
+              <label className="block text-sm text-white/80" htmlFor="scoring-rules-version">
+                Версия рейтинговых правил
+              </label>
+              <select
+                id="scoring-rules-version"
+                value={scoringRulesVersion}
+                onChange={(event) => setScoringRulesVersion(event.target.value as "current" | "bounty_rebalance_v1")}
+                className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-white"
+              >
+                <option value="current">Действующие правила</option>
+                <option value="bounty_rebalance_v1">Новая версия правил (10 очков)</option>
+              </select>
+              <p className="mt-2 text-xs text-amber-100/70">
+                Выбор доступен только администратору. Версия фиксируется при создании турнира и не меняется после регистрации.
+              </p>
+              {scoringRulesVersion === "bounty_rebalance_v1" ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-white/75">
+                  {getScoringRulesDescription(presetToTournamentFields(preset).tournament_type, scoringRulesVersion).map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
 
           {preset === "boost_rating" || preset === "phoenix" ? (
             <>

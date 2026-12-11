@@ -68,6 +68,7 @@ export type Player = {
 };
 
 export type RatingFormulaVersion = "legacy" | "v2";
+export type TournamentScoringRulesVersion = "current" | "bounty_rebalance_v1";
 
 export type RatingPlace = {
   place: number;
@@ -84,6 +85,7 @@ export type TournamentLateRegistrationSnapshot = {
   addons_count: number;
   tournament_type: TournamentType;
   rating_formula_version: RatingFormulaVersion;
+  scoring_rules_version?: TournamentScoringRulesVersion;
   rating_guarantee: number | null;
   rating_places: RatingPlace[];
 };
@@ -111,6 +113,7 @@ export type Tournament = {
   // tournament that existed before the v2 migration; "v2" for everything
   // created afterwards. See features/rating.ts vs features/rating-v2.ts.
   rating_formula_version: RatingFormulaVersion;
+  scoring_rules_version?: TournamentScoringRulesVersion;
   // Phoenix Rating Guarantee (spec §15) -- admin-set minimum floor TOTAL rating
   // pool (participation + placement). null = no guarantee. Only meaningful
   // for tournament_type = "phoenix".

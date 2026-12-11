@@ -18,6 +18,7 @@ export const tournamentLateRegistration = pgTable("tournament_late_registration"
   addonsCount: integer("addons_count").notNull(),
   tournamentType: text("tournament_type").notNull(),
   ratingFormulaVersion: text("rating_formula_version").notNull(),
+  scoringRulesVersion: text("scoring_rules_version").notNull().default("current"),
   ratingGuarantee: integer("rating_guarantee"),
   ratingPlaces: jsonb("rating_places").$type<RatingPlace[]>().notNull(),
   closedAt: timestamp("closed_at", { withTimezone: true }).notNull().defaultNow(),
@@ -38,6 +39,7 @@ export const tournamentLateRegistration = pgTable("tournament_late_registration"
     "tournament_late_registration_formula_check",
     sql`${table.ratingFormulaVersion} IN ('legacy', 'v2')`,
   ),
+  check("tournament_late_registration_scoring_rules_check", sql`${table.scoringRulesVersion} IN ('current', 'bounty_rebalance_v1')`),
   check(
     "tournament_late_registration_guarantee_check",
     sql`${table.ratingGuarantee} IS NULL OR ${table.ratingGuarantee} >= 0`,

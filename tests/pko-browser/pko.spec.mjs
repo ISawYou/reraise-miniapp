@@ -105,6 +105,34 @@ test("desktop player row creates first entry and re-entry directly", async ({ pa
   await expect(page.locator('[data-player-id="p46"] [data-pko-player-summary]')).toContainText("Входы 2 · баунти 6");
 });
 
+test("versioned scoring descriptions and first entry match the assigned PKO rules", async ({ page }, testInfo) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/?rules=rebalance");
+    await expect(page.locator("[data-pko-ledger]")).toContainText("10 очков за вход");
+    await expect(page.locator('[data-pko-player-actions="p1"]').first()).toContainText("баунти 10");
+    const row = viewport.width < 600 ? '[data-mobile-player="p46"]' : '[data-player-id="p46"]';
+    await page.locator(`${row} [data-pko-entry]`).click();
+    await expect(page.locator(`${row} [data-pko-player-summary]`)).toContainText("баунти 10");
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await page.locator(`${row} [data-pko-ko]`).click();
+    const firstEntryId = JSON.parse(await page.evaluate(() => window.__pkoQA.posts[0])).event.entryId;
+    await expect(page.locator('[aria-label="Выбывший вход PKO"]')).toHaveValue(firstEntryId);
+    await page.locator('[aria-label="Получатель KO"]').selectOption("entry-1");
+    let confirmation = "";
+    page.once("dialog", async dialog => { confirmation = dialog.message(); await dialog.accept(); });
+    await page.getByRole("button", { name: "Записать KO" }).click();
+    expect(confirmation).toContain("Баунти: 10");
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await page.locator(`${row} [data-pko-entry]`).click();
+    await expect(page.locator(`${row} [data-pko-player-summary]`)).toContainText("Входы 2 · баунти 10");
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath(`pko-rebalanced-${viewport.width}.png`), fullPage: true });
+    const layout = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+    expect(layout.scroll).toBeLessThanOrEqual(layout.width);
+  }
+});
+
 test("unavailable ledger keeps entry and KO shortcuts disabled with an explanation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?delayinitial=1");

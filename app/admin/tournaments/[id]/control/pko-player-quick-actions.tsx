@@ -2,6 +2,7 @@
 
 import { isPkoMutationBlocked, usePkoLedgerController } from "./pko-ledger-controller";
 import type { PkoEvent } from "@/lib/progressive-knockout-core";
+import type { TournamentScoringRulesVersion } from "@/types/domain";
 
 export type PkoQuickActionPlayer = { id: string; name: string; status: string; arrived: boolean };
 
@@ -21,13 +22,15 @@ export function PkoPlayerQuickActions({
   player,
   locked,
   compact = false,
+  scoringRulesVersion = "current",
 }: {
   tournamentId: string;
   player: PkoQuickActionPlayer;
   locked: boolean;
   compact?: boolean;
+  scoringRulesVersion?: TournamentScoringRulesVersion;
 }) {
-  const { controller, state } = usePkoLedgerController(tournamentId, locked);
+  const { controller, state } = usePkoLedgerController(tournamentId, locked, undefined, true, scoringRulesVersion);
   const ledger = state.ledger;
   const availability = getPkoActionEligibility(player, locked, ledger);
   const activeEntries = availability.activeEntries;
