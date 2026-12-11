@@ -16,8 +16,7 @@ on:
       - "lib/repositories/tournament-late-registration/**"
       - "lib/db/schema/tournaments.ts"
       - "lib/db/schema/tournamentLateRegistration.ts"
-      - "lib/db/migrations/0049_bounty_rating_rules_v1.sql"
-      - "lib/db/migrations/meta/**"
+      - "lib/db/migrations/**"
       - "features/__tests__/bounty-rating-rebalance.test.ts"
       - "features/__tests__/completed-tournament-knockout-correction.test.ts"
       - "features/__tests__/completed-tournament-knockout-correction.postgres.test.ts"
@@ -97,15 +96,16 @@ jobs:
         run: |
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
-      - name: Verify the full disposable migration chain and unchanged prior hashes
+      - name: Verify runtime-only migration diff and full disposable migration chain
         run: |
           git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
-          cat > /tmp/expected-migrations <<'FILES'
-          lib/db/migrations/0049_bounty_rating_rules_v1.sql
-          lib/db/migrations/meta/0049_snapshot.json
-          lib/db/migrations/meta/_journal.json
-          FILES
-          diff -u /tmp/expected-migrations /tmp/changed-migrations
+          test ! -s /tmp/changed-migrations || {
+            cat /tmp/changed-migrations
+            echo "Runtime-only PR must not change migration files." >&2
+            exit 1
+          }
+          test "$(sha256sum lib/db/migrations/0049_bounty_rating_rules_v1.sql | cut -d ' ' -f1)" = \
+            "ddc149c9a7585dce21f9c0f11da912922420aa74e7741093ae6cd0007b975735"
           npm run db:migrate
           node --input-type=module <<'NODE'
           import postgres from "postgres";
@@ -122,7 +122,7 @@ jobs:
             const tags = journal.entries.map(entry => entry.tag);
             const hashes = tags.map(tag => createHash("sha256").update(readFileSync(`lib/db/migrations/${tag}.sql`)).digest("hex"));
             if (JSON.stringify(applied.map(x => x.hash)) !== JSON.stringify(hashes)) throw new Error("Migration hashes differ from the journal files");
-            console.log(`PASS: ${count.count} disposable migrations; scoring defaults current; hashes match.`);
+            console.log(`PASS: ${count.count} migrations from main; 0049 scoring defaults current; migration hashes match.`);
           } finally { await sql.end(); }
           NODE
           npx drizzle-kit check
