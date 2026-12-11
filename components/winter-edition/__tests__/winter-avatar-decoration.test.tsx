@@ -30,4 +30,14 @@ describe("winter avatar decoration", () => {
     expect(node.querySelector(".winter-avatar-hat-pompom")).not.toBeNull();
     expect(node.querySelector(".winter-avatar-hat")?.getAttribute("aria-hidden")).toBe("true");
   });
+  it("supports the div fallback child with valid block markup", () => {
+    const node = document.createElement("div"); document.body.append(node);
+    const root = createRoot(node);
+    act(() => root.render(<WinterEditionProvider initialEnabled><WinterAvatarDecoration><div data-testid="avatar-fallback">И</div></WinterAvatarDecoration></WinterEditionProvider>));
+    roots.push({ root, node });
+    const wrapper = node.querySelector("[data-winter-enabled]");
+    expect(wrapper?.tagName).toBe("DIV");
+    expect(wrapper?.querySelector("[data-testid='avatar-fallback']")?.textContent).toBe("И");
+    expect(wrapper?.querySelector(".winter-avatar-hat")).not.toBeNull();
+  });
 });
