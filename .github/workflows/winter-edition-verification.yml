@@ -53,7 +53,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Focused feature tests
-        run: npx vitest run config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx
+        run: npx vitest run config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx components/winter-edition/__tests__/winter-edition-provider.test.tsx
+      - name: Validate production Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet
       - name: TypeScript
         run: npx tsc --noEmit
       - name: Lint
