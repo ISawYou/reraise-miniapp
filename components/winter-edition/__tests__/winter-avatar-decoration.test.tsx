@@ -1,0 +1,33 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
+import { WinterEditionProvider } from "@/components/winter-edition/winter-edition-provider";
+
+const roots: Array<{ root: ReturnType<typeof createRoot>; node: HTMLDivElement }> = [];
+afterEach(() => { for (const { root, node } of roots) { act(() => root.unmount()); node.remove(); } roots.length = 0; });
+
+function render(enabled: boolean) {
+  const node = document.createElement("div");
+  document.body.append(node);
+  const root = createRoot(node);
+  act(() => root.render(<WinterEditionProvider enabled={enabled}><WinterAvatarDecoration testId="avatar"><img src="/synthetic-avatar.webp" alt="Игрок" /></WinterAvatarDecoration></WinterEditionProvider>));
+  roots.push({ root, node });
+  return node;
+}
+
+describe("winter avatar decoration", () => {
+  it("keeps the original avatar when off", () => {
+    const node = render(false);
+    expect(node.querySelector("img")?.getAttribute("src")).toBe("/synthetic-avatar.webp");
+    expect(node.querySelector(".winter-avatar-hat")).toBeNull();
+  });
+  it("adds a decorative hat without changing the avatar node", () => {
+    const node = render(true);
+    expect(node.querySelector("img")?.getAttribute("src")).toBe("/synthetic-avatar.webp");
+    expect(node.querySelector(".winter-avatar-hat-cone")).not.toBeNull();
+    expect(node.querySelector(".winter-avatar-hat-trim")).not.toBeNull();
+    expect(node.querySelector(".winter-avatar-hat-pompom")).not.toBeNull();
+    expect(node.querySelector(".winter-avatar-hat")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
