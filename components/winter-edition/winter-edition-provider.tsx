@@ -14,14 +14,18 @@ export function WinterEditionProvider({ children, initialEnabled = false }: Read
       request?.abort();
       const currentRequest = new AbortController();
       request = currentRequest;
-      const requestTimeout = window.setTimeout(() => currentRequest.abort(), 10_000);
+      let timedOut = false;
+      const requestTimeout = window.setTimeout(() => {
+        timedOut = true;
+        currentRequest.abort();
+      }, 10_000);
       try {
         const response = await fetch("/api/runtime/winter-edition", { cache: "no-store", signal: currentRequest.signal });
         if (!response.ok) throw new Error("winter config unavailable");
         const config = await response.json() as { enabled?: boolean };
         if (active && request === currentRequest) setEnabled(config.enabled === true);
       } catch {
-        if (active && request === currentRequest && !currentRequest.signal.aborted) setEnabled(false);
+        if (active && request === currentRequest && (timedOut || !currentRequest.signal.aborted)) setEnabled(false);
       } finally {
         window.clearTimeout(requestTimeout);
         if (active && request === currentRequest) timer = window.setTimeout(() => void readConfig(), 60_000);
