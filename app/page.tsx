@@ -1527,10 +1527,9 @@ export default function HomePage() {
       <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 h-72 bg-[radial-gradient(ellipse_90%_50%_at_50%_-5%,#c9a84c0a,transparent)]" />
       <div className="relative mx-auto max-w-md">
         {winterEnabled ? (
-          <div data-testid="winter-home-banner" className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[#c9a84c]/20 bg-[#102119] px-3 py-2.5 text-xs">
+          <div data-testid="winter-home-banner" className="mb-4 flex items-center gap-3 rounded-2xl border border-[#c9a84c]/20 bg-[#102119] px-3 py-2.5 text-sm">
             <span aria-hidden="true" className="text-base text-[#c9a84c]">✦</span>
-            <div className="min-w-0 flex-1"><p className="font-semibold text-white/90">Зимняя серия</p><p className="truncate text-white/45">Тёплый стол, сильная игра</p></div>
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#c9a84c]">сезон</span>
+            <p className="font-medium text-white/85">С праздниками!</p>
           </div>
         ) : null}
         <Link
