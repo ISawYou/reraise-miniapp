@@ -70,7 +70,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     await h.db.insert(schema.seasons).values({ id: seasonId, title: "Disposable Shadow Season", startDate: "2026-12-01", endDate: "2027-02-28", isActive: true });
     await h.db.insert(schema.tournaments).values([
       { id: canonicalTournamentId, title: "Disposable canonical live fixture", startAt: new Date("2026-12-10T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "classic", seasonId },
-      { id: completedTournamentId, title: "Disposable canonical completed fixture", startAt: new Date("2026-12-08T12:00:00Z"), maxPlayers: 10, status: "completed", kind: "free", tournamentType: "classic", seasonId },
+      { id: completedTournamentId, title: "Disposable canonical completed fixture", startAt: new Date("2026-12-08T12:00:00Z"), maxPlayers: 10, status: "open", kind: "free", tournamentType: "classic", seasonId },
       { id: pkoTournamentId, title: "Disposable canonical PKO fixture", startAt: new Date("2026-12-12T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "progressive_knockout", seasonId },
     ]);
     await h.db.insert(schema.registrations).values({ id: canonicalRegistrationId, tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, status: "registered" });
@@ -78,6 +78,8 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       { id: completedRegistrationId, tournamentId: completedTournamentId, playerId: canonicalPlayerId, status: "attended" },
       { tournamentId: pkoTournamentId, playerId: canonicalPlayerId, status: "registered" },
     ]);
+    // Seed existing historical registration while open, then mark the fixture completed.
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, completedTournamentId));
     await h.db.insert(schema.tournamentAttendance).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, arrived: true });
     await h.db.insert(schema.tournamentLiveEntries).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, registrationId: canonicalRegistrationId, arrived: true, rebuys: 2, addons: 1, knockouts: 1 });
     await h.db.insert(schema.tournamentRebuyState).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, rebuys: 2, addons: 1 });
