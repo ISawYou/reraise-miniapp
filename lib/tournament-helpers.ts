@@ -108,6 +108,61 @@ export function supportsTournamentBossKnockouts(type: TournamentType): boolean {
   return type === "boss_bounty";
 }
 
+/** Compact, player-facing scoring lines. Detailed calculation rules live in
+ * the rating rules document; these lines are selected from the tournament's
+ * persisted scoring version. */
+export function getTournamentPublicScoringLines(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion = "current",
+  formula: "legacy" | "v2" = "legacy",
+): string[] {
+  const rebalanced = scoringRulesVersion === "bounty_rebalance_v1";
+  if (type === "bounty") return [
+    `+${rebalanced ? 10 : 5} очков за нокаут`,
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  if (type === "boss_bounty") return [
+    "+5 очков за нокаут",
+    "+10 за Boss KO",
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  if (type === "progressive_knockout") return [
+    `${rebalanced ? 10 : 6} очков — стартовый баунти`,
+    "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.",
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  return getTournamentTypeBonusLines(type, formula, scoringRulesVersion);
+}
+
+/** Stored descriptions are never rewritten. Surface only explicit, reliably
+ * detectable conflicts between generated scoring copy and the frozen rules. */
+export function getTournamentDescriptionScoringConflict(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion,
+  description: string | null | undefined,
+): boolean {
+  if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return false;
+  const text = description.toLocaleLowerCase("ru-RU");
+  if (type === "bounty") {
+    const amounts = [...text.matchAll(/(?:обычный\s+)?нокаут[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 5));
+  }
+  if (type === "boss_bounty") {
+    const ordinary = [...text.matchAll(/обычный\s+нокаут[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    const boss = [...text.matchAll(/(?:бонус|boss\s*ko)[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    return ordinary.some((amount) => amount !== 5) || boss.some((amount) => amount !== 10);
+  }
+  const amounts = [...text.matchAll(/(?:каждый\s+(?:фактический\s+)?вход|стартов\w*\s+баунти|баунти\s+за\s+вход)[^.!?\n]{0,100}?(\d+)\s*(?:рейтинговых\s+)?(?:очк|балл)/g)]
+    .map((match) => Number(match[1]));
+  return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 6));
+}
+
 export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy", scoringRulesVersion: ScoringRulesVersion = "current"): string[] {
   if (scoringRulesVersion === "bounty_rebalance_v1" && ["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return getScoringRulesDescription(type, scoringRulesVersion);
   if (type === "boss_bounty") return getScoringRulesDescription(type, scoringRulesVersion);

@@ -22,12 +22,11 @@ import { RebuyWriteQueue } from "@/lib/rebuy-write-queue";
 import {
   formatPlacementPointsMultiplier,
   getExpectedPrizePlaces,
-  getTournamentTypeBonusLines,
+  getTournamentPublicScoringLines,
   getTournamentTypeLabel,
   supportsTournamentBossKnockouts,
   supportsTournamentKnockouts,
 } from "@/lib/tournament-helpers";
-import { getScoringRulesDescription } from "@/lib/rating-scoring-rules";
 import { calculateRatingPointsV2, type RatingPointsV2Meta } from "@/features/rating-v2";
 import { describeResultPlaceIssues } from "@/lib/tournament-results-validation";
 import { reconcileCompletionRosterRows } from "@/lib/tournament-completion-roster";
@@ -556,8 +555,8 @@ export default function AdminTournamentResultsPage() {
   // showing it there would be actively misleading.
   const tournamentTypeBonusLines = tournament
     ? isLegacyFormula
-      ? getTournamentTypeBonusLines(tournament.tournament_type)
-      : getScoringRulesDescription(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
+      ? getTournamentPublicScoringLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current", "legacy")
+      : getTournamentPublicScoringLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current", "v2")
     : [];
 
   // Live Rating Engine v2 preview -- computed client-side from the current
@@ -1592,9 +1591,9 @@ export default function AdminTournamentResultsPage() {
               {tournament ? getTournamentTypeLabel(tournament.tournament_type) : "Texas Classic"}
             </p>
             {tournamentTypeBonusLines.length > 0 ? (
-              <p className="mt-1 text-xs text-white/60">
-                {tournamentTypeBonusLines.join(" · ")}
-              </p>
+              <ul className="mt-1 space-y-0.5 text-xs leading-snug text-white/60">
+                {tournamentTypeBonusLines.map((line) => <li key={line}>{line}</li>)}
+              </ul>
             ) : null}
           </div>
 

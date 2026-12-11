@@ -33,9 +33,11 @@ describe("versioned Bounty rating rebalance", () => {
 
   it("keeps FAQ current values explicit and describes the opt-in ruleset", () => {
     const faq = FAQ_CONTENT.join("\n");
-    expect(faq).toContain("Каждый фактический вход формирует начальные **6 рейтинговых очков**");
+    expect(FAQ_CONTENT[2]).toContain("Размер стартового баунти указан в карточке конкретного турнира");
+    expect(FAQ_CONTENT[2]).not.toContain("начальные **6 рейтинговых очков**");
     expect(faq).toContain("Версия правил `bounty_rebalance_v1`");
     expect(faq).toContain("каждый вход создаёт баунти **10 очков**");
+    expect(faq).toContain("Каждому входу соответствует начальный счётчик 6 очков");
   });
 
   it("uses one kill-switch policy for new bounty-format defaults only", () => {

@@ -5,6 +5,8 @@ import {
   getTournamentKindGradient,
   getTournamentKindLabel,
   getTournamentTypeBonusLines,
+  getTournamentPublicScoringLines,
+  getTournamentDescriptionScoringConflict,
   getTournamentTypeLabel,
   getTournamentTypeMultiplier,
   isRatingEligibleTournament,
@@ -78,6 +80,34 @@ describe("tournament type helpers", () => {
     expect(getTournamentTypeBonusLines("boss_bounty")).toEqual([
       "Участие — 2 очка. Обычный нокаут — 5 очков; при нокауте игрока со статусом Босс к ним начисляется дополнительный бонус +10 очков (итого +15).",
     ]);
+  });
+});
+
+describe("compact version-aware public rating copy", () => {
+  it.each([
+    ["bounty", "current", ["+5 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
+    ["bounty", "bounty_rebalance_v1", ["+10 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
+    ["boss_bounty", "current", ["+5 очков за нокаут", "+10 за Boss KO", "+2 очка за участие", "Очки за итоговое место"]],
+    ["boss_bounty", "bounty_rebalance_v1", ["+5 очков за нокаут", "+10 за Boss KO", "+2 очка за участие", "Очки за итоговое место"]],
+    ["progressive_knockout", "current", ["6 очков — стартовый баунти", "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.", "+2 очка за участие", "Очки за итоговое место"]],
+    ["progressive_knockout", "bounty_rebalance_v1", ["10 очков — стартовый баунти", "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.", "+2 очка за участие", "Очки за итоговое место"]],
+  ] as const)("uses persisted version for %s / %s", (type, version, expected) => {
+    const lines = getTournamentPublicScoringLines(type, version);
+    expect(lines).toEqual(expected);
+    expect(lines.join(" ")).not.toMatch(/max\(|ceil\(|\b[PEM]\b|bounty_rebalance|эмисс|естественн\w* пул/);
+  });
+
+  it("leaves unaffected format copy unchanged", () => {
+    expect(getTournamentPublicScoringLines("phoenix", "current")).toEqual(
+      getTournamentTypeBonusLines("phoenix", "legacy", "current"),
+    );
+    expect(getTournamentPublicScoringLines("classic", "bounty_rebalance_v1")).toEqual([]);
+  });
+
+  it("flags an explicit stale amount without rewriting the saved description", () => {
+    expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", "Обычный нокаут — +5 очков.")).toBe(true);
+    expect(getTournamentDescriptionScoringConflict("bounty", "current", "Обычный нокаут — +5 очков.")).toBe(false);
+    expect(getTournamentDescriptionScoringConflict("classic", "current", "Нокаут — +5 очков.")).toBe(false);
   });
 });
 

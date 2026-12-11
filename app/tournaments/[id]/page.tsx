@@ -34,7 +34,8 @@ import { TournamentCard } from "@/components/tournaments/tournament-card";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import {
   getExpectedPrizePlaces,
-  getTournamentTypeBonusLines,
+  getTournamentPublicScoringLines,
+  getTournamentDescriptionScoringConflict,
   getTournamentTypeInstructionLines,
   getTournamentTypeLabel,
   sortParticipantsByRating,
@@ -410,10 +411,12 @@ export default function TournamentDetailsPage() {
     : null;
   const expectedPrizePlaces = tournament?.frozen_rating_places_count ?? getExpectedPrizePlaces(participants.length);
   const tournamentTypeBonusLines = tournament
-    ? getTournamentTypeBonusLines(tournament.tournament_type, tournament.rating_formula_version, tournament.scoring_rules_version ?? "current")
+    ? getTournamentPublicScoringLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current", tournament.rating_formula_version)
     : [];
   const tournamentTypeInstructionLines = tournament
-    ? getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
+    ? tournament.tournament_type === "progressive_knockout"
+      ? []
+      : getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
     : [];
   // Results tab: KO column only for formats that actually have ordinary
   // knockouts -- elsewhere it's a column of zeros. Full literal class
@@ -879,9 +882,9 @@ const waitlistParticipants = participants.filter(
                   {(tournament.is_final || tournament.tournament_type === "qualification_final") ? (tournament.tournament_type === "qualification_final" ? "ФИНАЛ ОТБОРА" : FINAL_MONTH_LABEL) : getTournamentTypeLabel(tournament.tournament_type)}
                 </p>
                 {tournamentTypeBonusLines.length > 0 ? (
-                  <p className="mt-0.5 text-[11px] text-white/55">
-                    {tournamentTypeBonusLines.join(" · ")}
-                  </p>
+                  <ul className="mt-1.5 space-y-0.5 text-[11px] leading-snug text-white/65">
+                    {tournamentTypeBonusLines.map((line) => <li key={line}>{line}</li>)}
+                  </ul>
                 ) : null}
               </div>
             </section>
@@ -891,6 +894,13 @@ const waitlistParticipants = participants.filter(
                 <TournamentDescription text={tournament.description ?? ""}>
                   {tournament.description ? renderDescription(tournament.description) : null}
                 </TournamentDescription>
+                {getTournamentDescriptionScoringConflict(
+                  tournament.tournament_type,
+                  tournament.scoring_rules_version ?? "current",
+                  tournament.description,
+                ) ? <p role="status" className="text-xs leading-relaxed text-amber-200/80">
+                  В сохранённом описании указаны рейтинговые условия, которые расходятся с правилами формата. Уточните условия у организатора.
+                </p> : null}
                 {tournamentTypeInstructionLines.length > 0 ? (
                   <div className="space-y-1.5 border-t border-white/10 pt-3 text-sm text-[#e8cd7f]">
                     {tournamentTypeInstructionLines.map((line) => (
