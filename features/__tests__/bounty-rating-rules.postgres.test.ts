@@ -61,7 +61,7 @@ describe.runIf(!!url)("Bounty rating rules migration on disposable PostgreSQL", 
     await client`insert into players(id,display_name) values (${player},'New version sentinel')`;
     await client`insert into tournaments(id,title,kind,status,start_at,max_players,tournament_type,rating_formula_version,scoring_rules_version) values (${tournament},'New bounty','free','open','2026-12-01',46,'bounty','v2','bounty_rebalance_v1')`;
     await client`insert into registrations(tournament_id,player_id,status) values (${tournament},${player},'registered')`;
-    await expect(client`update tournaments set scoring_rules_version='current' where id=${tournament}`).rejects.toThrow(/immutable/);
+    await expect(client`update tournaments set scoring_rules_version='current' where id=${tournament}`).rejects.toThrow(/audited pre-game|immutable/);
     await expect(client`insert into tournament_late_registration(tournament_id,arrived_players_count,initial_stacks_count,total_entries_count,rebuys_count,addons_count,tournament_type,rating_formula_version,scoring_rules_version,rating_places) values (${tournament},1,1,1,0,0,'bounty','v2','current','[]'::jsonb)`).rejects.toThrow(/must match/);
     await client`insert into tournament_late_registration(tournament_id,arrived_players_count,initial_stacks_count,total_entries_count,rebuys_count,addons_count,tournament_type,rating_formula_version,scoring_rules_version,rating_places) values (${tournament},1,1,1,0,0,'bounty','v2','bounty_rebalance_v1','[]'::jsonb)`;
     expect(await client`select scoring_rules_version from tournament_late_registration where tournament_id=${tournament}`).toEqual([{ scoring_rules_version: "bounty_rebalance_v1" }]);
