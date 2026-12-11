@@ -3,6 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { fetchAdminJson } from "@/lib/client-request";
 import type { PkoEvent, PkoSnapshot } from "@/lib/progressive-knockout-core";
+import type { TournamentScoringRulesVersion } from "@/types/domain";
+import { CURRENT_PKO_STARTING_BOUNTY, REBALANCED_PKO_STARTING_BOUNTY } from "@/lib/rating-scoring-rules";
 
 export type PkoLedger = { revision: number; events: PkoEvent[]; snapshot: PkoSnapshot; duplicate?: boolean };
 export type PendingPkoMutation = { event: PkoEvent; revision: number };
@@ -50,13 +52,26 @@ function normalized(value: unknown): unknown {
   return value;
 }
 
-export function samePkoEventPayload(left: PkoEvent, right: PkoEvent): boolean {
-  return left.eventId === right.eventId && JSON.stringify(normalized(left)) === JSON.stringify(normalized(right));
+export function samePkoEventPayload(left: PkoEvent, right: PkoEvent, canonicalStartingBounty = CURRENT_PKO_STARTING_BOUNTY): boolean {
+  if (left.eventId !== right.eventId) return false;
+  const normalizeEvent = (event: PkoEvent, canonical: boolean): PkoEvent | null => {
+    if (event.kind !== "entry") return event;
+    const nominal = event.startingBounty ?? (canonical ? CURRENT_PKO_STARTING_BOUNTY : canonicalStartingBounty);
+    if (nominal !== canonicalStartingBounty) return null;
+    // The server adds this immutable, version-specific field when persisting
+    // an entry. Older client payloads omit it; compare against the
+    // server-authoritative nominal while still rejecting any differing value.
+    return { ...event, startingBounty: canonicalStartingBounty };
+  };
+  const normalizedLeft = normalizeEvent(left, true);
+  const normalizedRight = normalizeEvent(right, false);
+  return normalizedLeft !== null && normalizedRight !== null &&
+    JSON.stringify(normalized(normalizedLeft)) === JSON.stringify(normalized(normalizedRight));
 }
 
-function eventMatch(ledger: PkoLedger, expected: PkoEvent): "same" | "different" | "absent" {
+function eventMatch(ledger: PkoLedger, expected: PkoEvent, canonicalStartingBounty: number): "same" | "different" | "absent" {
   const found = ledger.events.find(event => event.eventId === expected.eventId);
-  return !found ? "absent" : samePkoEventPayload(found, expected) ? "same" : "different";
+  return !found ? "absent" : samePkoEventPayload(found, expected, canonicalStartingBounty) ? "same" : "different";
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -74,11 +89,16 @@ class PkoLedgerController {
   private writeEpoch = 0;
   private acceptedEpoch = -1;
   private mutationInFlight = false;
+  private startingBounty = CURRENT_PKO_STARTING_BOUNTY;
 
   constructor(private readonly tournamentId: string) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   getSnapshot = () => this.state;
-  configure = (locked: boolean, changed?: () => void) => { this.locked = locked; if (changed) this.changed = changed; };
+  configure = (locked: boolean, changed?: () => void, startingBounty = CURRENT_PKO_STARTING_BOUNTY) => {
+    this.locked = locked;
+    if (changed) this.changed = changed;
+    this.startingBounty = startingBounty;
+  };
   private update(patch: Partial<PkoControllerState>) {
     this.state = { ...this.state, ...patch };
     this.listeners.forEach(listener => listener());
@@ -117,7 +137,7 @@ class PkoLedgerController {
 
     const pending = this.state.pending;
     if (pending && this.state.mutation === "uncertain") {
-      const match = eventMatch(result.ledger, pending.event);
+      const match = eventMatch(result.ledger, pending.event, this.startingBounty);
       if (match === "same") {
         this.update({ mutation: "idle", pending: null, message: "Операция подтверждена журналом.", conflictReconciled: false });
         this.changed?.();
@@ -188,13 +208,13 @@ class PkoLedgerController {
       }, { retries: 0 });
       const fresh = this.acceptLedger(response, this.writeEpoch);
       const current = fresh ? this.state.ledger : null;
-      if (current && eventMatch(current, pending.event) === "same") {
+      if (current && eventMatch(current, pending.event, this.startingBounty) === "same") {
         this.update({ mutation: "idle", pending: null, message: "", quickKoVictimEntryId: null, koMode: "single", recipientEntryId: "", selectedRecipientEntryIds: [], shares: {} });
         this.changed?.();
         return true;
       }
       const canonical = await this.getCanonical();
-      const match = canonical.ledger ? eventMatch(canonical.ledger, pending.event) : "absent";
+      const match = canonical.ledger ? eventMatch(canonical.ledger, pending.event, this.startingBounty) : "absent";
       if (match === "same") {
         this.update({ mutation: "idle", pending: null, message: "Операция подтверждена каноническим журналом.", quickKoVictimEntryId: null, koMode: "single", recipientEntryId: "", selectedRecipientEntryIds: [], shares: {} });
         this.changed?.();
@@ -208,7 +228,7 @@ class PkoLedgerController {
     } catch (error) {
       const status = statusOf(error);
       const canonical = await this.getCanonical();
-      const match = canonical.ledger ? eventMatch(canonical.ledger, pending.event) : "absent";
+      const match = canonical.ledger ? eventMatch(canonical.ledger, pending.event, this.startingBounty) : "absent";
       if (match === "same") {
         this.update({ mutation: "idle", pending: null, message: "Операция подтверждена журналом.", quickKoVictimEntryId: null, koMode: "single", recipientEntryId: "", selectedRecipientEntryIds: [], shares: {} });
         this.changed?.();
@@ -250,9 +270,10 @@ export function getPkoLedgerController(id: string) {
   if (!controller) { controller = new PkoLedgerController(id); controllers.set(id, controller); }
   return controller;
 }
-export function usePkoLedgerController(id: string, locked = false, onChanged?: () => void, enabled = true) {
+export function usePkoLedgerController(id: string, locked = false, onChanged?: () => void, enabled = true, scoringRulesVersion: TournamentScoringRulesVersion = "current") {
   const controller = getPkoLedgerController(id);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  useEffect(() => { controller.configure(locked || !enabled, onChanged); if (enabled) controller.ensureLoaded(); }, [controller, locked, onChanged, enabled]);
+  const startingBounty = scoringRulesVersion === "bounty_rebalance_v1" ? REBALANCED_PKO_STARTING_BOUNTY : CURRENT_PKO_STARTING_BOUNTY;
+  useEffect(() => { controller.configure(locked || !enabled, onChanged, startingBounty); if (enabled) controller.ensureLoaded(); }, [controller, locked, onChanged, enabled, startingBounty]);
   return { controller, state };
 }

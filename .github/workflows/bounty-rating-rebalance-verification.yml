@@ -7,6 +7,7 @@ on:
       - "features/rating-v2.ts"
       - "features/late-registration.ts"
       - "features/postgres-tournament-completion.ts"
+      - "features/completed-tournament-knockout-correction.ts"
       - "features/tournaments.ts"
       - "app/api/admin/tournaments/route.ts"
       - "lib/rating-scoring-rules.ts"
@@ -15,9 +16,11 @@ on:
       - "lib/repositories/tournament-late-registration/**"
       - "lib/db/schema/tournaments.ts"
       - "lib/db/schema/tournamentLateRegistration.ts"
-      - "lib/db/migrations/0050_bounty_rating_rules_v1.sql"
+      - "lib/db/migrations/0049_bounty_rating_rules_v1.sql"
       - "lib/db/migrations/meta/**"
       - "features/__tests__/bounty-rating-rebalance.test.ts"
+      - "features/__tests__/completed-tournament-knockout-correction.test.ts"
+      - "features/__tests__/completed-tournament-knockout-correction.postgres.test.ts"
       - "features/__tests__/bounty-rating-rules.postgres.test.ts"
       - "config/faq-content.ts"
       - "config/tournament-presets.ts"
@@ -62,21 +65,40 @@ jobs:
         run: >-
           npx vitest run
           features/__tests__/bounty-rating-rebalance.test.ts
+          features/__tests__/completed-tournament-knockout-correction.test.ts
           features/__tests__/rating-v2.test.ts
           features/__tests__/postgres-tournament-completion.test.ts
           lib/__tests__/progressive-knockout-core.test.ts
           app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
           app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
+          app/api/admin/tournaments/route.test.ts
           lib/__tests__/tournament-helpers.test.ts
       - name: Apply real migrations and verify additive scoring schema on disposable PostgreSQL
         run: >-
           npx vitest run features/__tests__/bounty-rating-rules.postgres.test.ts
+      - name: Run real PKO repository and completion transactions on disposable PostgreSQL
+        env:
+          DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+          RERAISE_PKO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+          PKO_DISPOSABLE_DATABASE: "true"
+          PGPASSWORD: test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise
+          npm run db:migrate
+          npx vitest run lib/repositories/pko/__tests__/pko-ledger.postgres.test.ts lib/repositories/pko/__tests__/pko-completion.postgres.test.ts
+      - name: Run completed KO correction on isolated disposable PostgreSQL
+        env:
+          RERAISE_KO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_ko_test
+          PGPASSWORD: test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise_ko_test
+          npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
       - name: Verify the full disposable migration chain and unchanged prior hashes
         run: |
           git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
           cat > /tmp/expected-migrations <<'FILES'
-          lib/db/migrations/0050_bounty_rating_rules_v1.sql
-          lib/db/migrations/meta/0050_snapshot.json
+          lib/db/migrations/0049_bounty_rating_rules_v1.sql
+          lib/db/migrations/meta/0049_snapshot.json
           lib/db/migrations/meta/_journal.json
           FILES
           diff -u /tmp/expected-migrations /tmp/changed-migrations
@@ -106,7 +128,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Scoped ESLint
         run: >-
-          npx eslint features/rating-v2.ts features/late-registration.ts features/postgres-tournament-completion.ts features/tournaments.ts
+          npx eslint features/rating-v2.ts features/late-registration.ts features/postgres-tournament-completion.ts features/completed-tournament-knockout-correction.ts features/tournaments.ts
           lib/rating-scoring-rules.ts lib/progressive-knockout-core.ts
           lib/repositories/pko/PostgresPkoLedgerRepository.ts
           lib/repositories/tournament-late-registration/PostgresTournamentLateRegistrationRepository.ts
@@ -119,7 +141,18 @@ jobs:
           config/tournament-presets.ts
           app/admin/tournaments/\[id\]/control/table.tsx
           app/admin/tournaments/\[id\]/control/pko-ledger-panel.tsx
+          app/admin/tournaments/\[id\]/control/pko-ledger-controller.ts
+          app/admin/tournaments/\[id\]/control/pko-player-quick-actions.tsx
+          app/admin/tournaments/\[id\]/control/mobile-player-list.tsx
+          app/admin/tournaments/create/page.tsx
+          app/api/admin/tournaments/route.ts app/api/admin/tournaments/route.test.ts
+          app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
+          config/faq-content.ts
+          lib/__tests__/tournament-helpers.test.ts
+          tests/pko-browser/main.tsx
           features/__tests__/bounty-rating-rebalance.test.ts
+          features/__tests__/completed-tournament-knockout-correction.test.ts
+          features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
           features/__tests__/bounty-rating-rules.postgres.test.ts
       - name: Diff check
         run: git diff --check

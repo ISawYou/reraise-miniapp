@@ -110,6 +110,7 @@ export function supportsTournamentBossKnockouts(type: TournamentType): boolean {
 
 export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy", scoringRulesVersion: ScoringRulesVersion = "current"): string[] {
   if (scoringRulesVersion === "bounty_rebalance_v1" && ["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return getScoringRulesDescription(type, scoringRulesVersion);
+  if (type === "boss_bounty") return getScoringRulesDescription(type, scoringRulesVersion);
   const lines: string[] = [];
   const multiplier = getTournamentTypeMultiplier(type);
 

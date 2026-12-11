@@ -16,7 +16,7 @@ if (url) {
   }
 }
 const entries = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8")).entries as Array<{idx:number;tag:string;when:number}>;
-const current = entries.filter(entry => entry.tag !== "0050_bounty_rating_rules_v1");
+const current = entries.filter(entry => entry.tag !== "0049_bounty_rating_rules_v1");
 const tid = randomUUID(), pid = randomUUID(), actor = randomUUID();
 let client: ReturnType<typeof postgres>;
 let folder: string;
@@ -51,7 +51,7 @@ describe.runIf(!!url)("Bounty rating rules migration on disposable PostgreSQL", 
     expect(await client`select scoring_rules_version from tournaments where id=${tid}`).toEqual([{ scoring_rules_version: "current" }]);
     const chain = await client`select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id`;
     expect(chain.slice(0, prefix.length)).toEqual(prefix);
-    expect(chain.at(-1)?.hash).toBe(createHash("sha256").update(readFileSync("lib/db/migrations/0050_bounty_rating_rules_v1.sql")).digest("hex"));
+    expect(chain.at(-1)?.hash).toBe(createHash("sha256").update(readFileSync("lib/db/migrations/0049_bounty_rating_rules_v1.sql")).digest("hex"));
     expect(await client`select to_regclass('public.tournament_late_registration') as table_name`).toMatchObject([{ table_name: "tournament_late_registration" }]);
     const tournament = randomUUID(), player = randomUUID();
     await client`insert into players(id,display_name) values (${player},'New version sentinel')`;

@@ -136,8 +136,14 @@ describe("versioned Bounty rating rebalance", () => {
     expect(getTournamentTypeBonusLines("bounty", "v2")).toContain("Нокауты: +5 очков");
     expect(getTournamentTypeBonusLines("bounty", "v2", "bounty_rebalance_v1")[0]).toContain("нокаут — 10 очков");
     expect(getTournamentTypeInstructionLines("progressive_knockout", "bounty_rebalance_v1").join(" ")).toContain("вход создаёт баунти 10");
-    expect(getTournamentTypeBonusLines("boss_bounty", "v2", "bounty_rebalance_v1").join(" ")).toContain("дополнительный бонус +10");
-    expect(getTournamentTypeBonusLines("progressive_knockout", "v2", "bounty_rebalance_v1").join(" ")).toContain("P − 5E − 5");
+    expect(getTournamentTypeBonusLines("boss_bounty", "v2", "bounty_rebalance_v1").join(" ")).toContain("Обычный нокаут — 5 очков; при нокауте игрока со статусом Босс к обычным 5 начисляется дополнительный бонус +10");
+    const newDescriptions = [
+      ...getTournamentTypeBonusLines("bounty", "v2", "bounty_rebalance_v1"),
+      ...getTournamentTypeBonusLines("boss_bounty", "v2", "bounty_rebalance_v1"),
+      ...getTournamentTypeInstructionLines("progressive_knockout", "bounty_rebalance_v1"),
+    ].join(" ");
+    expect(newDescriptions).not.toMatch(/\b[PEDKNB]\s*[=−-]/);
+    expect(getTournamentTypeBonusLines("boss_bounty", "v2").join(" ")).toContain("дополнительный бонус +10");
     const input = { title: "B", description: "B", location: "Tver", start_at: "2026-12-20T16:00:00Z", max_players: 46, tournament_type: "bounty" as const, scoring_rules_version: "bounty_rebalance_v1" as const };
     expect(() => assertTournamentCreationShape(input)).toThrow(/отключена/);
     expect(prepareTournamentCreation({ ...input, scoring_rules_version: "current" }, "season").scoring_rules_version).toBe("current");

@@ -7,11 +7,17 @@ import {
 import { NoSeasonForDateError, AmbiguousSeasonError } from "@/lib/season-resolver";
 import { tournamentRepository } from "@/lib/repositories";
 import type { TournamentScoringRulesVersion, TournamentType } from "@/types/domain";
+import { assertServerActorRole, ForbiddenActionError, UnauthorizedActionError } from "@/lib/admin-auth";
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const scope = searchParams.get("scope");
+
+    if (scope === "scoring-rules") {
+      await assertServerActorRole(["admin"]);
+      return NextResponse.json({ enabled: process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 === "true" });
+    }
 
     const tournaments =
       scope === "manage"
@@ -22,6 +28,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ tournaments });
   } catch (error) {
+    if (error instanceof UnauthorizedActionError) return NextResponse.json({ error: error.message }, { status: 401 });
+    if (error instanceof ForbiddenActionError) return NextResponse.json({ error: error.message }, { status: 403 });
     return NextResponse.json(
       {
         error:
@@ -61,6 +69,16 @@ export async function POST(request: Request) {
       is_final?: boolean;
     };
 
+    if (body.scoring_rules_version !== undefined && body.scoring_rules_version !== "current" && body.scoring_rules_version !== "bounty_rebalance_v1") {
+      return NextResponse.json({ error: "Неизвестная версия рейтинговых правил" }, { status: 400 });
+    }
+    if (body.scoring_rules_version === "bounty_rebalance_v1") {
+      await assertServerActorRole(["admin"]);
+      if (process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 !== "true") {
+        return NextResponse.json({ error: "Новая версия рейтинга отключена до отдельного решения" }, { status: 409 });
+      }
+    }
+
     let tournament;
     try {
       // Season is resolved from body.start_at (Europe/Moscow calendar
@@ -98,6 +116,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ tournament });
   } catch (error) {
+    if (error instanceof UnauthorizedActionError) return NextResponse.json({ error: error.message }, { status: 401 });
+    if (error instanceof ForbiddenActionError) return NextResponse.json({ error: error.message }, { status: 403 });
     return NextResponse.json(
       {
         error:

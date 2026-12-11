@@ -37,7 +37,8 @@ const rebalancedRules = new URLSearchParams(location.search).get("rules") === "r
 
 let events: PkoEvent[] = [];
 const initialEntries = Number(new URLSearchParams(location.search).get("entries")) || 45;
-events = Array.from({ length: initialEntries }, (_, i) => ({ kind: "entry", eventId: `seed-event-${i + 1}`, entryId: `entry-${i + 1}`, playerId: `p${i + 1}`, ...(rebalancedRules ? { startingBounty: 10 } : {}) }));
+const startingBounty = rebalancedRules ? 10 : 6;
+events = Array.from({ length: initialEntries }, (_, i) => ({ kind: "entry", eventId: `seed-event-${i + 1}`, entryId: `entry-${i + 1}`, playerId: `p${i + 1}`, startingBounty }));
 if (new URLSearchParams(location.search).get("delayinitial") === "1") qa.delayNextGet = true;
 declare global { interface Window { __pkoQA: QaState } }
 window.__pkoQA = qa;
@@ -72,8 +73,8 @@ window.fetch = async (input, init) => {
   if (request.expectedRevision !== events.length) return jsonResponse({ error: "Revision conflict" }, 409);
   if (qa.uncertainNext) { qa.uncertainNext = false; throw new TypeError("simulated POST network failure"); }
   try {
-    const persistedEvent = request.event.kind === "entry" && rebalancedRules
-      ? { ...request.event, startingBounty: 10 }
+    const persistedEvent = request.event.kind === "entry"
+      ? { ...request.event, startingBounty }
       : request.event;
     events = [...events, persistedEvent];
     const result = jsonResponse(makeLedger(events));
@@ -101,11 +102,11 @@ function App() {
     <header><p>TEST HARNESS · synthetic only</p><h1>Progressive Knockout — staff console</h1><p>50 synthetic players · initial ledger: 45 entries</p></header>
     <div className="layout">
       <section className="player-list desktop" aria-label="Desktop player actions">
-        <h2>Игроки — таблица</h2>{players.map(player => <article key={player.id} className="player-row" data-row={player.id} data-player-id={player.id}><strong title={player.name}>{player.name}</strong><PkoPlayerQuickActions tournamentId="pko-browser-qa" player={player} locked={locked} compact/></article>)}
+        <h2>Игроки — таблица</h2>{players.map(player => <article key={player.id} className="player-row" data-row={player.id} data-player-id={player.id}><strong title={player.name}>{player.name}</strong><PkoPlayerQuickActions tournamentId="pko-browser-qa" player={player} locked={locked} compact scoringRulesVersion={rebalancedRules ? "bounty_rebalance_v1" : "current"}/></article>)}
       </section>
     <PkoLedgerPanel id="pko-browser-qa" players={players} locked={locked} scoringRulesVersion={rebalancedRules ? "bounty_rebalance_v1" : "current"} onChanged={() => {}} />
       <section className="player-list mobile" aria-label="Mobile player actions">
-        <h2>Игроки — карточки</h2>{players.map(player => <article key={player.id} className="player-row" data-row={player.id} data-mobile-player={player.id}><strong title={player.name}>{player.name}</strong><PkoPlayerQuickActions tournamentId="pko-browser-qa" player={player} locked={locked}/></article>)}
+        <h2>Игроки — карточки</h2>{players.map(player => <article key={player.id} className="player-row" data-row={player.id} data-mobile-player={player.id}><strong title={player.name}>{player.name}</strong><PkoPlayerQuickActions tournamentId="pko-browser-qa" player={player} locked={locked} scoringRulesVersion={rebalancedRules ? "bounty_rebalance_v1" : "current"}/></article>)}
       </section>
     </div>
   </main>;

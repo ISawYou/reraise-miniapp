@@ -27,7 +27,7 @@ async function command(ko=4,boss=0){const s=await service.getCompletedKnockoutSn
 describe.runIf(!!url)("real PostgreSQL completed KO correction service and API",()=>{
  beforeAll(async()=>{
   client=postgres(url!,{max:8,onnotice:()=>{}});h.db=drizzle(client);
-  await client.unsafe(`CREATE TABLE IF NOT EXISTS tournaments(id uuid primary key,status text not null,kind text not null,tournament_type text not null,google_sheet_tab_name text,is_final boolean not null default false,rating_formula_version text not null default 'v2');
+  await client.unsafe(`CREATE TABLE IF NOT EXISTS tournaments(id uuid primary key,status text not null,kind text not null,tournament_type text not null,google_sheet_tab_name text,is_final boolean not null default false,rating_formula_version text not null default 'v2',scoring_rules_version text not null default 'current');
 CREATE TABLE IF NOT EXISTS results(id uuid primary key,tournament_id uuid not null references tournaments(id),player_id uuid not null,season_id uuid,place integer not null check(place>0),reentries integer not null,knockouts integer not null,boss_knockouts integer not null,addons integer not null,free_reentries integer not null,mystery_bounty_points integer not null,rating_points integer not null check(rating_points>=0),arrived boolean,participation_points integer check(participation_points>=0),knockout_points integer check(knockout_points>=0),boss_bounty_points integer check(boss_bounty_points>=0),itm_points integer check(itm_points>=0),club_discount_percent integer not null,created_at timestamptz not null default now(),unique(tournament_id,player_id),unique(tournament_id,place),constraint results_rating_points_breakdown_check check(rating_points=participation_points+knockout_points+boss_bounty_points+mystery_bounty_points+itm_points));
 CREATE OR REPLACE FUNCTION ko_test_commit_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('ko_test.fail_commit',true)='on' THEN RAISE EXCEPTION 'deliberate deferred COMMIT failure'; END IF; RETURN NEW; END $$;
 DROP TRIGGER IF EXISTS ko_test_commit_guard ON results;
@@ -43,6 +43,15 @@ CREATE CONSTRAINT TRIGGER ko_test_commit_guard AFTER UPDATE ON results DEFERRABL
  it("2→4 changes ONLY KO components/rating; winner, place, ITM, money/entry facts and other player unchanged",async()=>{
   const before=await readRow(),untouched=await readRow(other);const r=await route.POST(request(await command()),ctx);expect(r.status).toBe(200);expect((await r.json()).result).toMatchObject({knockouts:4,rating_points:122,place:1});
   const after=await readRow();expect(after).toEqual({...before,knockouts:4,knockout_points:20,rating_points:122});expect(await readRow(other)).toEqual(untouched);expect(after.rating_points).toBe(after.participation_points+after.knockout_points+after.boss_bounty_points+after.mystery_bounty_points+after.itm_points);
+ });
+ it("completed rebalance Bounty correction uses the stored 10-point KO rate",async()=>{
+  await client`update tournaments set scoring_rules_version='bounty_rebalance_v1' where id=${tid}`;
+  await client`update results set knockout_points=20,rating_points=122 where tournament_id=${tid}`;
+  const c=await command(3,0);
+  expect((await service.getCompletedKnockoutSnapshot(tid,pid)).points_per_ko).toBe(10);
+  const response=await service.correctCompletedTournamentKnockouts(tid,c);
+  expect(response.result).toMatchObject({knockouts:3,rating_points:132});
+  expect((await readRow()).knockout_points).toBe(30);
  });
  it("4→1 reduces rating fifteen",async()=>{await service.correctCompletedTournamentKnockouts(tid,await command());expect((await service.correctCompletedTournamentKnockouts(tid,await command(1))).result.rating_points).toBe(107);});
  it("Boss KO updates independently",async()=>{await client`update tournaments set tournament_type='boss_bounty'`;const r=await service.correctCompletedTournamentKnockouts(tid,await command(2,3));expect(r.result).toMatchObject({knockouts:2,boss_knockouts:3,rating_points:142});expect((await readRow()).knockout_points).toBe(10);expect((await readRow()).boss_bounty_points).toBe(30);});

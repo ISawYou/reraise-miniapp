@@ -6,12 +6,22 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/admin-auth", () => ({ assertServerActorRole: vi.fn() }));
 vi.mock("@/features/achievements", () => ({ syncPlayerAchievements: vi.fn() }));
 const { planKnockoutCorrection: plan, LEGACY_KO_MESSAGE } = await import("@/features/completed-tournament-knockout-correction");
-const t = { id: "t", status: "completed", kind: "free", tournamentType: "bounty", googleSheetTabName: null, isFinal: false, ratingFormulaVersion: "v2" };
+const t = { id: "t", status: "completed", kind: "free", tournamentType: "bounty", googleSheetTabName: null, isFinal: false, ratingFormulaVersion: "v2", scoringRulesVersion: "current" };
 function row(overrides: Partial<typeof results.$inferSelect> = {}): typeof results.$inferSelect {
   return { id:"r", playerId:"p", tournamentId:"t", seasonId:null, place:1, reentries:3, knockouts:2, bossKnockouts:0, addons:2, freeReentries:1, clubDiscountPercent:20, mysteryBountyPoints:0, arrived:true, participationPoints:2, knockoutPoints:10, bossBountyPoints:0, itmPoints:100, ratingPoints:112, createdAt:new Date("2026-10-01"), ...overrides };
 }
 describe("frozen KO-only delta planning", () => {
   it("2→4 adds ten, winner and ITM are unchanged", () => { const r=row(); const before={...r}; expect(plan(t,r,4,0)).toMatchObject({ratingPoints:122,knockoutPoints:20}); expect(r).toEqual(before); });
+  it("uses the tournament's frozen rebalance version for completed Bounty KO corrections", () => {
+    const versioned = { ...t, scoringRulesVersion: "bounty_rebalance_v1" as const };
+    const before = row({ knockoutPoints: 20, ratingPoints: 122 });
+    expect(plan(versioned, before, 3, 0)).toMatchObject({ koRate: 10, knockoutPoints: 30, ratingPoints: 132 });
+  });
+  it("keeps Boss ordinary KO and Boss bonus rates unchanged under the rebalance version", () => {
+    const versioned = { ...t, tournamentType: "boss_bounty" as const, scoringRulesVersion: "bounty_rebalance_v1" as const };
+    expect(plan(versioned, row({ bossKnockouts: 2, bossBountyPoints: 20, ratingPoints: 132 }), 3, 3))
+      .toMatchObject({ koRate: 5, bossRate: 10, knockoutPoints: 15, bossBountyPoints: 30, ratingPoints: 147 });
+  });
   it("4→1 removes fifteen", () => { expect(plan(t,row({knockouts:4,knockoutPoints:20,ratingPoints:122}),1,0).ratingPoints).toBe(107); });
   it("Boss KO is independent", () => { expect(plan({...t,tournamentType:"boss_bounty"},row({bossKnockouts:2,bossBountyPoints:20,ratingPoints:132}),2,5)).toMatchObject({knockouts:2,knockoutPoints:10,bossBountyPoints:50,ratingPoints:162}); });
   it.each([-1,1.5,NaN,Infinity,2147483648])("rejects invalid KO %s", value => { expect(()=>plan(t,row(),value,0)).toThrow(); });

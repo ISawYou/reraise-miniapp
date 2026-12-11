@@ -22,7 +22,7 @@ vi.mock("@/lib/db", () => ({ db: new Proxy({}, {
   },
 }) }));
 const { pkoLedgerRepository } = await import("@/lib/repositories/pko/PostgresPkoLedgerRepository");
-const id = randomUUID(), a = randomUUID(), b = randomUUID(), staff = randomUUID(), outsider = randomUUID();
+const id = randomUUID(), rebalanceId = randomUUID(), a = randomUUID(), b = randomUUID(), staff = randomUUID(), outsider = randomUUID();
 let client: ReturnType<typeof postgres>;
 
 describe.runIf(!!url)("PKO real transaction ledger on disposable PostgreSQL", () => {
@@ -41,6 +41,7 @@ describe.runIf(!!url)("PKO real transaction ledger on disposable PostgreSQL", ()
   afterAll(async () => {
     if (!client) return;
     await h.db.delete(schema.tournaments).where(eq(schema.tournaments.id, id));
+    await h.db.delete(schema.tournaments).where(eq(schema.tournaments.id, rebalanceId));
     for (const pid of [a, b, staff, outsider]) await h.db.delete(schema.players).where(eq(schema.players.id, pid));
     await client.end();
   });
@@ -60,8 +61,25 @@ describe.runIf(!!url)("PKO real transaction ledger on disposable PostgreSQL", ()
     const next = first.eventId === current.events[0].eventId ? second : first;
     expect((await append(next, 1)).revision).toBe(2);
     expect((await append(next, 0)).duplicate).toBe(true);
+    expect((await pkoLedgerRepository.read(id)).events.find(event => event.eventId === next.eventId)).toMatchObject({ kind: "entry", startingBounty: 6 });
     await expect(append({ ...next, playerId: outsider }, 2)).rejects.toThrow(/другим содержимым/);
     expect((await h.db.select().from(schema.tournamentRebuyState).where(eq(schema.tournamentRebuyState.tournamentId, id))).map(x => x.rebuys).sort()).toEqual([1, 1]);
+  });
+
+  it("persists and idempotently replays server-authoritative 10-point entries, KO and re-entry", async () => {
+    await h.db.insert(schema.tournaments).values({ id: rebalanceId, title: "Versioned PKO", startAt: new Date(), maxPlayers: 32, kind: "free", status: "open", tournamentType: "progressive_knockout", scoringRulesVersion: "bounty_rebalance_v1" });
+    await h.db.insert(schema.registrations).values([{ tournamentId: rebalanceId, playerId: a, status: "registered" }, { tournamentId: rebalanceId, playerId: b, status: "registered" }]);
+    await h.db.insert(schema.tournamentAttendance).values([{ tournamentId: rebalanceId, playerId: a, arrived: true }, { tournamentId: rebalanceId, playerId: b, arrived: true }]);
+    const add = (event: unknown, expectedRevision: number) => pkoLedgerRepository.append({ tournamentId: rebalanceId, actorId: staff, expectedRevision, event });
+    const a1 = entry(a, "versioned-a1"), b1 = entry(b, "versioned-b1");
+    await add(a1, 0);
+    expect((await pkoLedgerRepository.read(rebalanceId)).events[0]).toMatchObject({ ...a1, startingBounty: 10 });
+    expect((await add(a1, 0)).duplicate).toBe(true);
+    await add(b1, 1);
+    await add(ko("versioned-ko", "versioned-b1", "versioned-a1", 10), 2);
+    const b2 = entry(b, "versioned-b2");
+    await add(b2, 3);
+    expect((await pkoLedgerRepository.read(rebalanceId)).snapshot.entries.find(item => item.entryId === "versioned-b2")?.bounty).toBe(10);
   });
 
   it("rejects invalid KO and actors without any partial writes", async () => {

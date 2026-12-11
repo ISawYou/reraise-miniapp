@@ -76,8 +76,7 @@ describe("tournament type helpers", () => {
     expect(getTournamentTypeBonusLines("phoenix")).toEqual(["Бонус рейтинга x1.20"]);
     expect(getTournamentTypeBonusLines("bounty")).toEqual(["Нокауты: +5 очков"]);
     expect(getTournamentTypeBonusLines("boss_bounty")).toEqual([
-      "Нокауты: +5 очков",
-      "Boss-нокауты: +10 очков",
+      "Участие — 2 очка. Обычный нокаут — 5 очков; при нокауте игрока со статусом Босс к ним начисляется дополнительный бонус +10 очков (итого +15).",
     ]);
   });
 });

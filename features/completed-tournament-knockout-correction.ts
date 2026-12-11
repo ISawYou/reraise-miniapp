@@ -8,6 +8,7 @@ import { assertServerActorRole } from "@/lib/admin-auth";
 import { TournamentNotFoundError } from "@/lib/tournament-errors";
 import { syncPlayerAchievements } from "@/features/achievements";
 import { BOSS_KNOCKOUT_POINTS, KNOCKOUT_POINTS } from "@/features/rating";
+import { REBALANCED_BOUNTY_KO_POINTS } from "@/lib/rating-scoring-rules";
 import { isKnockoutCount, POSTGRES_INTEGER_MAX, type CompletedKnockoutCommand, type CompletedKnockoutSnapshot, type CompletedKnockoutResponse } from "@/lib/completed-knockout-correction";
 
 export class KnockoutCorrectionRejectedError extends Error {}
@@ -19,6 +20,7 @@ const tournamentColumns = {
   id: tournaments.id, status: tournaments.status, kind: tournaments.kind,
   tournamentType: tournaments.tournamentType,
   isFinal: tournaments.isFinal, ratingFormulaVersion: tournaments.ratingFormulaVersion,
+  scoringRulesVersion: tournaments.scoringRulesVersion,
 };
 type TournamentInfo = { [K in keyof typeof tournamentColumns]: (typeof tournaments.$inferSelect)[K] };
 const reject = (message: string): never => { throw new KnockoutCorrectionRejectedError(message); };
@@ -38,7 +40,11 @@ export function planKnockoutCorrection(t: TournamentInfo, row: ResultRow, knocko
   if (t.tournamentType !== "boss_bounty" && (bossKnockouts !== row.bossKnockouts || bossKnockouts !== 0)) reject("Boss KO можно изменять только в Boss Bounty");
   if (!t.isFinal && row.arrived == null) reject(LEGACY_KO_MESSAGE);
   const eligible = !t.isFinal && row.arrived === true;
-  const koRate = eligible ? KNOCKOUT_POINTS : 0;
+  const koRate = eligible
+    ? t.tournamentType === "bounty" && t.scoringRulesVersion === "bounty_rebalance_v1"
+      ? REBALANCED_BOUNTY_KO_POINTS
+      : KNOCKOUT_POINTS
+    : 0;
   const bossRate = eligible && t.tournamentType === "boss_bounty" ? BOSS_KNOCKOUT_POINTS : 0;
   const oldKo = row.knockouts * koRate;
   const oldBoss = row.bossKnockouts * bossRate;
