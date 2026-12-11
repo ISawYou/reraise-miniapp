@@ -4,7 +4,9 @@ on:
   push:
     branches: [feature/floor-control-phase-1-shadow]
   pull_request:
-    branches: [docs/tournament-floor-control-phase-0]
+    branches:
+      - docs/tournament-floor-control-phase-0
+      - main
     paths:
       - "app/admin/floor-control/shadow/**"
       - "app/api/admin/floor-control/shadow/**"
@@ -19,6 +21,8 @@ on:
       - "features/__tests__/floor-shadow.test.ts"
       - "tests/floor-shadow-browser/**"
       - "tests/floor-shadow-e2e/**"
+      - "docs/floor-control/**"
+      - "docker-compose.yml"
       - ".github/workflows/floor-shadow-verification.yml"
       - "package.json"
       - "package-lock.json"
@@ -70,8 +74,14 @@ jobs:
           import { execFileSync } from "node:child_process";
           const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
           const mainJournal = JSON.parse(execFileSync("git", ["show", "origin/main:lib/db/migrations/meta/_journal.json"], { encoding: "utf8" }));
-          if (journal.entries.length !== mainJournal.entries.length + 1 || journal.entries.at(-1)?.tag !== "0051_floor_shadow_core") throw new Error("Expected only new 0051 after the released 0050 migration");
-          if (JSON.stringify(journal.entries.slice(0, -1)) !== JSON.stringify(mainJournal.entries)) throw new Error("Published migration journal prefix changed");
+          const shadowTag = "0051_floor_shadow_core";
+          const mainHasShadow = mainJournal.entries.some(entry => entry.tag === shadowTag);
+          if (mainHasShadow) {
+            if (JSON.stringify(journal.entries) !== JSON.stringify(mainJournal.entries)) throw new Error("After schema release, runtime journal must exactly match main");
+          } else {
+            if (journal.entries.length !== mainJournal.entries.length + 1 || journal.entries.at(-1)?.tag !== shadowTag) throw new Error("Before schema release, expect exactly additive 0051 after main");
+            if (JSON.stringify(journal.entries.slice(0, -1)) !== JSON.stringify(mainJournal.entries)) throw new Error("Published migration journal prefix changed");
+          }
           const previousSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0050_snapshot.json", "utf8"));
           const shadowSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0051_snapshot.json", "utf8"));
           if (shadowSnapshot.prevId !== previousSnapshot.id) throw new Error("0051 snapshot does not chain from 0050");
@@ -87,7 +97,29 @@ jobs:
             const candidate = readFileSync(file);
             if (createHash("sha256").update(candidate).digest("hex") !== createHash("sha256").update(published).digest("hex")) throw new Error(`Published migration hash changed: ${tag}`);
           }
-          console.log("PASS: migration tags 0000..0050 preserved; Shadow core follows as 0051");
+          if (mainHasShadow) {
+            const publishedSql = execFileSync("git", ["show", `origin/main:lib/db/migrations/${shadowTag}.sql`]);
+            const candidateSql = readFileSync(`lib/db/migrations/${shadowTag}.sql`);
+            if (createHash("sha256").update(candidateSql).digest("hex") !== createHash("sha256").update(publishedSql).digest("hex")) throw new Error("Runtime migration 0051 differs from the schema-only release");
+            const diff = execFileSync("git", ["diff", "--name-only", "origin/main...HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+            if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
+            const publishedSnapshot = execFileSync("git", ["show", `origin/main:lib/db/migrations/meta/0051_snapshot.json`]);
+            const candidateSnapshot = readFileSync("lib/db/migrations/meta/0051_snapshot.json");
+            if (createHash("sha256").update(candidateSnapshot).digest("hex") !== createHash("sha256").update(publishedSnapshot).digest("hex")) throw new Error("Runtime snapshot 0051 differs from the schema-only release");
+            console.log("PASS: main contains identical 0051; runtime diff contains no migration changes");
+          } else {
+            console.log("PASS: published migration hashes preserved; exactly additive 0051 follows main");
+          }
+          NODE
+      - name: Verify server-only compose flag defaults OFF
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const compose = readFileSync("docker-compose.yml", "utf8");
+          const mapping = "- RERAISE_SHADOW_FLOOR_ENABLED=${RERAISE_SHADOW_FLOOR_ENABLED:-false}";
+          if (!compose.includes(mapping)) throw new Error("Shadow server flag must be explicitly passed with false as its unset default");
+          if (compose.includes("NEXT_PUBLIC_RERAISE_SHADOW_FLOOR_ENABLED")) throw new Error("Shadow flag must never be exposed as a client variable");
+          console.log("PASS: server-only compose flag defaults OFF");
           NODE
       - name: Verify migration chain and isolated tables
         run: |

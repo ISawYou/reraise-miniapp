@@ -1,11 +1,11 @@
 # Shadow pilot checklist — Phase 1
 
-This is a synthetic rehearsal only. It does not authorize a live tournament workflow. Shadow stays OFF by default; enabling it requires separate approval after PR review and release verification.
+This is a synthetic rehearsal only. It does not authorize a live tournament workflow. Shadow stays OFF by default; enabling it requires separate approval after schema and runtime release verification.
 
 ## Before the session
 
 - Kirill and the club administrator agree on a short test window and one person operating the screen.
-- Confirm the deployed build is the reviewed Phase 1 candidate and the server flag is explicitly enabled only for the approved Shadow window.
+- Confirm the reviewed runtime is deployed only after migration 0051 was applied and verified. Keep `RERAISE_SHADOW_FLOOR_ENABLED=false` until separate pilot approval.
 - Open `/admin/floor-control/shadow` using a Super Admin account. A non-admin must be denied.
 - Confirm the screen is labelled TEST / SHADOW. Do not enter real player names, account IDs, tournament IDs, registrations, or other personal data.
 - Create a new synthetic session and confirm five tables and 46 standard seats. The configured permanent 10-seat table should be visible.
@@ -30,10 +30,32 @@ This is a synthetic rehearsal only. It does not authorize a live tournament work
 
 ## Release order and boundaries
 
-1. Review and merge documentation PR #50.
-2. Review and merge the schema/runtime PR #51 only after the updated base and all exact-head checks pass.
-3. Separately approve and run the existing production migration workflow for additive migration 0051; verify backup, migration prefix/hashes, 0051 and application/database health.
-4. Deploy the runtime only after migration verification. Keep the Shadow flag OFF.
-5. Obtain separate owner approval for one controlled synthetic Shadow pilot, enable the flag only for its approved window, then turn it OFF and verify.
+1. Review and merge documentation PR #50. Every push to main starts the normal automatic application deployment; wait for its result before continuing.
+2. Create and review a schema-only PR containing exactly `0051_floor_shadow_core.sql`, `0051_snapshot.json`, and `_journal.json`. Verify the 0000–0050 journal prefix and SQL hashes are unchanged. Merging this additive, runtime-unused schema starts the normal app deployment; let it finish with the old runtime.
+3. After the schema merge, run the existing Production Migrations workflow from verified main with its required confirmation. Require a verified backup, unchanged historical hashes, successful 0051 application, complete migration chain, and healthy application/database. Stop on any mismatch.
+4. Only after migration verification, retarget PR #51 to main. Its migration files must match main exactly and disappear from the runtime diff. Re-run exact-head CI and review the runtime-only diff.
+5. Merge the runtime PR only after separate release approval. Main pushes automatically deploy, so do not dispatch a second deployment. Keep the server flag OFF (`false` or unset) through merge and deployment.
+6. For a separately approved synthetic pilot only, set `RERAISE_SHADOW_FLOOR_ENABLED=true` in the VPS app environment. Confirm main/deployed SHA and immutable image are unchanged, render the compose config, then recreate the app using that same image. Verify the running container environment is exactly `true`, health is good, and access is limited to Super Admin. Do not start until these checks pass.
+7. End the pilot by archiving the synthetic session, setting the flag to `false`, recreating the app with the same image, verifying the running value is `false`, and confirming Shadow access is disabled. Capture evidence and stop if any real tournament/player data appears.
 
 Phase 1 has no LIVE mode, canonical roster integration, automatic seating moves, printing, or Phase 2 functionality.
+
+## Server flag readback and safe shutdown
+
+The production compose mapping is server-only and defaults to `false`. Never print the full environment because it contains secrets. After separate activation approval, use the approved VPS operations channel to set the host app environment. Substitute the currently verified GHCR SHA image in place of `<immutable-image>`:
+
+```sh
+RERAISE_IMAGE=<immutable-image> docker compose -f docker-compose.yml config --format json | jq -r '.services.app.environment.RERAISE_SHADOW_FLOOR_ENABLED'
+# Proceed only if this prints exactly: true
+RERAISE_IMAGE=<immutable-image> docker compose -f docker-compose.yml up -d --no-deps app
+docker inspect re-raise --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^RERAISE_SHADOW_FLOOR_ENABLED='
+curl --fail https://re-raise.ru/api/health
+```
+
+After the pilot, set the host value to `false` (or remove it; compose defaults to `false`), then repeat the same pinned-image config/readback/recreate/health sequence. Proceed only when the rendered and running values both show `false`; confirm the Shadow route/UI is disabled. If any readback or health check fails, stop and do not retry mutations.
+
+## Rollback boundaries
+
+- If schema migration 0051 fails or its verification differs, stop before runtime merge/deploy. Keep the existing application running; do not manually undo PostgreSQL DDL or restore the database.
+- Migration 0051 is additive. If runtime deployment fails after the migration, use only the existing verified application-image rollback procedure and the previous immutable GHCR image. Keep the additive schema in place; do not downgrade or restore PostgreSQL.
+- Keep `RERAISE_SHADOW_FLOOR_ENABLED=false` during rollback and verify application/database health before any later retry.
