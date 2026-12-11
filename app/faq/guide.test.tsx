@@ -88,6 +88,7 @@ it("keeps public format FAQ copy version-aware and defers exact scoring to each 
   expect(publicFaq).toContain("Размер стартового баунти указан в карточке конкретного турнира");
   expect(publicFaq).not.toContain("Обычный нокаут — **+5 очков**");
   expect(publicFaq).not.toContain("начальные **6 рейтинговых очков**");
+  expect(publicFaq).toContain("Дополнительный бонус +10 начисляется за выбивание Босса или за нокаут, совершённый Боссом");
 });
 it("keeps Phoenix and monthly final in ordinary create options, excluding qualification final", () => {
   const source = readFileSync("app/admin/tournaments/create/page.tsx", "utf8");

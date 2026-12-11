@@ -7,6 +7,7 @@ import {
   getTournamentTypeBonusLines,
   getTournamentPublicScoringLines,
   getTournamentDescriptionScoringConflict,
+  normalizeTournamentDescriptionForPublic,
   getTournamentTypeLabel,
   getTournamentTypeMultiplier,
   isRatingEligibleTournament,
@@ -87,8 +88,8 @@ describe("compact version-aware public rating copy", () => {
   it.each([
     ["bounty", "current", ["+5 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
     ["bounty", "bounty_rebalance_v1", ["+10 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
-    ["boss_bounty", "current", ["+5 очков за нокаут", "+10 за Boss KO", "+2 очка за участие", "Очки за итоговое место"]],
-    ["boss_bounty", "bounty_rebalance_v1", ["+5 очков за нокаут", "+10 за Boss KO", "+2 очка за участие", "Очки за итоговое место"]],
+    ["boss_bounty", "current", ["+5 очков за нокаут", "+10 дополнительных очков за выбивание Босса или за нокаут, совершённый Боссом", "+2 очка за участие", "Очки за итоговое место"]],
+    ["boss_bounty", "bounty_rebalance_v1", ["+5 очков за нокаут", "+10 дополнительных очков за выбивание Босса или за нокаут, совершённый Боссом", "+2 очка за участие", "Очки за итоговое место"]],
     ["progressive_knockout", "current", ["6 очков — стартовый баунти", "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.", "+2 очка за участие", "Очки за итоговое место"]],
     ["progressive_knockout", "bounty_rebalance_v1", ["10 очков — стартовый баунти", "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.", "+2 очка за участие", "Очки за итоговое место"]],
   ] as const)("uses persisted version for %s / %s", (type, version, expected) => {
@@ -109,6 +110,20 @@ describe("compact version-aware public rating copy", () => {
     expect(getTournamentDescriptionScoringConflict("bounty", "current", "Обычный нокаут — +5 очков.")).toBe(false);
     expect(getTournamentDescriptionScoringConflict("classic", "current", "Нокаут — +5 очков.")).toBe(false);
     expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", "За KO начисляются очки по условиям турнира: уточните сумму 5 у организатора.")).toBe(true);
+  });
+
+  it("normalizes generated scoring phrases at render time and preserves custom and qualification text", () => {
+    const saved = "Отборочный турнир. Для финала квалифицируются первые три места.\n\nУчастие — 2 очка. Обычный нокаут — 5 очков. Пул за места = max(P − 5 × E, ceil(20% P), M).";
+    expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", saved))
+      .toBe("Отборочный турнир. Для финала квалифицируются первые три места.");
+    expect(saved).toContain("Обычный нокаут — 5 очков");
+  });
+
+  it("hides ambiguous scoring conflicts from public copy while retaining qualification conditions", () => {
+    const saved = "Для финала проходят два лучших игрока.\n\nЗа KO начисляются 5 очков по отдельному условию организатора.";
+    expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", saved)).toBe(true);
+    expect(normalizeTournamentDescriptionForPublic("bounty", "bounty_rebalance_v1", saved))
+      .toBe("Для финала проходят два лучших игрока.");
   });
 });
 

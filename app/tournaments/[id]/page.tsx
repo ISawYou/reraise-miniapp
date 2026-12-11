@@ -35,7 +35,7 @@ import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import {
   getExpectedPrizePlaces,
   getTournamentPublicScoringLines,
-  getTournamentDescriptionScoringConflict,
+  normalizeTournamentDescriptionForPublic,
   getTournamentTypeInstructionLines,
   getTournamentTypeLabel,
   sortParticipantsByRating,
@@ -418,6 +418,13 @@ export default function TournamentDetailsPage() {
       ? []
       : getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
     : [];
+  const publicTournamentDescription = tournament
+    ? normalizeTournamentDescriptionForPublic(
+        tournament.tournament_type,
+        tournament.scoring_rules_version ?? "current",
+        tournament.description,
+      )
+    : "";
   // Results tab: KO column only for formats that actually have ordinary
   // knockouts -- elsewhere it's a column of zeros. Full literal class
   // strings so Tailwind picks both layouts up.
@@ -889,18 +896,11 @@ const waitlistParticipants = participants.filter(
               </div>
             </section>
 
-            {tournament.description || tournamentTypeInstructionLines.length > 0 ? (
+            {publicTournamentDescription || tournamentTypeInstructionLines.length > 0 ? (
               <section className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-4">
-                <TournamentDescription text={tournament.description ?? ""}>
-                  {tournament.description ? renderDescription(tournament.description) : null}
+                <TournamentDescription text={publicTournamentDescription}>
+                  {publicTournamentDescription ? renderDescription(publicTournamentDescription) : null}
                 </TournamentDescription>
-                {getTournamentDescriptionScoringConflict(
-                  tournament.tournament_type,
-                  tournament.scoring_rules_version ?? "current",
-                  tournament.description,
-                ) ? <p role="status" className="text-xs leading-relaxed text-amber-200/80">
-                  В сохранённом описании указаны рейтинговые условия, которые расходятся с правилами формата. Уточните условия у организатора.
-                </p> : null}
                 {tournamentTypeInstructionLines.length > 0 ? (
                   <div className="space-y-1.5 border-t border-white/10 pt-3 text-sm text-[#e8cd7f]">
                     {tournamentTypeInstructionLines.map((line) => (

@@ -24,6 +24,7 @@ import { getPlayerAvatarFallback, getPlayerAvatarUrl } from "@/lib/player-avatar
 import {
   getExpectedPrizePlaces,
   getTournamentPublicScoringLines,
+  getTournamentDescriptionScoringConflict,
   getTournamentTypeLabel,
 } from "@/lib/tournament-helpers";
 import { isStaff } from "@/lib/roles";
@@ -722,6 +723,13 @@ export default function AdminTournamentEditPage() {
           <label className="mt-4 block text-sm text-white/80">
             Описание турнира
           </label>
+          {getTournamentDescriptionScoringConflict(
+            presetToTournamentFields(tournamentType).tournament_type,
+            scoringRulesVersion,
+            description,
+          ) ? <p role="status" className="mt-2 text-xs text-amber-200">
+            В описании есть рейтинговые условия, которые могут не совпадать с сохранённой версией правил. Проверьте текст перед публикацией; он не изменён автоматически.
+          </p> : null}
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}

@@ -124,7 +124,7 @@ export function getTournamentPublicScoringLines(
   ];
   if (type === "boss_bounty") return [
     "+5 очков за нокаут",
-    "+10 за Boss KO",
+    "+10 дополнительных очков за выбивание Босса или за нокаут, совершённый Боссом",
     "+2 очка за участие",
     "Очки за итоговое место",
   ];
@@ -167,6 +167,43 @@ export function getTournamentDescriptionScoringConflict(
     .map((match) => Number(match[1]));
   if (!amounts.length) return ambiguousScoringAmount;
   return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 6));
+}
+
+/** Remove only recognizable generated rating copy from the public description.
+ * Persisted text is left untouched; custom conditions and qualification text
+ * remain in place. Ambiguous scoring text is surfaced by the admin editor. */
+export function normalizeTournamentDescriptionForPublic(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion,
+  description: string | null | undefined,
+): string {
+  if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return description ?? "";
+  const conflict = getTournamentDescriptionScoringConflict(type, scoringRulesVersion, description);
+  const paragraphs = description.split(/\n{2,}/);
+  return paragraphs.map((paragraph) => paragraph
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.replace(
+      /^повторный вход созда[её]т нов(?:ое|ый) баунти\s+\d+\s*очк[аои]?/i,
+      "Повторный вход создаёт новый баунти",
+    ))
+    .filter((sentence) => {
+      const normalized = sentence.trim().toLocaleLowerCase("ru-RU");
+      if (/^(?:пул за места|очки за место)\s*=/.test(normalized)) return false;
+      if (/^участие\s*[—-]\s*\d+\s*очк/.test(normalized)) return false;
+      if (/^обычный нокаут\s*[—-]\s*\+?\d+\s*очк/.test(normalized)) return false;
+      if (/^нокауты?\s*:\s*\+?\d+\s*очк/.test(normalized)) return false;
+      if (/^каждый вход созда[её]т (?:стартовый )?баунти\s+\d+\s*очк/.test(normalized)) return false;
+      if (
+        conflict &&
+        /(?:нокаут|\bko\b|баунти|рейтингов\w*\s+очк)/i.test(normalized) &&
+        /\d/.test(normalized) &&
+        !/(?:квалификац|отбор)/i.test(normalized)
+      ) return false;
+      return true;
+    })
+    .join(" "))
+    .filter((paragraph) => paragraph.trim())
+    .join("\n\n");
 }
 
 export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy", scoringRulesVersion: ScoringRulesVersion = "current"): string[] {

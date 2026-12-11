@@ -63,8 +63,9 @@ describe("version-neutral scoring preset descriptions", () => {
   it("defers Boss KO eligibility to the tournament's published rules", () => {
     const description = TOURNAMENT_PRESET_TEMPLATES.boss_bounty.description;
     expect(description).toContain("выбивание Босса");
-    expect(description).toContain("нокаут, выполненный Боссом");
-    expect(description).toContain("или оба события");
+    expect(description).toContain("нокаут, совершённый Боссом");
+    expect(description).toContain("какие события учитываются в конкретном турнире");
+    expect(description).not.toMatch(/\+?\d+\s*очк/);
   });
 });
 
