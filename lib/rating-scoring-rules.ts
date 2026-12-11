@@ -4,6 +4,27 @@ import type { RatingPlace, TournamentType } from "@/types/domain";
 export const SCORING_RULES_VERSIONS = ["current", "bounty_rebalance_v1"] as const;
 export type ScoringRulesVersion = (typeof SCORING_RULES_VERSIONS)[number];
 export const DEFAULT_SCORING_RULES_VERSION: ScoringRulesVersion = "current";
+export const SCORING_RULE_TRANSITION_CONFIRMATION = "ПЕРЕВЕСТИ НА НОВЫЕ ПРАВИЛА";
+export const BOUNTY_REBALANCE_TYPES: ReadonlySet<TournamentType> = new Set([
+  "bounty", "boss_bounty", "progressive_knockout",
+]);
+
+/**
+ * One server policy for new-tournament defaults. The explicit `false` value
+ * is the operational kill switch; unset/true means the approved version is
+ * the default for the three bounty formats. Persisted versions stay canonical
+ * for every tournament that already exists.
+ */
+export function isBountyRebalanceEnabled(value = process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1): boolean {
+  return value !== "false";
+}
+
+export function getDefaultNewTournamentScoringRulesVersion(
+  type: TournamentType,
+  enabled = isBountyRebalanceEnabled(),
+): ScoringRulesVersion {
+  return enabled && BOUNTY_REBALANCE_TYPES.has(type) ? "bounty_rebalance_v1" : "current";
+}
 
 export const CURRENT_PKO_STARTING_BOUNTY = 6;
 export const REBALANCED_PKO_STARTING_BOUNTY = 10;
@@ -67,15 +88,17 @@ export function rebalancedPlacementBudget(input: {
   currentPlacementPool: number;
   uniquePlayers: number;
   physicalEntries: number;
+  ratedPlaces: number;
 }): number | null {
-  const { tournamentType, currentPlacementPool: p, uniquePlayers: n, physicalEntries: e } = input;
-  if (![p, n, e].every(Number.isSafeInteger) || p < 0 || n < 0 || e < n) {
+  const { tournamentType, currentPlacementPool: p, uniquePlayers: n, physicalEntries: e, ratedPlaces: m } = input;
+  if (![p, n, e, m].every(Number.isSafeInteger) || p < 0 || n < 0 || e < n || m < 0 || m > n) {
     throw new Error("Некорректные входы для балансировки рейтингового пула");
   }
+  const minimumPool = Math.max(Math.ceil(p / 5), m);
   if (tournamentType === "bounty" || tournamentType === "boss_bounty") {
-    return p - 5 * Math.max(0, e - 1);
+    return Math.max(p - 5 * Math.max(0, e - 1), minimumPool);
   }
-  if (tournamentType === "progressive_knockout") return p - 5 * e - 5;
+  if (tournamentType === "progressive_knockout") return Math.max(p - 5 * e - 5, minimumPool);
   return null;
 }
 
@@ -86,16 +109,16 @@ export function getScoringRulesDescription(
   if (version === "bounty_rebalance_v1") {
     if (type === "bounty") return [
       "Участие — 2 очка. Обычный нокаут — 10 очков.",
-      "Из прежнего пула очков за места вычитается 5 за каждый повторный физический вход; оставшийся пул делится между теми же местами по прежним долям. Дополнительные входы продолжают влиять на расчёт мест по коэффициенту формата.",
+      "Пул за места = max(P − 5 × max(0, E−1), ceil(20% P), M). P — естественный пул мест после действующего коэффициента дополнительных входов; E — все физические входы; E−1 — теоретическое число выбывших входов, а не число повторных входов; M — число рейтинговых мест. Сохраняются прежние места и доли, распределение точно сходится. Если действует минимум, общий выпуск может быть выше естественного.",
     ];
     if (type === "boss_bounty") return [
       "Участие — 2 очка. Обычный нокаут — 5 очков; при нокауте игрока со статусом Босс к обычным 5 начисляется дополнительный бонус +10.",
-      "Кто имеет статус Босса и кто получает этот бонус, определяется действующими правилами турнира и не меняется. Из прежнего пула мест вычитается 5 за каждый повторный физический вход; оставшиеся очки делятся по прежним долям мест.",
+      "Кто имеет статус Босса и получает бонус, определяется действующими правилами турнира. Пул за места = max(P − 5 × max(0, E−1), ceil(20% P), M); P учитывает действующий коэффициент дополнительных входов, E−1 — теоретическое число выбывших физических входов, не число повторных входов. Прежние места и доли сохраняются, сумма распределения точная; минимум может увеличить общий выпуск.",
     ];
     if (type === "progressive_knockout") return [
       "Каждый вход создаёт баунти 10 очков. Доля нокаута делится 50/50: округлённая вниз половина идёт в рейтинг, остаток увеличивает баунти получателя; при нечётной доле лишнее очко остаётся в баунти.",
       "Повторный вход создаёт новое баунти 10 очков, ранее заработанные очки сохраняются. Победитель получает остаток один раз; совместные доли явно задаёт судья.",
-      "Участие — 2 очка. Из прежнего пула мест вычитается 5 за каждый физический вход и ещё 5 очков; оставшийся пул делится по прежним долям мест. Повторные и дополнительные входы влияют на расчёт мест по коэффициенту формата. Точное соотношение пулов зависит от состава турнира.",
+      "Участие — 2 очка. Пул за места = max(P − 5E − 5, ceil(20% P), M); P — естественный пул мест с действующим коэффициентом дополнительных входов, E — все физические входы, M — число рейтинговых мест. Прежние места и доли сохраняются, сумма распределения точная; минимум может увеличить общий выпуск.",
     ];
   }
   if (type === "bounty") return ["Участие — 2 очка. Обычный нокаут — 5 очков."];

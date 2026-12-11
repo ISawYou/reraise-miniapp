@@ -51,10 +51,10 @@ describe("admin tournament scoring-rules activation gate", () => {
     process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "false";
   });
 
-  it("exposes disabled state only to an authenticated admin", async () => {
+  it("exposes the new-tournament policy only to authenticated staff", async () => {
     expect((await GET(new Request("http://localhost/api/admin/tournaments?scope=scoring-rules"))).status).toBe(200);
     h.role = "operator";
-    expect((await GET(new Request("http://localhost/api/admin/tournaments?scope=scoring-rules"))).status).toBe(403);
+    expect((await GET(new Request("http://localhost/api/admin/tournaments?scope=scoring-rules"))).status).toBe(200);
     h.role = "anonymous";
     expect((await GET(new Request("http://localhost/api/admin/tournaments?scope=scoring-rules"))).status).toBe(401);
   });
@@ -71,6 +71,31 @@ describe("admin tournament scoring-rules activation gate", () => {
     process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "true";
     expect((await POST(post(valid))).status).toBe(200);
     expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ scoring_rules_version: "bounty_rebalance_v1" }));
+  });
+
+  it("uses the canonical version default for omitted versions and does not change unrelated formats", async () => {
+    process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "true";
+    const withoutExplicitVersion = { ...valid, scoring_rules_version: undefined };
+    expect((await POST(post(withoutExplicitVersion))).status).toBe(200);
+    expect(h.create).toHaveBeenLastCalledWith(expect.objectContaining({ scoring_rules_version: "bounty_rebalance_v1" }));
+    expect((await POST(post({ ...withoutExplicitVersion, tournament_type: "classic" }))).status).toBe(200);
+    expect(h.create).toHaveBeenLastCalledWith(expect.objectContaining({ scoring_rules_version: "current" }));
+  });
+
+  it("defaults an omitted bounty version to current when the new-tournament kill switch is off", async () => {
+    process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "false";
+    const withoutExplicitVersion = { ...valid, scoring_rules_version: undefined };
+    expect((await POST(post(withoutExplicitVersion))).status).toBe(200);
+    expect(h.create).toHaveBeenLastCalledWith(expect.objectContaining({ scoring_rules_version: "current" }));
+  });
+
+  it("applies the canonical new-version default to operator-created bounty tournaments without client override", async () => {
+    process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "true";
+    h.role = "operator";
+    const withoutExplicitVersion = { ...valid, scoring_rules_version: undefined };
+    expect((await POST(post(withoutExplicitVersion))).status).toBe(200);
+    expect(h.assert).not.toHaveBeenCalledWith(["admin"]);
+    expect(h.create).toHaveBeenLastCalledWith(expect.objectContaining({ scoring_rules_version: "bounty_rebalance_v1" }));
   });
 
   it("rejects unknown rule versions before calling creation", async () => {

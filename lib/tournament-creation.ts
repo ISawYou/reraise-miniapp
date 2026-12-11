@@ -2,6 +2,7 @@ import type { TournamentType } from "@/types/domain";
 import type { TournamentInsert } from "@/lib/repositories/tournament/TournamentRepository";
 import { normalizePlacementPointsMultiplier } from "@/config/tournament-presets";
 import type { TournamentScoringRulesVersion } from "@/types/domain";
+import { getDefaultNewTournamentScoringRulesVersion, isBountyRebalanceEnabled } from "@/lib/rating-scoring-rules";
 // Shared canonical create defaults; callable inside an existing DB transaction.
 export type TournamentCreationInput = {
   title: string;
@@ -21,9 +22,16 @@ export type TournamentCreationInput = {
   is_final?: boolean;
   scoring_rules_version?: TournamentScoringRulesVersion;
 };
-export function assertTournamentCreationShape(input:TournamentCreationInput) { if (input.tournament_type === "qualification_final" && (input.max_players !== 18 || input.is_final)) throw new Error("Финал отбора: ровно 18 мест, отдельный от Финала месяца тип"); if(input.tournament_type==="progressive_knockout"&&input.is_final) throw new Error("Progressive Knockout не может быть финалом месяца без рейтинга"); if(input.scoring_rules_version==="bounty_rebalance_v1"&&process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1!=="true") throw new Error("Новая версия рейтинга отключена до отдельного решения по невозможным фондам"); if(input.scoring_rules_version==="bounty_rebalance_v1"&&!['bounty','boss_bounty','progressive_knockout'].includes(input.tournament_type)) throw new Error("Новые рейтинговые правила применимы только к Bounty, Boss Bounty и Progressive Knockout"); }
+export function assertTournamentCreationShape(input:TournamentCreationInput) {
+  if (input.tournament_type === "qualification_final" && (input.max_players !== 18 || input.is_final)) throw new Error("Финал отбора: ровно 18 мест, отдельный от Финала месяца тип");
+  if (input.tournament_type === "progressive_knockout" && input.is_final) throw new Error("Progressive Knockout не может быть финалом месяца без рейтинга");
+  if (input.scoring_rules_version === "bounty_rebalance_v1" && !isBountyRebalanceEnabled()) throw new Error("Новая версия рейтинга отключена для новых турниров");
+  if (input.scoring_rules_version === "bounty_rebalance_v1" && !["bounty", "boss_bounty", "progressive_knockout"].includes(input.tournament_type)) throw new Error("Новые рейтинговые правила применимы только к Bounty, Boss Bounty и Progressive Knockout");
+}
 export function prepareTournamentCreation(input:TournamentCreationInput,seasonId:string):TournamentInsert {
-  assertTournamentCreationShape(input);
+  const scoringRulesVersion = input.scoring_rules_version ?? getDefaultNewTournamentScoringRulesVersion(input.tournament_type);
+  const normalized = { ...input, scoring_rules_version: scoringRulesVersion };
+  assertTournamentCreationShape(normalized);
   return {
     title: input.title,
     description: input.description,
@@ -42,6 +50,6 @@ export function prepareTournamentCreation(input:TournamentCreationInput,seasonId
       input.placement_points_multiplier
     ),
     is_final: input.is_final ?? false,
-    ...(input.scoring_rules_version ? { scoring_rules_version: input.scoring_rules_version } : {}),
+    scoring_rules_version: scoringRulesVersion,
   };
 }

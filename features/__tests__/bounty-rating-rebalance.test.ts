@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateRatingPlaceStructureForTournament, calculateRatingPointsForTournament, calculateRatingPointsV2 } from "@/features/rating-v2";
-import { allocateExactPlacementBudget, rebalancedPlacementBudget } from "@/lib/rating-scoring-rules";
+import { allocateExactPlacementBudget, getDefaultNewTournamentScoringRulesVersion, rebalancedPlacementBudget } from "@/lib/rating-scoring-rules";
 import { replayPkoEvents } from "@/lib/progressive-knockout-core";
 import { getTournamentTypeBonusLines, getTournamentTypeInstructionLines } from "@/lib/tournament-helpers";
 import { assertTournamentCreationShape, prepareTournamentCreation } from "@/lib/tournament-creation";
@@ -38,6 +38,16 @@ describe("versioned Bounty rating rebalance", () => {
     expect(faq).toContain("каждый вход создаёт баунти **10 очков**");
   });
 
+  it("uses one kill-switch policy for new bounty-format defaults only", () => {
+    expect(getDefaultNewTournamentScoringRulesVersion("bounty", true)).toBe("bounty_rebalance_v1");
+    expect(getDefaultNewTournamentScoringRulesVersion("boss_bounty", true)).toBe("bounty_rebalance_v1");
+    expect(getDefaultNewTournamentScoringRulesVersion("progressive_knockout", true)).toBe("bounty_rebalance_v1");
+    for (const type of ["classic", "deep_stack", "mystery_bounty"] as const) {
+      expect(getDefaultNewTournamentScoringRulesVersion(type, true)).toBe("current");
+    }
+    expect(getDefaultNewTournamentScoringRulesVersion("bounty", false)).toBe("current");
+  });
+
   it("keeps current scoring as the default and changes only the three named formats", () => {
     const players = field(35, 44, 5);
     const bountyCurrent = calculateRatingPointsV2(players, "bounty");
@@ -56,7 +66,7 @@ describe("versioned Bounty rating rebalance", () => {
     const players = field(35, 44, 5);
     const oldPlaces = calculateRatingPlaceStructureForTournament(players, type, "v2");
     const currentPool = oldPlaces.reduce((sum, p) => sum + p.points, 0);
-    const budget = rebalancedPlacementBudget({ tournamentType: type, currentPlacementPool: currentPool, uniquePlayers: 35, physicalEntries: 44 })!;
+    const budget = rebalancedPlacementBudget({ tournamentType: type, currentPlacementPool: currentPool, uniquePlayers: 35, physicalEntries: 44, ratedPlaces: oldPlaces.length })!;
     const newer = calculateRatingPlaceStructureForTournament(players, type, "v2", { scoringRulesVersion: "bounty_rebalance_v1" });
     expect(newer.reduce((sum, p) => sum + p.points, 0)).toBe(budget);
     expect(newer).toHaveLength(oldPlaces.length);
@@ -88,7 +98,28 @@ describe("versioned Bounty rating rebalance", () => {
   it("detects infeasible budgets explicitly, with no negative or removed places", () => {
     expect(() => allocateExactPlacementBudget(-3, [{ place: 1, points: 10 }], "bounty")).toThrow(/Недостаточный фонд/);
     expect(() => allocateExactPlacementBudget(2, [{ place: 1, points: 10 }, { place: 2, points: 8 }, { place: 3, points: 6 }], "bounty")).toThrow(/Недостаточный фонд/);
-    expect(rebalancedPlacementBudget({ tournamentType: "bounty", currentPlacementPool: 140, uniquePlayers: 10, physicalEntries: 60 })).toBe(-155);
+    expect(rebalancedPlacementBudget({ tournamentType: "bounty", currentPlacementPool: 140, uniquePlayers: 10, physicalEntries: 60, ratedPlaces: 3 })).toBe(28);
+  });
+
+  it.each([
+    { p: 100, e: 2, m: 2, raw: 95, floor: 20, expected: 95 },
+    { p: 100, e: 17, m: 3, raw: 20, floor: 20, expected: 20 },
+    { p: 100, e: 30, m: 3, raw: -45, floor: 20, expected: 20 },
+    { p: 9, e: 100, m: 4, raw: -486, floor: 2, expected: 4 },
+  ])("applies the Bounty minimum placement floor for P=$p E=$e M=$m", ({ p, e, m, raw, floor, expected }) => {
+    expect(rebalancedPlacementBudget({ tournamentType: "bounty", currentPlacementPool: p, uniquePlayers: Math.max(m, 1), physicalEntries: e, ratedPlaces: m })).toBe(expected);
+    expect(Math.max(raw, Math.ceil(p * 0.2), m)).toBe(expected);
+    expect(expected).toBeGreaterThanOrEqual(floor);
+    expect(allocateExactPlacementBudget(expected, Array.from({ length: m }, (_, i) => ({ place: i + 1, points: 10 - i })), "bounty").every(place => place.points >= 1)).toBe(true);
+  });
+
+  it("keeps exact-sum allocation at the minimum floor and reports the exceptional issuance", () => {
+    const places = [{ place: 1, points: 100 }, { place: 2, points: 50 }, { place: 3, points: 25 }];
+    const budget = rebalancedPlacementBudget({ tournamentType: "progressive_knockout", currentPlacementPool: 100, uniquePlayers: 10, physicalEntries: 60, ratedPlaces: 3 });
+    expect(budget).toBe(20);
+    const allocated = allocateExactPlacementBudget(budget!, places, "progressive_knockout");
+    expect(allocated.reduce((sum, item) => sum + item.points, 0)).toBe(20);
+    expect(allocated.every(item => item.points > 0)).toBe(true);
   });
 
   it("consumes frozen placement points without recalculating the infeasible candidate budget", () => {
@@ -132,7 +163,7 @@ describe("versioned Bounty rating rebalance", () => {
     expect(voided.outstandingBounty).toBe(25);
   });
 
-  it("shows version-aware rules and keeps the new model unavailable by default", () => {
+  it("shows version-aware rules and applies the canonical new-create default with a kill switch", () => {
     expect(getTournamentTypeBonusLines("bounty", "v2")).toContain("Нокауты: +5 очков");
     expect(getTournamentTypeBonusLines("bounty", "v2", "bounty_rebalance_v1")[0]).toContain("нокаут — 10 очков");
     expect(getTournamentTypeInstructionLines("progressive_knockout", "bounty_rebalance_v1").join(" ")).toContain("вход создаёт баунти 10");
@@ -142,10 +173,18 @@ describe("versioned Bounty rating rebalance", () => {
       ...getTournamentTypeBonusLines("boss_bounty", "v2", "bounty_rebalance_v1"),
       ...getTournamentTypeInstructionLines("progressive_knockout", "bounty_rebalance_v1"),
     ].join(" ");
-    expect(newDescriptions).not.toMatch(/\b[PEDKNB]\s*[=−-]/);
+    expect(newDescriptions).toContain("ceil(20% P)");
+    expect(newDescriptions).toContain("теоретическое число выбывших");
     expect(getTournamentTypeBonusLines("boss_bounty", "v2").join(" ")).toContain("дополнительный бонус +10");
     const input = { title: "B", description: "B", location: "Tver", start_at: "2026-12-20T16:00:00Z", max_players: 46, tournament_type: "bounty" as const, scoring_rules_version: "bounty_rebalance_v1" as const };
+    const previous = process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1;
+    process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "true";
+    expect(() => assertTournamentCreationShape(input)).not.toThrow();
+    expect(prepareTournamentCreation({ ...input, scoring_rules_version: undefined }, "season").scoring_rules_version).toBe("bounty_rebalance_v1");
+    process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "false";
     expect(() => assertTournamentCreationShape(input)).toThrow(/отключена/);
+    if (previous === undefined) delete process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1;
+    else process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = previous;
     expect(prepareTournamentCreation({ ...input, scoring_rules_version: "current" }, "season").scoring_rules_version).toBe("current");
     expect(() => calculateRatingPointsForTournament(field(10, 10, 0), "bounty", "legacy", { scoringRulesVersion: "bounty_rebalance_v1" })).toThrow(/требует Rating Engine v2/);
   });

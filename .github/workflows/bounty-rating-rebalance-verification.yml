@@ -16,7 +16,10 @@ on:
       - "lib/repositories/tournament-late-registration/**"
       - "lib/db/schema/tournaments.ts"
       - "lib/db/schema/tournamentLateRegistration.ts"
+      - "lib/db/schema/tournamentScoringRuleTransitions.ts"
       - "lib/db/migrations/**"
+      - "features/tournament-scoring-rule-transition.ts"
+      - "app/api/admin/tournaments/[id]/scoring-rules/transition/**"
       - "features/__tests__/bounty-rating-rebalance.test.ts"
       - "features/__tests__/completed-tournament-knockout-correction.test.ts"
       - "features/__tests__/completed-tournament-knockout-correction.postgres.test.ts"
@@ -71,6 +74,7 @@ jobs:
           app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
           app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
           app/api/admin/tournaments/route.test.ts
+          app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.test.ts
           lib/__tests__/tournament-helpers.test.ts
       - name: Apply real migrations and verify additive scoring schema on disposable PostgreSQL
         run: >-
@@ -96,20 +100,28 @@ jobs:
         run: |
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
-      - name: Verify runtime-only migration diff and full disposable migration chain
+      - name: Verify additive 0050 only, preserved migration hashes and full disposable chain
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          [ "$GITHUB_BASE_REF" = "main" ] || {
-            echo "Runtime bounty rules PR must target main." >&2
-            exit 1
-          }
           git diff --name-only "${PR_BASE_SHA}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
-          test ! -s /tmp/changed-migrations || {
-            cat /tmp/changed-migrations
-            echo "Runtime-only PR must not change migration files." >&2
-            exit 1
+          cat > /tmp/expected-migrations <<'EOF'
+          lib/db/migrations/0050_audited_bounty_rule_transition.sql
+          lib/db/migrations/meta/0050_snapshot.json
+          lib/db/migrations/meta/_journal.json
+          EOF
+          diff -u /tmp/expected-migrations /tmp/changed-migrations
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+          import { createHash } from "node:crypto";
+          const base = process.env.PR_BASE_SHA;
+          const files = execFileSync("git", ["ls-tree", "-r", "--name-only", base, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).filter(path => !path.endsWith("meta/_journal.json"));
+          for (const path of files) {
+            const oldFile = execFileSync("git", ["show", `${base}:${path}`]);
+            const newFile = execFileSync("git", ["show", `HEAD:${path}`]);
+            if (createHash("sha256").update(oldFile).digest("hex") !== createHash("sha256").update(newFile).digest("hex")) throw new Error(`Historical migration changed: ${path}`);
           }
+          NODE
           test "$(sha256sum lib/db/migrations/0049_bounty_rating_rules_v1.sql | cut -d ' ' -f1)" = \
             "ddc149c9a7585dce21f9c0f11da912922420aa74e7741093ae6cd0007b975735"
           npm run db:migrate
@@ -158,6 +170,12 @@ jobs:
           app/api/admin/tournaments/route.ts app/api/admin/tournaments/route.test.ts
           app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
           config/faq-content.ts
+          lib/db/schema/tournamentScoringRuleTransitions.ts lib/tournament-creation.ts
+          features/tournament-scoring-rule-transition.ts
+          app/api/admin/tournaments/route.test.ts app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.ts
+          app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.test.ts
+          app/admin/tournaments/create/page.tsx app/admin/tournaments/\[id\]/edit/scoring-rule-transition-panel.tsx
+          app/admin/tournaments/\[id\]/edit/page.tsx
           lib/__tests__/tournament-helpers.test.ts
           tests/pko-browser/main.tsx
           features/__tests__/bounty-rating-rebalance.test.ts

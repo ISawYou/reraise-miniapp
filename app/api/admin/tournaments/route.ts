@@ -8,6 +8,7 @@ import { NoSeasonForDateError, AmbiguousSeasonError } from "@/lib/season-resolve
 import { tournamentRepository } from "@/lib/repositories";
 import type { TournamentScoringRulesVersion, TournamentType } from "@/types/domain";
 import { assertServerActorRole, ForbiddenActionError, UnauthorizedActionError } from "@/lib/admin-auth";
+import { getDefaultNewTournamentScoringRulesVersion, isBountyRebalanceEnabled } from "@/lib/rating-scoring-rules";
 
 export async function GET(request: Request) {
   try {
@@ -15,8 +16,8 @@ export async function GET(request: Request) {
     const scope = searchParams.get("scope");
 
     if (scope === "scoring-rules") {
-      await assertServerActorRole(["admin"]);
-      return NextResponse.json({ enabled: process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 === "true" });
+      await assertServerActorRole(["admin", "operator"]);
+      return NextResponse.json({ enabled: isBountyRebalanceEnabled() });
     }
 
     const tournaments =
@@ -60,8 +61,8 @@ export async function POST(request: Request) {
       // Boost Rating placement multiplier -- kept only for boost_rating
       // (default 2 when absent), normalized to 1 for every other type.
       placement_points_multiplier?: number | null;
-      // Optional, tournament-scoped rating ruleset. Omission always keeps
-      // the existing `current` behavior; new rules remain server-gated.
+      // Optional override. Omission uses the canonical server default for
+      // the selected format; stored versions on existing tournaments never change.
       scoring_rules_version?: TournamentScoringRulesVersion;
       // "Финал месяца" preset (config/tournament-presets.ts) always submits
       // tournament_type "classic" + is_final true from the admin UI.
@@ -72,10 +73,15 @@ export async function POST(request: Request) {
     if (body.scoring_rules_version !== undefined && body.scoring_rules_version !== "current" && body.scoring_rules_version !== "bounty_rebalance_v1") {
       return NextResponse.json({ error: "Неизвестная версия рейтинговых правил" }, { status: 400 });
     }
-    if (body.scoring_rules_version === "bounty_rebalance_v1") {
-      await assertServerActorRole(["admin"]);
-      if (process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 !== "true") {
-        return NextResponse.json({ error: "Новая версия рейтинга отключена до отдельного решения" }, { status: 409 });
+    const tournamentType = body.tournament_type ?? "classic";
+    const scoringRulesVersion = body.scoring_rules_version ?? getDefaultNewTournamentScoringRulesVersion(tournamentType);
+    if (scoringRulesVersion === "bounty_rebalance_v1") {
+      // An administrator may explicitly choose the opt-out/version. The
+      // server-applied default for an ordinary staff create is not a
+      // privilege escalation and keeps the existing create authorization.
+      if (body.scoring_rules_version !== undefined) await assertServerActorRole(["admin"]);
+      if (!isBountyRebalanceEnabled()) {
+        return NextResponse.json({ error: "Новая версия рейтинга отключена для новых турниров" }, { status: 409 });
       }
     }
 
@@ -92,12 +98,12 @@ export async function POST(request: Request) {
         location: body.location,
         start_at: body.start_at,
         max_players: body.max_players,
-        tournament_type: body.tournament_type ?? "classic",
+        tournament_type: tournamentType,
         starting_stack: body.starting_stack,
         late_registration_ends_at: body.late_registration_ends_at,
         rating_guarantee: body.rating_guarantee ?? null,
         placement_points_multiplier: body.placement_points_multiplier ?? null,
-        scoring_rules_version: body.scoring_rules_version,
+        scoring_rules_version: scoringRulesVersion,
         is_final: body.is_final ?? false,
       });
     } catch (err) {
