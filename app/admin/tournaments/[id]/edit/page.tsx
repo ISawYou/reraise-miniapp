@@ -39,6 +39,7 @@ import {
 } from "@/config/tournament-presets";
 import { FINAL_PARTICIPANTS_ADMIN_NOTE } from "@/lib/tournament-final-policy";
 import type { Player } from "@/types/domain";
+import { ScoringRuleTransitionPanel } from "./scoring-rule-transition-panel";
 
 export const TOURNAMENT_TYPE_OPTIONS: Array<{ value: TournamentPreset; label: string }> = [
   { value: "qualification_final", label: "ФИНАЛ ОТБОРА (закрытый, без рейтинга)" },
@@ -201,6 +202,7 @@ export default function AdminTournamentEditPage() {
   const [seasonError, setSeasonError] = useState<string | null>(null);
   const [tournamentStatus, setTournamentStatus] = useState<string | null>(null);
   const [scoringRulesVersion, setScoringRulesVersion] = useState<"current" | "bounty_rebalance_v1">("current");
+  const [persistedTournamentStartAt, setPersistedTournamentStartAt] = useState<string | null>(null);
   const [participants, setParticipants] = useState<AdminTournamentParticipant[]>([]);
   // Snapshot remains frozen; staff additions use separately confirmed admission.
   const [lateRegistrationClosed, setLateRegistrationClosed] = useState(false);
@@ -284,6 +286,7 @@ export default function AdminTournamentEditPage() {
         setDescription(tournament.description ?? "");
         setLocation(tournament.location ?? "");
         setStartAt(toDateTimeLocalValue(tournament.start_at));
+        setPersistedTournamentStartAt(tournament.start_at);
         setMaxPlayers(String(tournament.max_players));
         setLateRegistrationEndsAt(tournament.late_registration_ends_at ? toDateTimeLocalValue(tournament.late_registration_ends_at) : "");
         setPreset(tournamentToPreset(tournament));
@@ -844,6 +847,16 @@ export default function AdminTournamentEditPage() {
               </p>
             ) : null}
           </div>
+
+          {player?.role === "admin" && tournamentStatus === "open" &&
+          persistedTournamentStartAt && Date.parse(persistedTournamentStartAt) > Date.now() &&
+          scoringRulesVersion === "current" && ["bounty", "boss_bounty", "progressive_knockout"].includes(tournamentType) ? (
+            <ScoringRuleTransitionPanel
+              tournamentId={tournamentId!}
+              expectedStartAt={persistedTournamentStartAt}
+              onComplete={() => setScoringRulesVersion("bounty_rebalance_v1")}
+            />
+          ) : null}
 
           <button
             type="button"

@@ -326,6 +326,7 @@ export function calculateRatingPointsV2(
       currentPlacementPool: currentPool,
       uniquePlayers: fieldSize,
       physicalEntries: totalEntries,
+      ratedPlaces: currentPlaces.length,
     });
     if (budget !== null) {
       versionedPlacementByPlace = new Map(
