@@ -97,8 +97,14 @@ jobs:
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
       - name: Verify runtime-only migration diff and full disposable migration chain
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
+          [ "$GITHUB_BASE_REF" = "main" ] || {
+            echo "Runtime bounty rules PR must target main." >&2
+            exit 1
+          }
+          git diff --name-only "${PR_BASE_SHA}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
           test ! -s /tmp/changed-migrations || {
             cat /tmp/changed-migrations
             echo "Runtime-only PR must not change migration files." >&2
