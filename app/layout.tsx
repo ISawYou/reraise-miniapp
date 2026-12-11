@@ -6,6 +6,7 @@ import { TelegramAppShell } from "@/components/telegram-app-shell";
 import { TelegramDebugOverlay } from "@/components/telegram-debug-overlay";
 import { AccessGate } from "@/components/access-gate";
 import { WinterEditionProvider } from "@/components/winter-edition/winter-edition-provider";
+import { WinterAtmosphere } from "@/components/winter-edition/winter-atmosphere";
 
 const onest = Onest({
   subsets: ["latin", "cyrillic"],
@@ -40,6 +41,7 @@ export default function RootLayout({
         <TelegramAppShell />
         <TelegramDebugOverlay />
         <WinterEditionProvider>
+          <WinterAtmosphere />
           <div className="telegram-app-safe-area min-h-screen pb-[calc(env(safe-area-inset-bottom)+108px)]">
             <AccessGate>
               {children}
