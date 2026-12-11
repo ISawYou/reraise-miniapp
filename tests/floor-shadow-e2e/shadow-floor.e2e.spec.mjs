@@ -86,7 +86,8 @@ test("signed admin runs isolated session end-to-end through Next.js and PostgreS
     await page.reload();
     await page.locator("#shadow-session").selectOption(sessionId);
     await expect(page.getByTestId("shadow-participant-1")).toContainText("Без места");
-    await expect(page.getByTestId("shadow-seat-1-2")).toContainText("TEST Player 002");
+    await expect(page.getByTestId("shadow-seat-1-2")).toContainText("Свободно");
+    await expect(page.getByTestId("shadow-seat-1-3")).toContainText("TEST Player 002");
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Архивировать сессию" }).click();
     await expect(page.getByText("Сессия закрыта · только просмотр")).toBeVisible();
