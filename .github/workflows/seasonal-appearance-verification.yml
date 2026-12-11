@@ -1,0 +1,47 @@
+name: Seasonal Appearance Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/admin/settings/page.tsx"
+      - "app/api/admin/settings/route.ts"
+      - "app/api/runtime/winter-edition/route.ts"
+      - "app/api/settings/route.ts"
+      - "app/globals.css"
+      - "app/layout.tsx"
+      - "app/page.tsx"
+      - "components/winter-edition/**"
+      - "config/seasonal-appearance.ts"
+      - "config/__tests__/seasonal-appearance.test.ts"
+      - "lib/seasonal-appearance.ts"
+      - "docker-compose.yml"
+      - ".github/workflows/seasonal-appearance-verification.yml"
+      - "package.json"
+      - "package-lock.json"
+  push:
+    branches: [feature/seasonal-design-admin-controls]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Focused seasonal config tests
+        run: npx vitest run config/__tests__/seasonal-appearance.test.ts
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Scoped lint
+        run: npx eslint app/admin/settings/page.tsx app/api/admin/settings/route.ts app/api/runtime/winter-edition/route.ts app/api/settings/route.ts components/winter-edition config/seasonal-appearance.ts config/__tests__/seasonal-appearance.test.ts lib/seasonal-appearance.ts
+      - name: Validate production Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet
+      - name: Production build
+        run: npm run build
