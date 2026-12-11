@@ -37,10 +37,10 @@ a {
 }
 
 .winter-avatar-decoration { position: relative; display: inline-block; line-height: 0; overflow: visible; }
-.winter-avatar-hat { position: absolute; z-index: 2; top: -0.46em; left: 0.05em; width: 0.94em; height: 0.72em; pointer-events: none; transform: rotate(-10deg); transform-origin: 50% 100%; }
-.winter-avatar-hat-cone { position: absolute; right: 0.13em; bottom: 0.15em; width: 0.62em; height: 0.63em; background: linear-gradient(155deg, #d95b52 0%, #a52935 86%); border-radius: 0.52em 0.08em 0.08em 0.08em; clip-path: polygon(15% 100%, 100% 100%, 70% 0); filter: drop-shadow(0 0.04em 0.08em rgba(0,0,0,.38)); transform: rotate(12deg) skewX(-5deg); }
-.winter-avatar-hat-trim { position: absolute; left: 0.08em; bottom: 0.09em; width: 0.77em; height: 0.16em; border: 0.025em solid rgba(220,226,218,.8); border-radius: 999px; background: #fffdf6; box-shadow: 0 0.03em 0.08em rgba(0,0,0,.3); transform: rotate(7deg); }
-.winter-avatar-hat-pompom { position: absolute; top: 0; right: 0; width: 0.2em; height: 0.2em; border: 0.025em solid rgba(220,226,218,.85); border-radius: 50%; background: #fffdf6; box-shadow: 0 0.04em 0.09em rgba(0,0,0,.3); }
+.winter-avatar-hat { position: absolute; z-index: 2; top: -34%; left: 2%; width: 96%; height: 78%; pointer-events: none; transform: rotate(-10deg); transform-origin: 50% 100%; }
+.winter-avatar-hat-cone { position: absolute; right: 14%; bottom: 18%; width: 66%; height: 78%; background: linear-gradient(155deg, #d95b52 0%, #a52935 86%); border-radius: 70% 12% 8% 8%; clip-path: polygon(12% 100%, 100% 100%, 72% 0); filter: drop-shadow(0 1px 2px rgba(0,0,0,.38)); transform: rotate(12deg) skewX(-5deg); }
+.winter-avatar-hat-trim { position: absolute; left: 7%; bottom: 8%; width: 80%; height: 20%; border: 1px solid rgba(220,226,218,.8); border-radius: 999px; background: #fffdf6; box-shadow: 0 1px 3px rgba(0,0,0,.3); transform: rotate(7deg); }
+.winter-avatar-hat-pompom { position: absolute; top: 0; right: 1%; width: 23%; height: 30%; border: 1px solid rgba(220,226,218,.85); border-radius: 50%; background: #fffdf6; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 @media (prefers-reduced-motion: reduce) { .winter-avatar-hat, .winter-avatar-hat-cone, .winter-avatar-hat-trim, .winter-avatar-hat-pompom { transition: none !important; animation: none !important; } }
 
 .terms-modal {
