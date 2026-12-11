@@ -13,6 +13,21 @@ const row=(id:string,status="registered"):Row=>({id,name:id,status,arrived:false
 beforeEach(()=>{resetPkoLedgerControllersForTests();Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});el=document.createElement("div");document.body.append(el);root=createRoot(el);h.request.mockReset();});
 afterEach(async()=>{await act(async()=>root.unmount());el.remove();});
 const mount=async(locked=false,rows=[row("A"),row("B")])=>act(async()=>root.render(<TournamentConsole id="t1" title="Classic" locked={locked} rows={rows}/>));
+it.each([
+ ["bounty", "current", ["+5 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
+ ["bounty", "bounty_rebalance_v1", ["+10 очков за нокаут", "+2 очка за участие", "Очки за итоговое место"]],
+ ["progressive_knockout", "current", ["6 очков — стартовый баунти"]],
+ ["progressive_knockout", "bounty_rebalance_v1", ["10 очков — стартовый баунти"]],
+] as const)("shows compact versioned staff scoring copy for %s/%s",async(type,version,expected)=>{
+ await act(async()=>root.render(<TournamentConsole id="t" title="T" type={type} scoringRulesVersion={version} locked={false} rows={[row("A")]}/>));
+ const context=el.querySelector("[data-context]")!.textContent!;
+ for(const line of expected)expect(context).toContain(line);
+ expect(context).not.toMatch(/max\(|ceil\(|\b[PEM]\b|bounty_rebalance_v1/);
+});
+it("explains both qualifying Boss Bounty bonus cases in the compact control copy",async()=>{
+ await act(async()=>root.render(<TournamentConsole id="t" title="T" type="boss_bounty" locked={false} rows={[row("A")]}/>));
+ expect(el.querySelector("[data-context]")!.textContent).toContain("+10 дополнительных очков за выбивание Босса или за нокаут, совершённый Боссом");
+});
 const input=(name:string)=>el.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
 async function edit(name:string,value:string){await act(async()=>{const i=input(name);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(i,value);i.dispatchEvent(new Event("input",{bubbles:true}));});}
 async function blur(name:string){await act(async()=>input(name).dispatchEvent(new FocusEvent("focusout",{bubbles:true})));}

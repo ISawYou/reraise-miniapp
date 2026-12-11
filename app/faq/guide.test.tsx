@@ -78,9 +78,17 @@ it("preserves detailed formulas and approved formats without editorial notes", (
 it("documents the PKO placement policy separately from progressive KO points", () => {
   const text = FAQ_CONTENT.join("\n");
   expect(text).toContain("Для Bounty Hunters, Boss Bounty и Progressive Knockout");
-  expect(text).toContain("повторные входы сами по себе коэффициент не увеличивают");
+  expect(text).toContain("повторные входы сами по себе этот коэффициент не увеличивают");
   expect(text).toContain("Стандартные +5 очков за нокаут в этом формате **не действуют**");
   expect(text).not.toContain("Progressive Knockout, RERAISE Main Event и естественного расчёта Phoenix");
+});
+it("keeps public format FAQ copy version-aware and defers exact scoring to each tournament card", () => {
+  const publicFaq = FAQ_CONTENT[2];
+  expect(publicFaq).toContain("Количество очков зависит от правил, указанных в карточке конкретного турнира");
+  expect(publicFaq).toContain("Размер стартового баунти указан в карточке конкретного турнира");
+  expect(publicFaq).not.toContain("Обычный нокаут — **+5 очков**");
+  expect(publicFaq).not.toContain("начальные **6 рейтинговых очков**");
+  expect(publicFaq).toContain("Дополнительный бонус +10 начисляется за выбивание Босса или за нокаут, совершённый Боссом");
 });
 it("keeps Phoenix and monthly final in ordinary create options, excluding qualification final", () => {
   const source = readFileSync("app/admin/tournaments/create/page.tsx", "utf8");

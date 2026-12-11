@@ -108,6 +108,102 @@ export function supportsTournamentBossKnockouts(type: TournamentType): boolean {
   return type === "boss_bounty";
 }
 
+/** Compact, player-facing scoring lines. Detailed calculation rules live in
+ * the rating rules document; these lines are selected from the tournament's
+ * persisted scoring version. */
+export function getTournamentPublicScoringLines(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion = "current",
+  formula: "legacy" | "v2" = "legacy",
+): string[] {
+  const rebalanced = scoringRulesVersion === "bounty_rebalance_v1";
+  if (type === "bounty") return [
+    `+${rebalanced ? 10 : 5} очков за нокаут`,
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  if (type === "boss_bounty") return [
+    "+5 очков за нокаут",
+    "+10 дополнительных очков за выбивание Босса или за нокаут, совершённый Боссом",
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  if (type === "progressive_knockout") return [
+    `${rebalanced ? 10 : 6} очков — стартовый баунти`,
+    "Половина нокаута идёт в рейтинг, половина увеличивает твой баунти.",
+    "+2 очка за участие",
+    "Очки за итоговое место",
+  ];
+  return getTournamentTypeBonusLines(type, formula, scoringRulesVersion);
+}
+
+/** Stored descriptions are never rewritten. Surface only explicit, reliably
+ * detectable conflicts between generated scoring copy and the frozen rules. */
+export function getTournamentDescriptionScoringConflict(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion,
+  description: string | null | undefined,
+): boolean {
+  if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return false;
+  const text = description.toLocaleLowerCase("ru-RU");
+  const ambiguousScoringAmount = text.split(/[.!?\n]+/).some((sentence) =>
+    /(?:нокаут|\bko\b|баунти|рейтингов\w*\s+очк)/i.test(sentence) && /\d/.test(sentence),
+  );
+  if (type === "bounty") {
+    const amounts = [...text.matchAll(/(?:обычный\s+)?нокаут[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    if (!amounts.length) return ambiguousScoringAmount;
+    return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 5));
+  }
+  if (type === "boss_bounty") {
+    const ordinary = [...text.matchAll(/обычный\s+нокаут[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    const boss = [...text.matchAll(/(?:бонус|boss\s*ko)[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
+      .map((match) => Number(match[1]));
+    if (!ordinary.length && !boss.length) return ambiguousScoringAmount;
+    return ordinary.some((amount) => amount !== 5) || boss.some((amount) => amount !== 10);
+  }
+  const amounts = [...text.matchAll(/(?:каждый\s+(?:фактический\s+)?вход|стартов\w*\s+баунти|баунти\s+за\s+вход)[^.!?\n]{0,100}?(\d+)\s*(?:рейтинговых\s+)?(?:очк|балл)/g)]
+    .map((match) => Number(match[1]));
+  if (!amounts.length) return ambiguousScoringAmount;
+  return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 6));
+}
+
+/** Remove only recognizable generated rating copy from the public description.
+ * Persisted text is left untouched; custom conditions and qualification text
+ * remain in place. Ambiguous scoring text is surfaced by the admin editor. */
+export function normalizeTournamentDescriptionForPublic(
+  type: TournamentType,
+  scoringRulesVersion: ScoringRulesVersion,
+  description: string | null | undefined,
+): string {
+  if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return description ?? "";
+  const paragraphs = description.split(/\n{2,}/);
+  return paragraphs.map((paragraph) => paragraph
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.replace(
+      /^повторный вход созда[её]т нов(?:ое|ый) баунти\s+(?:6|10)\s*очк(?:а|о|и|ов)?/i,
+      "Повторный вход создаёт новый баунти",
+    ))
+    .filter((sentence) => {
+      const normalized = sentence.trim().toLocaleLowerCase("ru-RU");
+      if (/^участие\s*[—-]\s*2\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "bounty" && /^обычный нокаут\s*[—-]\s*\+?(?:5|10)\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^обычный нокаут\s*[—-]\s*\+?5\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^участие\s*[—-]\s*2\s*очк(?:а|о|и|ов)?\.\s*обычный нокаут\s*[—-]\s*5\s*очков; при нокауте игрока со статусом босс к обычным 5 начисляется дополнительный бонус \+10(?: очков)?(?: \(итого \+15\))?\.?$/.test(normalized)) return false;
+      if (type === "boss_bounty" && /^дополнительный бонус\s*\+?10\s*(?:очк(?:а|о|и|ов)?\s*)?(?:за выбивание босса или за нокаут, совершённый боссом)\.?$/.test(normalized)) return false;
+      if (/^каждый вход созда[её]т (?:стартовый )?баунти\s+(?:6|10)\s*очк(?:а|о|и|ов)?\.?$/.test(normalized)) return false;
+      if (type === "bounty" || type === "boss_bounty") {
+        if (/^пул за места = max\(p − 5 × max\(0, e−1\), ceil\(20% p\), m\)\.?$/.test(normalized)) return false;
+      }
+      if (type === "progressive_knockout" && /^пул за места = max\(p − 5e − 5, ceil\(20% p\), m\)\.?$/.test(normalized)) return false;
+      return true;
+    })
+    .join(" "))
+    .filter((paragraph) => paragraph.trim())
+    .join("\n\n");
+}
+
 export function getTournamentTypeBonusLines(type: TournamentType, formula: "legacy" | "v2" = "legacy", scoringRulesVersion: ScoringRulesVersion = "current"): string[] {
   if (scoringRulesVersion === "bounty_rebalance_v1" && ["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return getScoringRulesDescription(type, scoringRulesVersion);
   if (type === "boss_bounty") return getScoringRulesDescription(type, scoringRulesVersion);

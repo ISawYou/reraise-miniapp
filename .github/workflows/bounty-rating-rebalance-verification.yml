@@ -100,7 +100,7 @@ jobs:
         run: |
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
-      - name: Verify additive 0050 only, preserved migration hashes and full disposable chain
+      - name: Verify optional additive 0050, preserved migration hashes and full disposable chain
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -110,7 +110,11 @@ jobs:
           lib/db/migrations/meta/0050_snapshot.json
           lib/db/migrations/meta/_journal.json
           EOF
-          diff -u /tmp/expected-migrations /tmp/changed-migrations
+          if [ -s /tmp/changed-migrations ]; then
+            diff -u /tmp/expected-migrations /tmp/changed-migrations
+          else
+            echo "Runtime-only rating PR: no migration files changed."
+          fi
           node --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
           import { createHash } from "node:crypto";
@@ -174,7 +178,7 @@ jobs:
           features/tournament-scoring-rule-transition.ts
           app/api/admin/tournaments/route.test.ts app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.ts
           app/api/admin/tournaments/\[id\]/scoring-rules/transition/route.test.ts
-          app/admin/tournaments/create/page.tsx app/admin/tournaments/\[id\]/edit/scoring-rule-transition-panel.tsx
+          app/admin/tournaments/create/page.tsx
           app/admin/tournaments/\[id\]/edit/page.tsx
           lib/__tests__/tournament-helpers.test.ts
           tests/pko-browser/main.tsx

@@ -45,6 +45,30 @@ describe("tournamentToPreset -- inverse mapping for loading the edit form", () =
   });
 });
 
+describe("version-neutral scoring preset descriptions", () => {
+  it("keeps numeric KO scoring out of stored templates", () => {
+    for (const type of ["bounty", "boss_bounty", "progressive_knockout"] as const) {
+      expect(TOURNAMENT_PRESET_TEMPLATES[type].description).not.toMatch(/(?:нокаут|баунти)[^.!?]{0,80}(?:\+\s*\d|\b(?:5|6|10)\s*очк)/i);
+      expect(TOURNAMENT_PRESET_TEMPLATES[type].description).not.toMatch(/20%|естественн\w* пул|рейтингов\w* формул/i);
+    }
+  });
+
+  it("keeps PKO re-entry, earned points and winner remainder rules in the template", () => {
+    const description = TOURNAMENT_PRESET_TEMPLATES.progressive_knockout.description;
+    expect(description).toContain("новый баунти");
+    expect(description).toContain("заработанные очки сохраняются");
+    expect(description).toContain("победителю начисляется оставшийся баунти");
+  });
+
+  it("defers Boss KO eligibility to the tournament's published rules", () => {
+    const description = TOURNAMENT_PRESET_TEMPLATES.boss_bounty.description;
+    expect(description).toContain("выбивание Босса");
+    expect(description).toContain("нокаут, совершённый Боссом");
+    expect(description).toContain("какие события учитываются в конкретном турнире");
+    expect(description).not.toMatch(/\+?\d+\s*очк/);
+  });
+});
+
 describe("crazy_pineapple preset", () => {
   it("has a shared template with the exact product copy", () => {
     expect(TOURNAMENT_PRESET_TEMPLATES.crazy_pineapple).toEqual({

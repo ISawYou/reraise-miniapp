@@ -34,7 +34,8 @@ import { TournamentCard } from "@/components/tournaments/tournament-card";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import {
   getExpectedPrizePlaces,
-  getTournamentTypeBonusLines,
+  getTournamentPublicScoringLines,
+  normalizeTournamentDescriptionForPublic,
   getTournamentTypeInstructionLines,
   getTournamentTypeLabel,
   sortParticipantsByRating,
@@ -410,11 +411,20 @@ export default function TournamentDetailsPage() {
     : null;
   const expectedPrizePlaces = tournament?.frozen_rating_places_count ?? getExpectedPrizePlaces(participants.length);
   const tournamentTypeBonusLines = tournament
-    ? getTournamentTypeBonusLines(tournament.tournament_type, tournament.rating_formula_version, tournament.scoring_rules_version ?? "current")
+    ? getTournamentPublicScoringLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current", tournament.rating_formula_version)
     : [];
   const tournamentTypeInstructionLines = tournament
-    ? getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
+    ? tournament.tournament_type === "progressive_knockout"
+      ? []
+      : getTournamentTypeInstructionLines(tournament.tournament_type, tournament.scoring_rules_version ?? "current")
     : [];
+  const publicTournamentDescription = tournament
+    ? normalizeTournamentDescriptionForPublic(
+        tournament.tournament_type,
+        tournament.scoring_rules_version ?? "current",
+        tournament.description,
+      )
+    : "";
   // Results tab: KO column only for formats that actually have ordinary
   // knockouts -- elsewhere it's a column of zeros. Full literal class
   // strings so Tailwind picks both layouts up.
@@ -879,17 +889,17 @@ const waitlistParticipants = participants.filter(
                   {(tournament.is_final || tournament.tournament_type === "qualification_final") ? (tournament.tournament_type === "qualification_final" ? "ФИНАЛ ОТБОРА" : FINAL_MONTH_LABEL) : getTournamentTypeLabel(tournament.tournament_type)}
                 </p>
                 {tournamentTypeBonusLines.length > 0 ? (
-                  <p className="mt-0.5 text-[11px] text-white/55">
-                    {tournamentTypeBonusLines.join(" · ")}
-                  </p>
+                  <ul className="mt-1.5 space-y-0.5 text-[11px] leading-snug text-white/65">
+                    {tournamentTypeBonusLines.map((line) => <li key={line}>{line}</li>)}
+                  </ul>
                 ) : null}
               </div>
             </section>
 
-            {tournament.description || tournamentTypeInstructionLines.length > 0 ? (
+            {publicTournamentDescription || tournamentTypeInstructionLines.length > 0 ? (
               <section className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-4">
-                <TournamentDescription text={tournament.description ?? ""}>
-                  {tournament.description ? renderDescription(tournament.description) : null}
+                <TournamentDescription text={publicTournamentDescription}>
+                  {publicTournamentDescription ? renderDescription(publicTournamentDescription) : null}
                 </TournamentDescription>
                 {tournamentTypeInstructionLines.length > 0 ? (
                   <div className="space-y-1.5 border-t border-white/10 pt-3 text-sm text-[#e8cd7f]">
