@@ -99,7 +99,7 @@ async function setup(page, fixture, viewport) {
   };
 }
 
-for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
   test(`45-player synthetic operations, queue identity and responsive layout ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const fixture = makeFixture();
     await setup(page, fixture, viewport);
