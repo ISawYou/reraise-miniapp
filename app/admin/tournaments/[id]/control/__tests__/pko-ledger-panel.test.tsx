@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replayPkoEvents, type PkoEvent } from "@/lib/progressive-knockout-core";
 import { PkoLedgerPanel } from "../pko-ledger-panel";
+import { getPkoLedgerController, isPkoMutationBlocked, resetPkoLedgerControllersForTests } from "../pko-ledger-controller";
 
 const h = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/client-request", () => ({ fetchAdminJson: h.request }));
@@ -32,6 +33,7 @@ const historyEvents: PkoEvent[] = [
 ];
 
 beforeEach(() => {
+  resetPkoLedgerControllersForTests();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   element = document.createElement("div");
   document.body.append(element);
@@ -136,10 +138,177 @@ describe("PKO console ledger UI", () => {
       choose.value = "b1";
       choose.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    const mode = element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')!;
+    await act(async () => { mode.value = "shared"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => element.querySelector<HTMLInputElement>('input[aria-label="Получатель совместного KO Alpha"]')!.click());
     expect(element.querySelector<HTMLInputElement>('input[aria-label="Доля KO Alpha"]')).not.toBeNull();
     expect(element.textContent).toContain("Распределено: 0 / 6");
     const submit = Array.from(element.querySelectorAll("button")).find(button => button.textContent === "Записать KO")!;
     expect(submit.disabled).toBe(true);
     expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks conflicting actions and preserves the exact retry after reload", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(new Error("network timeout"))
+      .mockResolvedValueOnce(snapshot(events))
+      .mockResolvedValueOnce(snapshot(events));
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const victim=element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
+      await act(async()=>{victim.value="b1";victim.dispatchEvent(new Event("change",{bubbles:true}));});
+      const recipient=element.querySelector<HTMLSelectElement>('select[aria-label="Получатель KO"]')!;
+      await act(async()=>{recipient.value="a1";recipient.dispatchEvent(new Event("change",{bubbles:true}));});
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Записать KO")!.click());
+      const original=JSON.parse(h.request.mock.calls[1][1].body);
+      expect(element.querySelector<HTMLButtonElement>("[role=alert] button")?.textContent).toContain("Повторить");
+      expect(element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')?.disabled).toBe(true);
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Обновить")!.click()); // reload must preserve retry state
+      expect(element.querySelector("[role=alert]")?.textContent).toContain("Повторить то же событие");
+      h.request.mockResolvedValueOnce(snapshot([...events,{kind:"knockout",eventId:(original.event as PkoEvent).eventId,eliminatedEntryId:"b1",shares:[{recipientEntryId:"a1",points:6}]}]));
+      await act(async()=>element.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+      const retried=JSON.parse(h.request.mock.calls[4][1].body);
+      expect(retried).toEqual(original);
+      expect(h.request.mock.calls[4][1].body).toBe(h.request.mock.calls[1][1].body);
+    } finally {confirm.mockRestore();}
+  });
+
+  it("reconciles a finish whose POST response was lost from canonical events", async () => {
+    const before:PkoEvent[]=[
+      {kind:"entry",eventId:"ea",entryId:"a1",playerId:"a"},
+      {kind:"entry",eventId:"eb",entryId:"b1",playerId:"b"},
+      {kind:"knockout",eventId:"kb",eliminatedEntryId:"b1",shares:[{recipientEntryId:"a1",points:6}]},
+    ];
+    h.request.mockReset().mockResolvedValueOnce(snapshot(before)).mockRejectedValueOnce(new Error("gateway timeout")).mockImplementationOnce(async()=>{
+      const event=JSON.parse(h.request.mock.calls[1][1].body).event as PkoEvent;
+      return snapshot([...before,event]);
+    });
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Начислить и закрыть журнал")!.click());
+      expect(h.request.mock.calls[1][1].body).toContain('"kind":"finish"');
+      expect(element.textContent).toMatch(/Журнал закрыт/);
+      expect(element.querySelector("[role=alert] button")).toBeNull();
+    } finally {confirm.mockRestore();}
+  });
+
+  it("uses structured 409 status instead of matching error text", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(Object.assign(new Error("Conflict"),{status:409}))
+      .mockResolvedValueOnce(snapshot(events));
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async()=>element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const victim=element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
+      await act(async()=>{victim.value="b1";victim.dispatchEvent(new Event("change",{bubbles:true}));});
+      const recipient=element.querySelector<HTMLSelectElement>('select[aria-label="Получатель KO"]')!;
+      await act(async()=>{recipient.value="a1";recipient.dispatchEvent(new Event("change",{bubbles:true}));});
+      await act(async()=>Array.from(element.querySelectorAll("button")).find(b=>b.textContent==="Записать KO")!.click());
+      expect(element.textContent).toContain("подтвердите новое действие");
+      expect(element.querySelector("[role=alert]")?.textContent).not.toContain("Повторить то же событие");
+      expect(element.querySelector("[role=alert] button")?.textContent).toContain("Сверил");
+    } finally {confirm.mockRestore();}
+  });
+
+  it("ignores a delayed older GET after a successful POST and never regresses the revision", async () => {
+    let resolveDelayed!: (value: ReturnType<typeof snapshot>) => void;
+    let getCount = 0;
+    const newEvent: PkoEvent = { kind: "entry", eventId: "entry-c", entryId: "c1", playerId: "c" };
+    h.request.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.resolve(snapshot([...events, newEvent]));
+      getCount += 1;
+      if (getCount === 2) return new Promise(resolve => { resolveDelayed = resolve; });
+      return Promise.resolve(snapshot(events));
+    });
+    await mount();
+    await act(async () => element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    await act(async () => Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent?.includes("Обновить"))!.click()); // start older GET
+    await act(async () => { await getPkoLedgerController("tour").append(newEvent); });
+    expect(getPkoLedgerController("tour").getSnapshot().ledger?.revision).toBe(3);
+    await act(async () => { resolveDelayed(snapshot(events)); await Promise.resolve(); });
+    expect(getPkoLedgerController("tour").getSnapshot().ledger?.revision).toBe(3);
+    expect(getPkoLedgerController("tour").getSnapshot().ledger?.events.some(event => event.eventId === "entry-c")).toBe(true);
+  });
+
+  it("treats a definitive validation rejection as resolved and does not offer endless retry", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(Object.assign(new Error("Некорректная доля KO"), { status: 422 }))
+      .mockResolvedValueOnce(snapshot(events))
+      .mockResolvedValueOnce(snapshot([...events, { kind: "entry", eventId: "valid", entryId: "valid-entry", playerId: "c" }]));
+    await mount();
+    const accepted = await act(async () => getPkoLedgerController("tour").append({ kind: "entry", eventId: "bad", entryId: "bad-entry", playerId: "c" }));
+    expect(accepted).toBe(false);
+    expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("rejected");
+    expect(isPkoMutationBlocked(getPkoLedgerController("tour").getSnapshot())).toBe(false);
+    expect(element.querySelector("[role=alert]")?.textContent).toContain("исправьте данные");
+    expect(element.querySelector("[role=alert] button")).toBeNull();
+    expect(await act(async () => getPkoLedgerController("tour").append({ kind: "entry", eventId: "valid", entryId: "valid-entry", playerId: "c" }))).toBe(true);
+  });
+
+  it("keeps a revision conflict locked until a fresh canonical GET succeeds", async () => {
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(Object.assign(new Error("Revision conflict"), { status: 409 }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(snapshot(events));
+    await mount();
+    await act(async () => { await getPkoLedgerController("tour").append({ kind: "entry", eventId: "retry-later", entryId: "retry-later-entry", playerId: "c" }); });
+    let state = getPkoLedgerController("tour").getSnapshot();
+    expect(state.mutation).toBe("conflict");
+    expect(state.conflictReconciled).toBe(false);
+    expect(isPkoMutationBlocked(state)).toBe(true);
+    getPkoLedgerController("tour").clearConflict();
+    expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("conflict");
+    await act(async () => { await getPkoLedgerController("tour").load(); });
+    state = getPkoLedgerController("tour").getSnapshot();
+    expect(state.conflictReconciled).toBe(true);
+    expect(isPkoMutationBlocked(state)).toBe(true);
+    getPkoLedgerController("tour").clearConflict();
+    expect(isPkoMutationBlocked(getPkoLedgerController("tour").getSnapshot())).toBe(false);
+  });
+
+  it("does not reconcile a reused eventId when its canonical payload differs", async () => {
+    const collision = { kind: "entry", eventId: "same-id", entryId: "other-entry", playerId: "c" } satisfies PkoEvent;
+    h.request.mockReset().mockResolvedValueOnce(snapshot(events))
+      .mockRejectedValueOnce(new Error("gateway timeout"))
+      .mockResolvedValueOnce(snapshot([...events, collision]));
+    await mount();
+    await act(async () => { await getPkoLedgerController("tour").append({ kind: "entry", eventId: "same-id", entryId: "expected-entry", playerId: "c" }); });
+    const state = getPkoLedgerController("tour").getSnapshot();
+    expect(state.mutation).toBe("conflict");
+    expect(state.integrityConflict).toBe(true);
+    expect(state.message).toContain("другим содержимым");
+    expect(isPkoMutationBlocked(state)).toBe(true);
+    getPkoLedgerController("tour").clearConflict();
+    expect(getPkoLedgerController("tour").getSnapshot().mutation).toBe("conflict");
+  });
+
+  it("resets shared recipient allocations on victim change and keeps shared mode selectable from row quick KO", async () => {
+    const sharedReady: PkoEvent[] = [
+      { kind: "entry", eventId: "sa", entryId: "a1", playerId: "a" },
+      { kind: "entry", eventId: "sb", entryId: "b1", playerId: "b" },
+      { kind: "entry", eventId: "sc", entryId: "c1", playerId: "c" },
+    ];
+    h.request.mockReset().mockResolvedValueOnce(snapshot(sharedReady));
+    await mount();
+    await act(async () => element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    const victim = element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')!;
+    await act(async () => { victim.value = "a1"; victim.dispatchEvent(new Event("change", { bubbles: true })); });
+    const mode = element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')!;
+    await act(async () => { mode.value = "shared"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
+    const choose = element.querySelector<HTMLInputElement>('input[aria-label="Получатель совместного KO Bravo"]')!;
+    await act(async () => choose.click());
+    await act(async () => { element.querySelector<HTMLInputElement>('input[aria-label="Доля KO Bravo"]')!.value = "6"; element.querySelector<HTMLInputElement>('input[aria-label="Доля KO Bravo"]')!.dispatchEvent(new Event("input", { bubbles: true })); });
+    const controller = getPkoLedgerController("tour");
+    await act(async () => { controller.beginQuickKo("c1"); });
+    expect(element.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')?.value).toBe("c1");
+    expect(element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')?.value).toBe("single");
+    expect(element.querySelector('input[aria-label="Доля KO Bravo"]')).toBeNull();
+    await act(async () => { const nextMode = element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')!; nextMode.value = "shared"; nextMode.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(element.querySelector<HTMLSelectElement>('select[aria-label="Режим нокаута"]')?.value).toBe("shared");
   });
 });

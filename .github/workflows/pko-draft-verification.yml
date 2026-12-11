@@ -3,6 +3,22 @@ name: PKO Draft Verification
 on:
   push:
     branches: [feature/progressive-knockout-core]
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/admin/tournaments/**/control/pko-ledger-panel.tsx"
+      - "app/admin/tournaments/**/control/pko-ledger-controller.ts"
+      - "app/admin/tournaments/**/control/table.tsx"
+      - "app/admin/tournaments/**/control/mobile-player-list.tsx"
+      - "app/admin/tournaments/**/control/__tests__/pko-ledger-panel.test.tsx"
+      - "app/admin/tournaments/**/control/__tests__/table.test.tsx"
+      - "app/admin/tournaments/**/control/pko-player-quick-actions.tsx"
+      - "lib/progressive-knockout-core.ts"
+      - "lib/repositories/pko/**"
+      - "app/api/admin/tournaments/**/pko-ledger/**"
+      - ".github/workflows/pko-draft-verification.yml"
+      - "lib/client-request.ts"
+      - "tests/pko-browser/**"
 
 permissions:
   contents: read
@@ -25,6 +41,8 @@ jobs:
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -32,7 +50,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: PKO focused tests
-        run: npx vitest run lib/__tests__/progressive-knockout-core.test.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx
+        run: npx vitest run lib/__tests__/progressive-knockout-core.test.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
       - name: Tournament type, visual, rating and UI regressions
         run: >-
           npx vitest run
@@ -49,7 +67,7 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
         run: npx tsc --noEmit
       - name: Lint PKO code
-        run: npx eslint lib/progressive-knockout-core.ts lib/__tests__/progressive-knockout-core.test.ts lib/db/schema/tournamentPkoEvents.ts lib/repositories/pko/PostgresPkoLedgerRepository.ts app/api/admin/tournaments/\[id\]/pko-ledger/route.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts
+        run: npx eslint lib/client-request.ts app/admin/tournaments/\[id\]/control/pko-ledger-controller.ts app/admin/tournaments/\[id\]/control/pko-player-quick-actions.tsx app/admin/tournaments/\[id\]/control/pko-ledger-panel.tsx app/admin/tournaments/\[id\]/control/table.tsx app/admin/tournaments/\[id\]/control/mobile-player-list.tsx app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx lib/progressive-knockout-core.ts lib/__tests__/progressive-knockout-core.test.ts lib/db/schema/tournamentPkoEvents.ts lib/repositories/pko/PostgresPkoLedgerRepository.ts app/api/admin/tournaments/\[id\]/pko-ledger/route.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts tests/pko-browser
       - name: Disposable PostgreSQL migration chain + 0048 verification
         run: |
           npm run db:migrate
@@ -83,6 +101,8 @@ jobs:
 
       - name: Drizzle snapshot and migration journal check
         run: npx drizzle-kit check
+      - name: Diff whitespace check
+        run: git diff --check HEAD^ HEAD
       - name: Build PKO preview app (no deploy)
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
@@ -91,3 +111,31 @@ jobs:
           NEXT_PUBLIC_APP_URL: https://preview.invalid
           NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
         run: npm run build
+
+  browser-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies and disposable Playwright runner
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false @playwright/test
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run mocked PKO component browser QA at mobile and desktop sizes
+        env:
+          CI: "true"
+        run: npx playwright test --config tests/pko-browser/playwright.config.mjs
+      - name: Upload screenshots and Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pko-component-browser-qa
+          path: |
+            test-results/pko-browser/
+            playwright-report/pko-browser/
+          if-no-files-found: warn

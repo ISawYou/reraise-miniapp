@@ -2,11 +2,15 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {beforeEach,afterEach,it,expect,vi} from "vitest";
 import {TournamentConsole,type Row} from "../table";
+import {resetPkoLedgerControllersForTests} from "../pko-ledger-controller";
+import {replayPkoEvents,type PkoEvent} from "@/lib/progressive-knockout-core";
+import {getPkoActionEligibility} from "../pko-player-quick-actions";
+import type {PkoLedger} from "../pko-ledger-controller";
 const h=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock("@/lib/client-request",()=>({fetchAdminJson:h.request}));
 let root:Root,el:HTMLDivElement;
 const row=(id:string,status="registered"):Row=>({id,name:id,status,arrived:false,eliminated:false,time:null,rebuys:1,addons:0});
-beforeEach(()=>{Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});el=document.createElement("div");document.body.append(el);root=createRoot(el);h.request.mockReset();});
+beforeEach(()=>{resetPkoLedgerControllersForTests();Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});el=document.createElement("div");document.body.append(el);root=createRoot(el);h.request.mockReset();});
 afterEach(async()=>{await act(async()=>root.unmount());el.remove();});
 const mount=async(locked=false,rows=[row("A"),row("B")])=>act(async()=>root.render(<TournamentConsole id="t1" title="Classic" locked={locked} rows={rows}/>));
 const input=(name:string)=>el.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
@@ -17,6 +21,30 @@ it("keeps inputs mounted/focused and lets another row save while a request is pe
  const original=input("A: rebuys");await edit("A: rebuys","2");await blur("A: rebuys");
  await act(async()=>input("B: arrived").click());expect(h.request).toHaveBeenCalledTimes(2);expect(input("B: arrived").disabled).toBe(false);
  await act(async()=>input("A: addons").focus());await act(async()=>resolve({}));expect(input("A: rebuys")).toBe(original);expect(document.activeElement).toBe(input("A: addons"));
+});
+it("shares the PKO ledger with desktop/mobile rows and exposes live entry and KO shortcuts",async()=>{
+ const events:PkoEvent[]=[{kind:"entry",eventId:"ea",entryId:"a1",playerId:"A"},{kind:"entry",eventId:"eb",entryId:"b1",playerId:"B"}];
+ const ledger={revision:2,events,snapshot:replayPkoEvents(events)};h.request.mockImplementation((url:string)=>Promise.resolve(url.endsWith("/operations")?{rows:[]}:ledger));
+ await act(async()=>root.render(<TournamentConsole id="pko" title="PKO" type="progressive_knockout" locked={false} rows={[{...row("A"),arrived:true},{...row("B"),arrived:true},{...row("C"),arrived:true}]}/>));
+ expect(el.querySelector('[data-player-id="A"] [data-pko-player-summary]')?.textContent).toContain("Входы 1 · баунти 6 · очки KO 0");
+ expect(el.querySelector('[data-mobile-player="A"] [data-pko-mobile-summary]')?.textContent).toContain("Входы 1 · баунти 6 · очки KO 0");
+ const quick=el.querySelector<HTMLButtonElement>('[data-player-id="A"] [data-pko-ko]')!;
+ await act(async()=>quick.click());
+ expect(el.querySelector<HTMLSelectElement>('select[aria-label="Выбывший вход PKO"]')?.value).toBe("a1");
+ expect(el.querySelector<HTMLSelectElement>('[aria-label="Получатель KO"] option[value="b1"]')).not.toBeNull();
+ expect(el.querySelector('[data-pko-ledger]')?.getAttribute("data-expanded")).toBe("true");
+ const firstEntry=el.querySelector<HTMLButtonElement>('[data-player-id="C"] [data-pko-entry]')!;
+ expect(firstEntry.textContent).toBe("Первый вход");
+ await act(async()=>firstEntry.click());
+ expect(JSON.parse(h.request.mock.calls[1][1].body).event).toMatchObject({kind:"entry",playerId:"C"});
+});
+it("blocks a duplicate active entry instead of exposing an unsafe row shortcut",()=>{
+ const ledger={revision:2,events:[],snapshot:{...replayPkoEvents([]),entries:[
+  {entryId:"active-1",playerId:"A",bounty:6,earnedKoPoints:0,winnerBountyPoints:0,status:"active" as const},
+  {entryId:"active-2",playerId:"A",bounty:6,earnedKoPoints:0,winnerBountyPoints:0,status:"active" as const},
+ ]}} as PkoLedger;
+ const availability=getPkoActionEligibility({id:"A",name:"A",status:"registered",arrived:true},false,ledger);
+ expect(availability.canAct).toBe(false);expect(availability.reason).toContain("больше одного активного входа");
 });
 it("serializes shared entries/addon payloads, retains later edits and deduplicates blur",async()=>{
  let resolve!:(v:object)=>void;h.request.mockImplementationOnce(()=>new Promise(r=>{resolve=r;})).mockResolvedValue({});await mount();
