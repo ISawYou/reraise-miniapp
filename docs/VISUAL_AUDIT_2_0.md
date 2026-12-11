@@ -123,4 +123,54 @@ npm run test
 npm run dev
 ```
 
-Open `http://localhost:3000/visual-audit`. Use the direction tabs and `Зимняя редакция` toggle. Capture full viewport at 390px and desktop; repeat with winter off and OS reduced-motion enabled. The preview itself has no database dependency; in an env-less checkout the shared root `AccessGate` may log an expected `/api/auth/me` 500 while the preview still renders. No production write/deploy/merge is part of this workstream.
+Open `http://localhost:3000/visual-audit`. Use the A–D screen tabs, direction tabs and `Зимняя редакция` toggle. The URL also accepts `?screen=home|profile|trophies|achievements&winter=0|1`. Capture full viewport at 360/390/430px and desktop; repeat with winter off and OS reduced-motion enabled. The preview itself has no database dependency; in an env-less checkout the shared root `AccessGate` may log an expected `/api/auth/me` 500 while the preview still renders. The route calls `notFound()` in production builds, so `noindex` is not its only protection. No production write/deploy/merge is part of this workstream.
+
+## Phase B — accepted concept refinement
+
+### Four reference screens
+
+The preview now separates four product concepts rather than repeating one dashboard layout:
+
+- **A Home** — one format-specific upcoming tournament hero, registration CTA, current form, last result and trophy shortcut.
+- **B Player profile** — identity first, season rank/form second, then format trophies and recent form.
+- **C Trophy collection** — six supported-format fixtures with their own existing tournament artwork, victory counts, selectable-card affordance, and distinct Main Event/Championship labels.
+- **D Achievements** — featured earned achievement, tier progression, locked secret achievement and details affordance. Existing artwork is shown as a reference only; production artwork/config is untouched.
+
+The three directions now differ in scene treatment and information emphasis: club uses green-cloth depth and warm metal, competitive uses tighter status/rank emphasis, and minimal uses a quieter surface hierarchy. They share the same RERAISE identity and fixture data so owner review can compare structure rather than unrelated content.
+
+### Correct trophy product concept
+
+Trophies are not a gold/silver/bronze wallet or generic medal counter. A trophy belongs to a tournament format and uses that format’s visual identity. The profile entry point opens a collection where each format has a victory count; a future detail sheet can list the individual completed victories with event name and date. `Main Event` and `Championship` are special event labels, not new reward rules. Phase B is visual-only: no table, schema, repository, result aggregation or reward logic was added.
+
+### Winter before/after
+
+Winter remains an independent composition layer. ON adds the CSS hat overlay, seasonal banner and restrained warm accent; OFF removes them while keeping the permanent screen hierarchy unchanged. The hat has a red curved cone, white trim and separate white pompom; it is positioned over the presentation avatar, with no change to stored avatar data. Decorative layers are `aria-hidden`, no particles/blocking overlay are used, and reduced-motion disables transitions.
+
+### Screenshot inventory
+
+`docs/visual-audit/phase-b/` contains 18 local captures:
+
+- `home|profile|trophies|achievements-{360|390|430}-winter-on.png`
+- `home|profile|trophies|achievements-desktop-winter-on.png`
+- `home-390-winter-off.png` and `achievements-390-winter-off.png`
+
+Captures were made against synthetic fixtures on the disposable local server. The mobile preview uses a bounded shell and left-aligned review canvas to guarantee no horizontal clipping in the actual PNG viewport; this is a preview capture constraint, not a production layout change.
+
+### Baseline comparison
+
+The unchanged baseline was checked in a separate disposable clone at `782b406f3621e8ae2392dbb467ca1c0602ff1af7`, with a fresh `npm ci` from the same lockfile and the same Vitest config:
+
+| Run | Test files | Tests |
+| --- | ---: | ---: |
+| Baseline `782b406` | 11 failed · 314 passed · 27 skipped | 69 failed · 3987 passed · 470 skipped |
+| Phase B worktree | 11 failed · 315 passed · 27 skipped | 69 failed · 3994 passed · 470 skipped |
+
+The 7-test increase is the new focused preview suite, all passing. The 69 failing individual tests and 11 failing files are unchanged between runs: admin-delete-player env import, PKO Playwright dependency, player-blocking assertion, Bomb Pot/Free-roll config assertions, hidden achievement display, player-merge mocks, qualification amber, follow UI, and live registration marker. No Phase B file appears in the failing set.
+
+### Remaining implementation risks
+
+- Real trophy collection needs a read model over completed results and a product-approved supported-format catalog; it must not infer victories from achievement tiers.
+- Individual trophy details need a stable event/date contract and a decision for merged-player history, without introducing reward semantics.
+- Production seasonal enablement still needs an independently removable UI flag; Phase B deliberately does not add production configuration.
+- Actual player-facing routes still need full-page fixture capture in a data-backed disposable environment; the four preview screens are not a claim that production routes were visually verified.
+- Shared root CSS/layout and `app/visual-audit/page.tsx` remain merge hot spots; Floor Control files remain out of scope.
