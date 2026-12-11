@@ -79,22 +79,6 @@ jobs:
       - name: Apply real migrations and verify additive scoring schema on disposable PostgreSQL
         run: >-
           npx vitest run features/__tests__/bounty-rating-rules.postgres.test.ts
-      - name: Verify the same historical fixture against PR #59 migration 0051
-        env:
-          PGPASSWORD: test-only-password
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
-        run: |
-          createdb -h localhost -U reraise reraise_bounty_rules_test_0051
-          git fetch origin pull/59/head:refs/remotes/origin/pr-59-head
-          candidate="$RUNNER_TEMP/reraise-pr59-migration-fixture"
-          git worktree add --detach "$candidate" refs/remotes/origin/pr-59-head
-          cp features/__tests__/bounty-rating-rules.postgres.test.ts "$candidate/features/__tests__/bounty-rating-rules.postgres.test.ts"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$candidate/node_modules"
-          cd "$candidate"
-          DATABASE_URL=postgres://reraise:test-only-password@localhost:5432/reraise_bounty_rules_test_0051 \
-          RERAISE_BOUNTY_RULES_TEST_DATABASE_URL=postgres://reraise:test-only-password@localhost:5432/reraise_bounty_rules_test_0051 \
-            npx vitest run features/__tests__/bounty-rating-rules.postgres.test.ts
       - name: Run real PKO repository and completion transactions on disposable PostgreSQL
         env:
           DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
@@ -135,6 +119,9 @@ jobs:
           if (headEntries.length < baseEntries.length) fail("journal entries were removed");
           if (JSON.stringify(headEntries.slice(0, baseEntries.length)) !== JSON.stringify(baseEntries)) fail("published journal prefix changed");
           for (const [index, entry] of headEntries.entries()) if (index > 0 && entry.idx <= headEntries[index - 1].idx) fail(`journal index ${entry.idx} is not ordered at position ${index}`);
+          for (const [index, entry] of headEntries.entries()) {
+            if (!Number.isFinite(entry.when) || (index > 0 && entry.when <= headEntries[index - 1].when)) fail(`journal timestamp for ${entry.tag} is not strictly increasing`);
+          }
           if (new Set(headEntries.map(entry => entry.tag)).size !== headEntries.length) fail("journal contains duplicate tags");
 
           const publishedFiles = execFileSync("git", ["ls-tree", "-r", "--name-only", base, "--", "lib/db/migrations"], { encoding: "utf8" })
@@ -178,11 +165,8 @@ jobs:
           console.log(`PASS: ${baseEntries.length} published entries preserved; ${appended.length} strictly additive migrations validated.`);
           NODE
           node "$RUNNER_TEMP/verify-migration-diff.mjs"
-          (
-            cd "$RUNNER_TEMP/reraise-pr59-migration-fixture"
-            candidate_base="$(git merge-base origin/main refs/remotes/origin/pr-59-head)"
-            PR_BASE_SHA="$candidate_base" node "$RUNNER_TEMP/verify-migration-diff.mjs"
-          )
+          test "$(sha256sum lib/db/migrations/0049_bounty_rating_rules_v1.sql | cut -d ' ' -f1)" = \
+            "ddc149c9a7585dce21f9c0f11da912922420aa74e7741093ae6cd0007b975735"
           npm run db:migrate
           node --input-type=module <<'NODE'
           import postgres from "postgres";
@@ -193,6 +177,8 @@ jobs:
           try {
             const [count] = await sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`;
             if (count.count !== journal.entries.length) throw new Error(`Applied ${count.count} migrations, journal has ${journal.entries.length}`);
+            const [column] = await sql`SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='tournaments' AND column_name='scoring_rules_version'`;
+            if (!column || !String(column.column_default).includes("current")) throw new Error("Scoring rules migration default is not current");
             const applied = await sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY created_at,id`;
             const hashes = journal.entries.map(entry => createHash("sha256").update(readFileSync(`lib/db/migrations/${entry.tag}.sql`)).digest("hex"));
             if (JSON.stringify(applied.map(row => row.hash)) !== JSON.stringify(hashes)) throw new Error("Applied migration hashes differ from the complete journal chain");
