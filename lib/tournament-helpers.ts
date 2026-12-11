@@ -146,9 +146,13 @@ export function getTournamentDescriptionScoringConflict(
 ): boolean {
   if (!description || !["bounty", "boss_bounty", "progressive_knockout"].includes(type)) return false;
   const text = description.toLocaleLowerCase("ru-RU");
+  const ambiguousScoringAmount = text.split(/[.!?\n]+/).some((sentence) =>
+    /(?:нокаут|\bko\b|баунти|рейтингов\w*\s+очк)/i.test(sentence) && /\d/.test(sentence),
+  );
   if (type === "bounty") {
     const amounts = [...text.matchAll(/(?:обычный\s+)?нокаут[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
       .map((match) => Number(match[1]));
+    if (!amounts.length) return ambiguousScoringAmount;
     return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 5));
   }
   if (type === "boss_bounty") {
@@ -156,10 +160,12 @@ export function getTournamentDescriptionScoringConflict(
       .map((match) => Number(match[1]));
     const boss = [...text.matchAll(/(?:бонус|boss\s*ko)[^.!?\n]{0,60}?(\+?\d+)\s*(?:очк|балл)/g)]
       .map((match) => Number(match[1]));
+    if (!ordinary.length && !boss.length) return ambiguousScoringAmount;
     return ordinary.some((amount) => amount !== 5) || boss.some((amount) => amount !== 10);
   }
   const amounts = [...text.matchAll(/(?:каждый\s+(?:фактический\s+)?вход|стартов\w*\s+баунти|баунти\s+за\s+вход)[^.!?\n]{0,100}?(\d+)\s*(?:рейтинговых\s+)?(?:очк|балл)/g)]
     .map((match) => Number(match[1]));
+  if (!amounts.length) return ambiguousScoringAmount;
   return amounts.some((amount) => amount !== (scoringRulesVersion === "bounty_rebalance_v1" ? 10 : 6));
 }
 

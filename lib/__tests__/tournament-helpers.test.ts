@@ -108,6 +108,7 @@ describe("compact version-aware public rating copy", () => {
     expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", "Обычный нокаут — +5 очков.")).toBe(true);
     expect(getTournamentDescriptionScoringConflict("bounty", "current", "Обычный нокаут — +5 очков.")).toBe(false);
     expect(getTournamentDescriptionScoringConflict("classic", "current", "Нокаут — +5 очков.")).toBe(false);
+    expect(getTournamentDescriptionScoringConflict("bounty", "bounty_rebalance_v1", "За KO начисляются очки по условиям турнира: уточните сумму 5 у организатора.")).toBe(true);
   });
 });
 
