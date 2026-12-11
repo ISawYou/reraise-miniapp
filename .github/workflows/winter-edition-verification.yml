@@ -1,0 +1,62 @@
+name: Winter Edition Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/api/runtime/winter-edition/**"
+      - "app/globals.css"
+      - "app/layout.tsx"
+      - "app/page.tsx"
+      - "app/players/[id]/page.tsx"
+      - "components/winter-edition/**"
+      - "config/winter-edition.ts"
+      - "config/__tests__/winter-edition.test.ts"
+      - "docker-compose.yml"
+      - ".github/workflows/winter-edition-verification.yml"
+      - "package.json"
+      - "package-lock.json"
+  push:
+    branches: [feature/winter-edition-candidate]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: winter-ci-public-test-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: winter-ci-only-synthetic-session-secret
+      RERAISE_WINTER_EDITION: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Focused feature tests
+        run: npx vitest run config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint app/api/runtime/winter-edition/route.ts app/layout.tsx app/page.tsx 'app/players/[id]/page.tsx' components/winter-edition config/winter-edition.ts config/__tests__/winter-edition.test.ts
+      - name: Production build
+        run: npm run build
