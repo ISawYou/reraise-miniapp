@@ -138,10 +138,10 @@ jobs:
         with:
           name: floor-shadow-authenticated-e2e
           path: |
-            test-results-e2e-off/**
-            test-results-e2e-on/**
-            playwright-report-e2e-off/**
-            playwright-report-e2e-on/**
+            tests/floor-shadow-e2e/test-results-e2e-off/**
+            tests/floor-shadow-e2e/test-results-e2e-on/**
+            tests/floor-shadow-e2e/playwright-report-e2e-off/**
+            tests/floor-shadow-e2e/playwright-report-e2e-on/**
           if-no-files-found: warn
 
   browser-qa:
