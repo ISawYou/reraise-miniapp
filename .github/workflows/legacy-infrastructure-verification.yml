@@ -230,7 +230,7 @@ jobs:
           c=json.load(sys.stdin); app=c["services"]["app"]
           assert app["image"] == "ghcr.io/isawyou/re-raise:test-sha"
           assert "api/health" in json.dumps(app["healthcheck"])
-          assert any(v["source"] == "./storage" and v["target"] == "/app/public/storage" for v in app["volumes"])
+          assert any(v["source"].endswith("/storage") and v["target"] == "/app/public/storage" for v in app["volumes"])
           assert c["networks"]["default"]["external"] is True
           env=app["environment"]
           assert env["DATABASE_PROVIDER"] == "postgres"
