@@ -13,6 +13,11 @@ export async function PATCH(request: NextRequest) {
       seasonal_appearance?: unknown;
     };
 
+    const hasOrdinarySetting = typeof body.show_email_link_prompt === "boolean" || typeof body.include_admin_activity === "boolean" || typeof body.automatic_achievements_enabled === "boolean";
+    const seasonal = body.seasonal_appearance === undefined ? undefined : validateSeasonalAppearance(body.seasonal_appearance);
+    if (!hasOrdinarySetting && body.seasonal_appearance === undefined) return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    if (body.seasonal_appearance !== undefined && !seasonal) return NextResponse.json({ error: "Некорректные настройки оформления" }, { status: 400 });
+
     if (typeof body.show_email_link_prompt === "boolean") {
       await setAppSetting("show_email_link_prompt", body.show_email_link_prompt);
     }
@@ -25,24 +30,20 @@ export async function PATCH(request: NextRequest) {
       await setAppSetting("automatic_achievements_enabled", body.automatic_achievements_enabled);
     }
 
-    if (body.seasonal_appearance !== undefined) {
-      const seasonal = validateSeasonalAppearance(body.seasonal_appearance);
-      if (!seasonal) return NextResponse.json({ error: "Некорректные настройки оформления" }, { status: 400 });
+    if (seasonal) {
       await setAppSetting(SEASONAL_APPEARANCE_KEY, seasonal);
     }
-
-    if (
-      typeof body.show_email_link_prompt !== "boolean" &&
-      typeof body.include_admin_activity !== "boolean" &&
-      typeof body.automatic_achievements_enabled !== "boolean"
-      && body.seasonal_appearance === undefined
-    ) {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
-    }
-
-    return NextResponse.json({ ok: true, effective: await getSeasonalAppearance() });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[settings] PATCH error:", error);
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
+  }
+}
+
+export async function GET() {
+  try {
+    return NextResponse.json(await getSeasonalAppearance());
+  } catch {
+    return NextResponse.json({ error: "Не удалось загрузить оформление" }, { status: 500 });
   }
 }
