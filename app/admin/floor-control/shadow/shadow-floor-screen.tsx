@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 type SessionSummary = { id: string; status: string; revision: number; createdAt: string };
 type Snapshot = {
@@ -24,6 +24,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   const [uncertain, setUncertain] = useState(false);
   const [online, setOnline] = useState(true);
   const [nextSeat, setNextSeat] = useState("");
+  const [showBalance, setShowBalance] = useState(false);
   const requestVersion = useRef(0);
   const pendingMutation = useRef<{ sessionId: string; key: string; body: Record<string, unknown> } | null>(null);
   const pendingCreation = useRef<{ key: string; body: { permanentTenTableNumber: number } } | null>(null);
@@ -176,6 +177,20 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
 
   const selected = snapshot?.participants.find(p => p.id === selectedParticipant);
   const queueHead = snapshot?.queue[0];
+  const balanceSuggestion = (() => {
+    if (!snapshot || locked) return null;
+    const open = snapshot.tables.filter(t => t.state === "open");
+    const counts = open.map(table => ({
+      table,
+      seated: table.seats.filter(seat => seat.participant).length,
+      free: table.seats.find(seat => seat.enabled && !seat.participant),
+    }));
+    const fullest = counts.filter(x => x.seated > 0).sort((a, b) => b.seated - a.seated)[0];
+    const emptiest = counts.filter(x => x.free && x.table.id !== fullest?.table.id).sort((a, b) => a.seated - b.seated)[0];
+    if (!fullest || !emptiest || fullest.seated - emptiest.seated < 2) return null;
+    const participant = fullest.table.seats.find(seat => seat.participant)?.participant;
+    return participant && emptiest.free ? { participant, from: fullest.table, to: emptiest.table, seat: emptiest.free.number } : null;
+  })();
 
   if (!enabled) return <main className="mx-auto max-w-3xl p-4 sm:p-8"><p className="inline-flex rounded bg-amber-900 px-3 py-2 font-bold text-amber-100">SHADOW / TEST</p><h1 className="mt-4 text-2xl font-bold">Тестовый контроль зала</h1><p className="mt-3 rounded-xl border border-white/10 bg-zinc-900 p-4">Shadow Floor Control выключен серверной настройкой. Текущая админка работает отдельно.</p></main>;
 
@@ -207,23 +222,34 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     {error && <p role="alert" className="rounded-lg border border-red-700 bg-red-950 p-3 text-red-200">{error}</p>}
 
     {snapshot && <>
+      <section aria-label="Сводка тестового зала" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ["Участники", snapshot.participants.length],
+          ["Пришли", snapshot.participants.filter(p => p.arrivedAt).length],
+          ["Занято мест", snapshot.tables.reduce((n, table) => n + table.seats.filter(seat => seat.participant).length, 0)],
+          ["Очередь FIFO", snapshot.queue.length],
+        ].map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-zinc-900 p-3"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-bold tabular-nums">{value}</p></div>)}
+      </section>
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Столы · {snapshot.tables.length}</h2><button disabled={mutationBlocked} onClick={() => void command("add_table")} className="min-h-11 rounded-lg border border-white/20 px-3">＋ Открыть новый стол</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-bold">Карта зала · {snapshot.tables.length} столов</h2><p className="text-xs text-zinc-400">46 мест в стандартной конфигурации · до 50 на первых пяти столах</p></div><div className="flex flex-wrap gap-2"><button disabled={mutationBlocked} onClick={() => void command("add_table")} className="min-h-11 rounded-lg border border-white/20 px-3">＋ Добавить стол</button><button disabled={mutationBlocked || !balanceSuggestion} onClick={() => setShowBalance(value => !value)} className="min-h-11 rounded-lg border border-amber-500/60 px-3 disabled:opacity-40">Подсказка баланса</button></div></div>
+          {showBalance && <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-sm">
+            {balanceSuggestion ? <><b>Предложение · одно перемещение</b><p className="mt-1">{balanceSuggestion.participant.name}: стол {balanceSuggestion.from.tableNumber} → стол {balanceSuggestion.to.tableNumber}, место {balanceSuggestion.seat}. Ничего не меняется без подтверждения.</p><button disabled={mutationBlocked} onClick={() => { const s = balanceSuggestion; if (s && window.confirm(`Подтвердить перемещение ${s.participant.name}: стол ${s.from.tableNumber} → стол ${s.to.tableNumber}, место ${s.seat}?`)) void command("move_participant", { participantId: s.participant.id, tableId: s.to.id, seatNumber: s.seat }); }} className="mt-2 min-h-10 rounded bg-amber-400 px-3 font-semibold text-black disabled:opacity-40">Подтвердить перемещение</button></> : <p>Сейчас не найдено свободного перемещения для балансировки.</p>}
+          </div>}
           <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {snapshot.tables.map(table => <article key={table.id} className={`min-w-0 rounded-xl border p-3 ${table.state === "open" ? "border-emerald-900 bg-zinc-900" : "border-zinc-700 bg-zinc-950 opacity-70"}`}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">Стол {table.tableNumber} {table.isPermanentTen && <span className="text-xs text-amber-300">· 10 мест постоянно</span>}</h3><p className="text-xs text-zinc-400">{table.state === "open" ? "Открыт" : "Закрыт"} · {table.seats.filter(s => s.enabled).length} мест</p></div>
-                <div className="flex gap-2"><button disabled={mutationBlocked || table.isPermanentTen || table.seats.some(s => s.number === 10 && s.enabled)} onClick={() => void command("set_tenth_seat", { tableId: table.id, enabled: true })} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">＋ 10-е место</button><button disabled={mutationBlocked || table.seats.some(s => s.participant)} onClick={() => void command("set_table_state", { tableId: table.id, state: table.state === "open" ? "closed" : "open" })} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">{table.state === "open" ? "Закрыть пустой" : "Открыть"}</button></div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">Стол {table.tableNumber} {table.isPermanentTen && <span className="text-xs text-amber-300">· 10 мест постоянно</span>}</h3><p className="text-xs text-zinc-400">{table.state === "open" ? "Открыт" : "Закрыт"} · {table.seats.filter(s => s.enabled).length} мест · {table.seats.filter(s => s.participant).length} занято</p></div>
+                <div className="flex flex-wrap gap-2"><button disabled={mutationBlocked || table.isPermanentTen || table.seats.some(s => s.number === 10 && s.enabled)} onClick={() => void command("set_tenth_seat", { tableId: table.id, enabled: true })} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">＋ 10-е место</button><button disabled={mutationBlocked || table.seats.some(s => s.participant)} onClick={() => { const closing = table.state === "open"; if (!closing || window.confirm(`Вывести пустой стол ${table.tableNumber} из зала? История сохранится, стол можно будет открыть снова.`)) void command("set_table_state", { tableId: table.id, state: closing ? "closed" : "open" }); }} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">{table.state === "open" ? "Убрать пустой стол" : "Открыть стол"}</button></div>
               </div>
               {!table.isPermanentTen && table.seats.some(s => s.number === 10 && s.enabled) && <button disabled={mutationBlocked || table.seats.some(s => s.number === 10 && s.participant)} onClick={() => void command("set_tenth_seat", { tableId: table.id, enabled: false })} className="mb-2 min-h-9 rounded border border-white/10 px-2 text-xs">Отключить свободное 10-е место</button>}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {table.seats.filter(s => s.number <= 9 || s.enabled).map(seat => <button key={seat.number} data-testid={`shadow-seat-${table.tableNumber}-${seat.number}`} disabled={mutationBlocked || table.state !== "open" || !seat.enabled || (!seat.participant && (!selected || !selected.arrivedAt)) || (!!selected && selected.state === "queued") || (!!seat.participant && selected?.state !== "seated")} onClick={() => {
+              <div className="grid min-h-[220px] grid-cols-5 grid-rows-3 items-center gap-1 rounded-[48%] border border-emerald-900 bg-[radial-gradient(ellipse_at_center,#14532d_0%,#052e16_72%,#18181b_73%)] p-2 sm:gap-2">
+                {table.seats.filter(s => s.number <= 9 || s.enabled).map(seat => <button key={seat.number} data-testid={`shadow-seat-${table.tableNumber}-${seat.number}`} style={seatGridPosition(seat.number)} aria-label={`Стол ${table.tableNumber}, место ${seat.number}: ${seat.participant?.name ?? (seat.enabled ? "свободно" : "выключено")}`} disabled={mutationBlocked || table.state !== "open" || !seat.enabled || (!seat.participant && (!selected || !selected.arrivedAt)) || (!!selected && selected.state === "queued") || (!!seat.participant && selected?.state !== "seated")} onClick={() => {
                   if (!snapshot || !selected) return;
                   if (seat.participant && seat.participant.id === selected.id) return;
                   if (seat.participant) void command("swap_participants", { participantA: selected.id, participantB: seat.participant.id });
                   else if (selected.state === "seated") void command("move_participant", { participantId: selected.id, tableId: table.id, seatNumber: seat.number });
                   else void command("seat_participant", { participantId: selected.id, tableId: table.id, seatNumber: seat.number });
-                }} className={`min-h-[54px] min-w-0 rounded-lg border p-2 text-left text-xs ${seat.participant ? "border-amber-800 bg-amber-950" : "border-white/10 bg-zinc-800"} disabled:cursor-not-allowed disabled:opacity-60`}>
+                }} className={`min-h-[48px] min-w-0 rounded-lg border p-1 text-center text-[10px] sm:p-2 sm:text-xs ${seat.participant ? "border-amber-500 bg-amber-950 text-amber-100" : "border-white/20 bg-zinc-800 text-zinc-100"} disabled:cursor-not-allowed disabled:opacity-70`}>
                   <span className="block font-bold">Место {seat.number}</span><span className="block truncate">{seat.participant?.name ?? (seat.enabled ? "Свободно" : "Выключено")}</span>
                 </button>)}
               </div>
@@ -246,4 +272,14 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
       <footer className="text-xs text-zinc-500">Только тестовые данные · онлайн-режим · при потере связи действие не ставится в очередь · игрокам эта сессия не публикуется</footer>
     </>}
   </main>;
+}
+
+function seatGridPosition(number: number): CSSProperties {
+  const positions: Record<number, { gridRow: number; gridColumn: number }> = {
+    1: { gridRow: 1, gridColumn: 2 }, 2: { gridRow: 1, gridColumn: 3 }, 3: { gridRow: 1, gridColumn: 4 },
+    4: { gridRow: 2, gridColumn: 5 }, 5: { gridRow: 3, gridColumn: 4 }, 6: { gridRow: 3, gridColumn: 3 },
+    7: { gridRow: 3, gridColumn: 2 }, 8: { gridRow: 2, gridColumn: 1 }, 9: { gridRow: 2, gridColumn: 2 },
+    10: { gridRow: 2, gridColumn: 4 },
+  };
+  return positions[number] ?? {};
 }

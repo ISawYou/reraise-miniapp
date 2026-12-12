@@ -10,6 +10,7 @@ test.afterEach(async ({ page }, testInfo) => {
 
 function makeFixture({ status = "active" } = {}) {
   let revision = 1;
+  const tableStates = Array(5).fill("open");
   const participants = Array.from({ length: 45 }, (_, i) => ({
     id: playerId(i + 1), number: i + 1,
     name: i === 44 ? "TEST Player 045 — Очень длинный никнейм для проверки адаптивной сетки" : `TEST Player ${String(i + 1).padStart(3, "0")}`,
@@ -22,7 +23,7 @@ function makeFixture({ status = "active" } = {}) {
   const snapshot = () => ({
     session: { id: sessionId, status, revision, permanentTenTableNumber: 1, createdAt: new Date().toISOString() },
     tables: tableIds.map((id, i) => ({
-      id, tableNumber: i + 1, state: "open", isPermanentTen: i === 0,
+      id, tableNumber: i + 1, state: tableStates[i], isPermanentTen: i === 0,
       seats: Array.from({ length: i === 0 ? 10 : 9 }, (_, j) => {
         const participant = participants.find(p => p.tableId === id && p.seatNumber === j + 1);
         return { number: j + 1, enabled: true, participant: participant ? { id: participant.id, number: participant.number, name: participant.name } : null };
@@ -56,6 +57,13 @@ function makeFixture({ status = "active" } = {}) {
         const [tableId, seatNumber] = body.command === "seat_next" ? [body.tableId, body.seatNumber] : [body.tableId, body.seatNumber];
         target.state = "seated"; target.tableId = tableId; target.seatNumber = seatNumber; target.queueNumber = null;
         queue = queue.filter(p => p.id !== target.id);
+      }
+      if (body.command === "move_participant") {
+        participant.state = "seated"; participant.tableId = body.tableId; participant.seatNumber = body.seatNumber; participant.queueNumber = null;
+      }
+      if (body.command === "set_table_state") {
+        const index = tableIds.indexOf(body.tableId);
+        if (index >= 0) tableStates[index] = body.state;
       }
       revision += 1;
       return { participantId: participant.id, revision };
@@ -92,12 +100,42 @@ async function setup(page, fixture, viewport) {
   });
   await page.goto("/");
   await page.locator("#shadow-session").selectOption(sessionId);
-  await expect(page.getByRole("heading", { name: /Столы · 5/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Карта зала · 5 столов/ })).toBeVisible();
+    await expect(page.getByText("46 мест в стандартной конфигурации · до 50 на первых пяти столах")).toBeVisible();
+    await expect(page.getByTestId("shadow-seat-1-10")).toBeVisible();
+    await expect(page.getByTestId("shadow-seat-2-10")).toHaveCount(0);
   return {
     holdNextGet: () => { holdNextGet = true; },
     releaseHeldGet: async () => { if (!releaseHeldGet) throw new Error("No delayed GET is pending"); await releaseHeldGet(); },
   };
 }
+
+test("table balance suggestion requires an explicit confirmation and moves only the named synthetic player", async ({ page }) => {
+  const fixture = makeFixture();
+  fixture.participants.slice(0, 6).forEach((p, index) => {
+    p.arrivedAt = new Date().toISOString(); p.state = "seated"; p.tableId = tableIds[0]; p.seatNumber = index + 1;
+  });
+  await setup(page, fixture, { width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Подсказка баланса" }).click();
+  await expect(page.getByText(/TEST Player 001: стол 1 → стол 2/)).toBeVisible();
+  await expect(page.getByTestId("shadow-seat-2-1")).toContainText("Свободно");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Подтвердить перемещение" }).click();
+  await expect(page.getByTestId("shadow-seat-2-1")).toContainText("TEST Player 001");
+  await expect(page.getByTestId("shadow-seat-1-1")).toContainText("Свободно");
+});
+
+test("dissolving a table is an explicit reversible close and preserves its history row", async ({ page }) => {
+  const fixture = makeFixture();
+  await setup(page, fixture, { width: 1024, height: 768 });
+  const table = page.locator("article").filter({ has: page.getByRole("heading", { name: "Стол 2" }) });
+  const close = table.getByRole("button", { name: "Убрать пустой стол" });
+  await expect(close).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await close.click();
+  await expect(table).toContainText("Закрыт");
+  await expect(table).toBeVisible();
+});
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
   test(`45-player synthetic operations, queue identity and responsive layout ${viewport.width}x${viewport.height}`, async ({ page }) => {
