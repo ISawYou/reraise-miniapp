@@ -152,7 +152,6 @@ async function openAutoPrintSandbox(page) {
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page.getByText(/Агент доступен/)).toBeVisible();
   await page.getByLabel("Автоматически печатать только новые билеты").check();
-  await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
   return sandbox;
 }
 
