@@ -1,0 +1,502 @@
+[
+  {
+    "route": "home",
+    "mode": "on",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 1,
+    "snowflakeCount": 18,
+    "garlandCount": 1,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 33,
+      "y": 61,
+      "width": 48,
+      "height": 48
+    },
+    "hat": {
+      "x": 30.609375,
+      "y": 40.375,
+      "width": 52.796875,
+      "height": 33.59375
+    },
+    "hatAvatarOverlap": 27,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "profile",
+    "mode": "on",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/players/00000000-0000-4000-8000-000000000921",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 1,
+    "snowflakeCount": 18,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 33,
+      "y": 147,
+      "width": 72,
+      "height": 72
+    },
+    "hat": {
+      "x": 29.40625,
+      "y": 116.046875,
+      "width": 79.1875,
+      "height": 50.390625
+    },
+    "hatAvatarOverlap": 27,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/bomb-pot-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/omaha-holdem-mix-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "tournaments",
+    "mode": "on",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/tournaments",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 0,
+    "snowflakeCount": 18,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": null,
+    "hat": null,
+    "hatAvatarOverlap": null,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "home",
+    "mode": "on",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 1,
+    "snowflakeCount": 18,
+    "garlandCount": 1,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 513,
+      "y": 61,
+      "width": 48,
+      "height": 48
+    },
+    "hat": {
+      "x": 510.609375,
+      "y": 40.375,
+      "width": 52.796875,
+      "height": 33.59375
+    },
+    "hatAvatarOverlap": 27,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "profile",
+    "mode": "on",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/players/00000000-0000-4000-8000-000000000921",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 1,
+    "snowflakeCount": 18,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 353,
+      "y": 147,
+      "width": 72,
+      "height": 72
+    },
+    "hat": {
+      "x": 349.40625,
+      "y": 116.046875,
+      "width": 79.1875,
+      "height": 50.390625
+    },
+    "hatAvatarOverlap": 27,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/bomb-pot-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/omaha-holdem-mix-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "tournaments",
+    "mode": "on",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/tournaments",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 0,
+    "snowflakeCount": 18,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": null,
+    "hat": null,
+    "hatAvatarOverlap": null,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "home",
+    "mode": "off",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 33,
+      "y": 41,
+      "width": 48,
+      "height": 48
+    },
+    "hat": null,
+    "hatAvatarOverlap": 0,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "profile",
+    "mode": "off",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/players/00000000-0000-4000-8000-000000000921",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 33,
+      "y": 147,
+      "width": 72,
+      "height": 72
+    },
+    "hat": null,
+    "hatAvatarOverlap": 0,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/bomb-pot-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/omaha-holdem-mix-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "tournaments",
+    "mode": "off",
+    "width": 390,
+    "height": 844,
+    "status": "http://127.0.0.1:4317/tournaments",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": null,
+    "hat": null,
+    "hatAvatarOverlap": null,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 12,
+      "y": 763.5,
+      "width": 366,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "home",
+    "mode": "off",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 513,
+      "y": 41,
+      "width": 48,
+      "height": 48
+    },
+    "hat": null,
+    "hatAvatarOverlap": 0,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "profile",
+    "mode": "off",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/players/00000000-0000-4000-8000-000000000921",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": {
+      "x": 353,
+      "y": 147,
+      "width": 72,
+      "height": 72
+    },
+    "hat": null,
+    "hatAvatarOverlap": 0,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/winter-preview-avatar.jpg",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/bomb-pot-card.png",
+        "loaded": true
+      },
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/omaha-holdem-mix-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  },
+  {
+    "route": "tournaments",
+    "mode": "off",
+    "width": 1440,
+    "height": 1000,
+    "status": "http://127.0.0.1:4317/tournaments",
+    "viewportWidth": 1440,
+    "scrollWidth": 1440,
+    "winterHatCount": 0,
+    "snowflakeCount": 0,
+    "garlandCount": 0,
+    "duplicateSvgIds": [],
+    "avatar": null,
+    "hat": null,
+    "hatAvatarOverlap": null,
+    "garlandBackButtonOverlap": false,
+    "navigation": {
+      "x": 496,
+      "y": 919.5,
+      "width": 448,
+      "height": 70.5
+    },
+    "images": [
+      {
+        "src": "http://127.0.0.1:4317/tournament-assets/progressive-knockout-card.png",
+        "loaded": true
+      }
+    ],
+    "brokenAssets": []
+  }
+]
