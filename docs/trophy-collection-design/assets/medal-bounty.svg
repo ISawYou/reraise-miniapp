@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 280" role="img" aria-labelledby="title desc">
+  <title id="title">Bounty format medal concept</title>
+  <desc id="desc">Six-sided burnished medal with dark green enamel, a target and a chest-lock motif.</desc>
+  <defs>
+    <linearGradient id="gold-b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b7"/><stop offset=".3" stop-color="#bf8533"/><stop offset=".58" stop-color="#f0c86c"/><stop offset="1" stop-color="#5f3d1a"/></linearGradient>
+    <linearGradient id="enamel-b" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#294234"/><stop offset=".5" stop-color="#101c17"/><stop offset="1" stop-color="#090d0b"/></linearGradient>
+    <filter id="shadow-b" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#000" flood-opacity=".65"/></filter>
+  </defs>
+  <g filter="url(#shadow-b)">
+    <path d="M120 13 211 64v110l-91 53-91-53V64Z" fill="#080a09" stroke="url(#gold-b)" stroke-width="6"/>
+    <path d="M120 24 201 70v98l-81 47-81-47V70Z" fill="url(#enamel-b)" stroke="#e2bd73" stroke-width="1.5"/>
+    <path d="M120 41 181 76v86l-61 36-61-36V76Z" fill="none" stroke="#d0a252" stroke-opacity=".5" stroke-width="1.4"/>
+    <circle cx="120" cy="118" r="48" fill="#09130f" stroke="url(#gold-b)" stroke-width="4"/>
+    <circle cx="120" cy="118" r="35" fill="none" stroke="#cb9444" stroke-opacity=".7" stroke-width="2"/>
+    <circle cx="120" cy="118" r="21" fill="#162c22" stroke="#f1d27c" stroke-width="2"/>
+    <path d="M120 83v70M85 118h70M95 93l50 50m0-50-50 50" stroke="#c99a4e" stroke-opacity=".72" stroke-width="1.5"/>
+    <path d="M110 109h20v18h-20z" rx="2" fill="url(#gold-b)"/>
+    <path d="M114 109v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#f5d889" stroke-width="2.5"/>
+    <circle cx="120" cy="118" r="2" fill="#17231b"/><path d="M120 120v4" stroke="#17231b" stroke-width="2"/>
+    <circle cx="65" cy="78" r="3" fill="#f1d27c"/><circle cx="175" cy="78" r="3" fill="#f1d27c"/>
+    <circle cx="65" cy="157" r="3" fill="#f1d27c"/><circle cx="175" cy="157" r="3" fill="#f1d27c"/>
+    <path d="m94 192 26 15 26-15" fill="none" stroke="#d9b866" stroke-width="2"/>
+  </g>
+</svg>
