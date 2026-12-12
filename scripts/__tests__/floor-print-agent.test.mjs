@@ -78,6 +78,21 @@ test("disconnected printer stays blocked; spooler acceptance is not physical con
   assert.equal(submissions, 0);
 });
 
+test("automatic submission rejects stale agent identity before touching the spooler", async t => {
+  let submissions = 0;
+  const f = await fixture(t, { mode: "spooler", adapter: { list: async () => [{ name: "XP-365B", status: "ready" }], submit: async () => { submissions += 1; return { mode: "spooler_submitted", details: "test spooler" }; } } });
+  const item = { id: "shadow:session-123:event:10:seat", kind: "seat", ticket };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const stale = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B&expectedInstanceId=stale-instance`, { method: "POST", token: f.token });
+  assert.equal(stale.status, 409);
+  assert.match(stale.data.error, /экземпляр агента изменился/i);
+  assert.equal(stale.data.job.status, "queued");
+  assert.equal(submissions, 0);
+  const current = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B&expectedInstanceId=${encodeURIComponent(f.agent.instanceId)}`, { method: "POST", token: f.token });
+  assert.equal(current.status, 200);
+  assert.equal(submissions, 1);
+});
+
 test("ready OS adapter receives the print request once and job remains spooler-only", async t => {
   let submissions = 0;
   const f = await fixture(t, { mode: "spooler", adapter: { list: async () => [{ name: "XP-365B", status: "ready" }], submit: async () => { submissions += 1; return { mode: "spooler_submitted", details: "Передано в тестовый spooler" }; } } });
