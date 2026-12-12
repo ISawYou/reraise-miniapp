@@ -34,3 +34,5 @@ export * from "./tournamentSourceAudit";
 export * from "./accountMergeMaintenance";
 export * from "./tournamentPkoEvents";
 export * from "./tournamentScoringRuleTransitions";
+
+export * from "./floorShadow";

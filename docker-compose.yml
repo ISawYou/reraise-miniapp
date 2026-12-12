@@ -65,6 +65,8 @@ services:
       # pattern docker-compose.postgres.yml already uses).
       - DATABASE_PROVIDER=${DATABASE_PROVIDER}
       - DATABASE_URL=${DATABASE_URL}
+      # Server-only Shadow Floor pilot gate. Unset means OFF; never expose to the client.
+      - RERAISE_SHADOW_FLOOR_ENABLED=${RERAISE_SHADOW_FLOOR_ENABLED:-false}
       # Poker Clock integration (app/api/integrations/v1/**, lib/integration-auth.ts)
       # -- a single static bearer token for that one machine caller, verified
       # constant-time. Not set here: this only declares the pass-through: the

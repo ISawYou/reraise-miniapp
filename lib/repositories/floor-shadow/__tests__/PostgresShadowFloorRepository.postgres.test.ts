@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import * as schema from "@/lib/db/schema";
+import type { db as Database } from "@/lib/db";
+
+const url = process.env.FLOOR_SHADOW_POSTGRES_TEST_URL;
+if (url) {
+  const parsed = new URL(url);
+  if (process.env.FLOOR_SHADOW_DISPOSABLE_DATABASE !== "true" || !["localhost", "127.0.0.1"].includes(parsed.hostname) || parsed.pathname !== "/reraise" || parsed.username !== "reraise") {
+    throw new Error("Floor Shadow integration tests require the explicit disposable localhost PostgreSQL database");
+  }
+}
+const h = vi.hoisted(() => ({ db: null as unknown as typeof Database, cookie: "" }));
+vi.mock("@/lib/db", () => ({ db: new Proxy({}, { get(_target, key) { const value = Reflect.get(h.db, key); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: (name: string) => name === "reraise_session" && h.cookie ? { value: h.cookie } : undefined }),
+}));
+const { postgresShadowFloorRepository: repo } = await import("@/lib/repositories/floor-shadow/PostgresShadowFloorRepository");
+const { GET: listSessions, POST: createSessionRoute } = await import("@/app/api/admin/floor-control/shadow/sessions/route");
+const { POST: commandRoute } = await import("@/app/api/admin/floor-control/shadow/sessions/[sessionId]/commands/route");
+const { signSession } = await import("@/lib/telegram-web-session");
+let client: ReturnType<typeof postgres>;
+const actorId = randomUUID();
+const canonicalPlayerId = randomUUID();
+const dealerPlayerId = randomUUID();
+const canonicalTournamentId = randomUUID();
+const completedTournamentId = randomUUID();
+const pkoTournamentId = randomUUID();
+const seasonId = randomUUID();
+const canonicalRegistrationId = randomUUID();
+const completedRegistrationId = randomUUID();
+const key = () => randomUUID();
+const canonicalTables = [
+  "players", "tournaments", "registrations", "tournament_attendance", "tournament_live_entries",
+  "tournament_rebuy_state", "tournament_player_eliminations", "tournament_operations",
+  "tournament_operation_audit", "tournament_late_registration", "tournament_pko_events", "results",
+  "seasons", "season_rating_exclusions", "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
+];
+
+async function newSession() { return repo.createSession({ actorId, idempotencyKey: key() }); }
+async function participant(sessionId: string, revision: number) {
+  const added = await repo.addParticipant({ sessionId, actorId, key: key(), expectedRevision: revision });
+  const arrived = await repo.simulateArrival({ sessionId, actorId, key: key(), expectedRevision: added.revision, participantId: added.participantId });
+  return { ...added, revision: arrived.revision };
+}
+async function canonicalCounts(): Promise<Record<string, { count: number; fingerprint: string }>> {
+  const rows = await Promise.all(canonicalTables.map(async table => {
+    const [row] = await client`SELECT count(*)::int AS n, md5(COALESCE(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text), '')) AS fingerprint FROM ${client(table)} AS t`;
+    return [table, { count: row.n, fingerprint: row.fingerprint }] as const;
+  }));
+  return Object.fromEntries(rows);
+}
+
+describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () => {
+  let canonicalBefore: Record<string, { count: number; fingerprint: string }>;
+  beforeAll(async () => {
+    client = postgres(url!, { max: 12, onnotice: () => {} });
+    h.db = drizzle(client, { schema });
+    process.env.SESSION_SECRET = "floor-shadow-disposable-auth-secret";
+    process.env.RERAISE_SHADOW_FLOOR_ENABLED = "true";
+    await h.db.insert(schema.players).values([
+      { id: actorId, displayName: "Shadow Integration Admin", role: "admin" },
+      { id: canonicalPlayerId, displayName: "Canonical Fixture Player", role: "player" },
+      { id: dealerPlayerId, displayName: "Canonical Fixture Dealer", role: "player" },
+    ]);
+    await h.db.insert(schema.seasons).values({ id: seasonId, title: "Disposable Shadow Season", startDate: "2026-12-01", endDate: "2027-02-28", isActive: true });
+    await h.db.insert(schema.tournaments).values([
+      { id: canonicalTournamentId, title: "Disposable canonical live fixture", startAt: new Date("2026-12-10T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "classic", seasonId },
+      { id: completedTournamentId, title: "Disposable canonical completed fixture", startAt: new Date("2026-12-08T12:00:00Z"), maxPlayers: 10, status: "open", kind: "free", tournamentType: "classic", seasonId },
+      { id: pkoTournamentId, title: "Disposable canonical PKO fixture", startAt: new Date("2026-12-12T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "progressive_knockout", seasonId },
+    ]);
+    await h.db.insert(schema.registrations).values({ id: canonicalRegistrationId, tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, status: "registered" });
+    await h.db.insert(schema.registrations).values([
+      { id: completedRegistrationId, tournamentId: completedTournamentId, playerId: canonicalPlayerId, status: "attended" },
+      { tournamentId: pkoTournamentId, playerId: canonicalPlayerId, status: "registered" },
+    ]);
+    await h.db.insert(schema.tournamentAttendance).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, arrived: true });
+    await h.db.insert(schema.tournamentLiveEntries).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, registrationId: canonicalRegistrationId, arrived: true, rebuys: 2, addons: 1, knockouts: 1 });
+    await h.db.insert(schema.tournamentRebuyState).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, rebuys: 2, addons: 1 });
+    await h.db.insert(schema.tournamentOperations).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, paid: true, knockouts: 1, version: 1, updatedBy: actorId });
+    await h.db.insert(schema.tournamentOperationAudit).values({ tournamentId: canonicalTournamentId, playerId: canonicalPlayerId, actorId, before: { paid: false }, after: { paid: true, knockouts: 1 } });
+    await h.db.insert(schema.tournamentPlayerEliminations).values({ tournamentId: completedTournamentId, playerId: canonicalPlayerId, eliminated: true, eliminatedAt: new Date("2026-12-08T14:00:00Z") });
+    await h.db.insert(schema.tournamentLateRegistration).values({
+      tournamentId: completedTournamentId, arrivedPlayersCount: 1, initialStacksCount: 1, totalEntriesCount: 2,
+      rebuysCount: 1, addonsCount: 0, tournamentType: "classic", ratingFormulaVersion: "v2",
+      ratingPlaces: [{ place: 1, points: 15 }], closedAt: new Date("2026-12-08T13:00:00Z"),
+    });
+    await h.db.insert(schema.tournamentPkoEvents).values({
+      tournamentId: pkoTournamentId, sequence: 1, eventId: "fixture-pko-entry-1", actorId,
+      eventData: { eventId: "fixture-pko-entry-1", kind: "entry", entryId: "fixture-pko-entry-1", playerId: canonicalPlayerId, startingBounty: 6 },
+    });
+    await h.db.insert(schema.results).values({
+      tournamentId: completedTournamentId, playerId: canonicalPlayerId, seasonId, place: 1, reentries: 1, addons: 0,
+      knockouts: 1, bossKnockouts: 0, freeReentries: 0, mysteryBountyPoints: 0, ratingPoints: 17, arrived: true,
+      participationPoints: 2, knockoutPoints: 5, bossBountyPoints: 0, itmPoints: 10,
+    });
+    await h.db.insert(schema.playerAchievements).values({ playerId: canonicalPlayerId, achievementCode: "shadow-fixture-completed", currentValue: 3, completedAt: new Date("2026-12-08T14:00:00Z") });
+    await h.db.insert(schema.seasonRatingExclusions).values({ seasonId, playerId: dealerPlayerId, createdByPlayerId: actorId, reason: "Synthetic isolation fixture" });
+    await h.db.insert(schema.dealerProfiles).values({ playerId: dealerPlayerId, isActive: true, hourlyRateRub: 700 });
+    await h.db.insert(schema.dealerShifts).values({
+      dealerPlayerId, startedAt: new Date("2026-12-08T10:00:00Z"), endedAt: new Date("2026-12-08T12:00:00Z"),
+      hourlyRateRub: 700, workedMinutes: 120, paidHours: 2, amountRub: 1400, taxiAllowanceRub: 500,
+      tournamentId: completedTournamentId, createdByPlayerId: actorId, endedByPlayerId: actorId,
+    });
+    await h.db.insert(schema.adminShifts).values({
+      adminPlayerId: actorId, startedAt: new Date("2026-12-08T09:00:00Z"), endedAt: new Date("2026-12-08T13:00:00Z"),
+      amountRub: 4000, tournamentId: completedTournamentId, createdByPlayerId: actorId, endedByPlayerId: actorId,
+    });
+    // Seed historical facts while open, then freeze the canonical fixture as completed.
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, completedTournamentId));
+    canonicalBefore = await canonicalCounts();
+    for (const table of canonicalTables) expect(canonicalBefore[table].count, `${table} fixture must be non-empty`).toBeGreaterThan(0);
+  });
+  afterAll(async () => { if (client) { expect(await canonicalCounts()).toEqual(canonicalBefore); await client.end(); } });
+
+  it("creates 5 tables at 46 seats, expands to 50, then permits additional tables", async () => {
+    const session = await newSession();
+    const snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.tables).toHaveLength(5);
+    expect(snapshot.tables.flatMap(t => t.seats).filter(s => s.enabled)).toHaveLength(46);
+    let revision = session.revision;
+    for (const table of snapshot.tables.filter(t => !t.isPermanentTen)) {
+      revision = (await repo.setTenthSeat({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, tableId: table.id, enabled: true })).revision;
+    }
+    const expanded = await repo.readSession(session.sessionId);
+    expect(expanded.tables.flatMap(t => t.seats).filter(s => s.enabled)).toHaveLength(50);
+    const extra = await repo.addTable({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision });
+    expect(extra.tableNumber).toBe(6);
+    expect((await repo.readSession(session.sessionId)).tables).toHaveLength(6);
+  });
+
+  it("keeps FIFO ticket numbers by arrival even when staff queues participants in a different order", async () => {
+    const session = await newSession();
+    const a = await participant(session.sessionId, session.revision);
+    const b = await participant(session.sessionId, a.revision);
+    const afterB = await repo.queueParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: b.revision, participantId: b.participantId });
+    await repo.queueParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: afterB.revision, participantId: a.participantId });
+    const snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.queue.map(q => q.participantId)).toEqual([a.participantId, b.participantId]);
+    expect(snapshot.queue.map(q => q.queueNumber)).toEqual([1, 2]);
+    const seated = await repo.seatNext({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, tableId: snapshot.tables[0].id, seatNumber: 1 });
+    expect(seated.participantId).toBe(a.participantId);
+    expect((await repo.readSession(session.sessionId)).queue[0].participantId).toBe(b.participantId);
+  });
+
+  it("replays exact idempotency before stale revision and rejects key reuse with another payload", async () => {
+    const session = await newSession();
+    const first = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: "same-key", expectedRevision: session.revision });
+    const replay = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: "same-key", expectedRevision: session.revision });
+    expect(replay).toEqual(first);
+    await expect(repo.addParticipant({ sessionId: session.sessionId, actorId, key: "same-key", expectedRevision: first.revision })).rejects.toThrow(/Idempotency-Key/);
+    await expect(repo.simulateArrival({ sessionId: session.sessionId, actorId, key: "same-key", expectedRevision: session.revision, participantId: first.participantId })).rejects.toThrow(/Idempotency-Key/);
+  });
+
+  it("replays concurrent identical commands from the persisted receipt exactly once", async () => {
+    const session = await newSession();
+    const request = { sessionId: session.sessionId, actorId, key: "concurrent-identical", expectedRevision: session.revision };
+    const [a, b] = await Promise.all([repo.addParticipant(request), repo.addParticipant(request)]);
+    expect(a).toEqual(b);
+    const snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.participants).toHaveLength(1);
+    expect(snapshot.events.filter(e => e.command === "participant_created")).toHaveLength(1);
+  });
+
+  it("returns the original session for concurrent identical creation and rejects mismatched key reuse", async () => {
+    const sameKey = key();
+    const [a, b] = await Promise.all([
+      repo.createSession({ actorId, idempotencyKey: sameKey, permanentTenTableNumber: 3 }),
+      repo.createSession({ actorId, idempotencyKey: sameKey, permanentTenTableNumber: 3 }),
+    ]);
+    expect(a.sessionId).toBe(b.sessionId);
+    expect((await repo.readSession(a.sessionId)).tables).toHaveLength(5);
+    const participantAdded = await repo.addParticipant({ sessionId: a.sessionId, actorId, key: key(), expectedRevision: 1 });
+    expect(participantAdded.revision).toBe(2);
+    const replayAfterMutation = await repo.createSession({ actorId, idempotencyKey: sameKey, permanentTenTableNumber: 3 });
+    expect(replayAfterMutation).toEqual({ sessionId: a.sessionId, revision: 1, replayed: true });
+    await expect(repo.createSession({ actorId, idempotencyKey: sameKey, permanentTenTableNumber: 4 })).rejects.toThrow(/другими настройками/);
+  });
+
+  it("allows one concurrent seat assignment, keeps the participant in one state, and swaps atomically", async () => {
+    const session = await newSession();
+    const a = await participant(session.sessionId, session.revision);
+    const b = await participant(session.sessionId, a.revision);
+    const table = (await repo.readSession(session.sessionId)).tables[0];
+    const attempts = await Promise.allSettled([
+      repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: b.revision, participantId: a.participantId, tableId: table.id, seatNumber: 1 }),
+      repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: b.revision, participantId: b.participantId, tableId: table.id, seatNumber: 1 }),
+    ]);
+    expect(attempts.filter(x => x.status === "fulfilled")).toHaveLength(1);
+    const winner = attempts.find(x => x.status === "fulfilled")! as PromiseFulfilledResult<{ revision: number; participantId: string }>;
+    const loserId = winner.value.participantId === a.participantId ? b.participantId : a.participantId;
+    let snapshot = await repo.readSession(session.sessionId);
+    await expect(repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, participantId: loserId, tableId: table.id, seatNumber: 1 })).rejects.toThrow();
+    const unseated = snapshot.participants.find(p => p.id === loserId)!;
+    await repo.queueParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, participantId: unseated.id });
+    snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.participants.find(p => p.id === loserId)?.state).toBe("queued");
+    expect(snapshot.queue).toHaveLength(1);
+
+    const c = await participant(session.sessionId, snapshot.session.revision);
+    snapshot = await repo.readSession(session.sessionId);
+    const queuedSeat = snapshot.tables[0].seats.find(s => s.enabled && !s.participant)!;
+    const seatedHead = await repo.seatNext({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, tableId: table.id, seatNumber: queuedSeat.number });
+    expect(seatedHead.participantId).toBe(loserId);
+    snapshot = await repo.readSession(session.sessionId);
+    const freeSeat = snapshot.tables[0].seats.find(s => s.enabled && !s.participant)!;
+    const occupied = snapshot.tables[0].seats.find(s => s.participant)!;
+    const other = await repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, participantId: c.participantId, tableId: table.id, seatNumber: freeSeat.number });
+    const swapped = await repo.swapParticipants({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: other.revision, participantA: winner.value.participantId, participantB: c.participantId });
+    expect(swapped.revision).toBe(other.revision + 1);
+    snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.tables[0].seats.find(s => s.number === occupied.number)?.participant?.id).toBe(c.participantId);
+    expect(snapshot.tables[0].seats.find(s => s.number === freeSeat.number)?.participant?.id).toBe(winner.value.participantId);
+  });
+
+  it("database constraints reject cross-session references, occupied seat disable, and occupied table close", async () => {
+    const aSession = await newSession(), bSession = await newSession();
+    const a = await participant(aSession.sessionId, aSession.revision);
+    const aTable = (await repo.readSession(aSession.sessionId)).tables[0];
+    const seated = await repo.seatParticipant({ sessionId: aSession.sessionId, actorId, key: key(), expectedRevision: a.revision, participantId: a.participantId, tableId: aTable.id, seatNumber: 10 });
+    const [foreignSeat] = await h.db.select().from(schema.floorShadowSeats).where(eq(schema.floorShadowSeats.sessionId, bSession.sessionId)).limit(1);
+    await expect(h.db.insert(schema.floorShadowPlacements).values({ sessionId: bSession.sessionId, participantId: a.participantId, state: "seated", tableId: foreignSeat.tableId, seatNumber: foreignSeat.seatNumber })).rejects.toMatchObject({ cause: { code: "23514" } });
+    await expect(h.db.update(schema.floorShadowSeats).set({ enabled: false }).where(eq(schema.floorShadowSeats.tableId, aTable.id)).returning()).rejects.toMatchObject({ cause: { code: "23514" } });
+    await expect(repo.setTableState({ sessionId: aSession.sessionId, actorId, key: key(), expectedRevision: seated.revision, tableId: aTable.id, state: "closed" })).rejects.toThrow(/занятый стол/);
+    await expect(h.db.update(schema.floorShadowTables).set({ state: "closed" }).where(eq(schema.floorShadowTables.id, aTable.id)).returning()).rejects.toMatchObject({ cause: { code: "23514" } });
+  });
+
+  it("rolls back participant, placement, revision and event when the append-only event write fails", async () => {
+    const session = await newSession();
+    await client.unsafe(`CREATE FUNCTION floor_shadow_test_abort_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.command = 'participant_created' THEN RAISE EXCEPTION 'injected test failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`);
+    await client.unsafe("CREATE TRIGGER floor_shadow_test_abort_event_trg BEFORE INSERT ON floor_shadow_events FOR EACH ROW EXECUTE FUNCTION floor_shadow_test_abort_event()");
+    try {
+      await expect(repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: session.revision })).rejects.toThrow();
+    } finally {
+      await client.unsafe("DROP TRIGGER floor_shadow_test_abort_event_trg ON floor_shadow_events");
+      await client.unsafe("DROP FUNCTION floor_shadow_test_abort_event()");
+    }
+    const snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.session.revision).toBe(session.revision);
+    expect(snapshot.participants).toHaveLength(0);
+    expect(snapshot.events).toHaveLength(1);
+  });
+
+  it("persists after reopening and leaves canonical operational tables unchanged", async () => {
+    const session = await newSession();
+    await participant(session.sessionId, session.revision);
+    const reopened = await repo.readSession(session.sessionId);
+    expect(reopened.participants).toHaveLength(1);
+    expect(reopened.events.length).toBeGreaterThan(1);
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+  });
+
+  it("archives a synthetic session transactionally and rejects later mutations", async () => {
+    const session = await newSession();
+    const archived = await repo.archiveSession({ sessionId: session.sessionId, actorId, key: "archive-once", expectedRevision: session.revision });
+    expect(archived).toMatchObject({ sessionId: session.sessionId, status: "archived", revision: 2 });
+    expect(await repo.archiveSession({ sessionId: session.sessionId, actorId, key: "archive-once", expectedRevision: session.revision })).toEqual(archived);
+    await expect(repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: archived.revision })).rejects.toThrow(/закрыта/);
+    expect((await repo.readSession(session.sessionId)).session.status).toBe("archived");
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+  });
+
+  it("executes real session and command routes through signed admin auth against disposable PostgreSQL", async () => {
+    const request = (url: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) =>
+      new Request(url, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    h.cookie = signSession(actorId);
+    expect((await listSessions()).status).toBe(200);
+    const createdResponse = await createSessionRoute(request("http://localhost/api/admin/floor-control/shadow/sessions", "POST", { permanentTenTableNumber: 2 }, { "idempotency-key": key() }));
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json() as { sessionId: string; revision: number };
+    const commandResponse = await commandRoute(request(`http://localhost/api/admin/floor-control/shadow/sessions/${created.sessionId}/commands`, "POST", { command: "add_participant", expectedRevision: created.revision }, { "idempotency-key": key() }), { params: Promise.resolve({ sessionId: created.sessionId }) });
+    expect(commandResponse.status).toBe(200);
+    expect((await commandResponse.json()).revision).toBe(2);
+    expect((await repo.readSession(created.sessionId)).participants).toHaveLength(1);
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+  });
+});
