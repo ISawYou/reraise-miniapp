@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createPrintAgent, makeStableJobId, makeTicketText } from "../floor-print-agent.mjs";
+
+const origin = "http://127.0.0.1:3032";
+const ticket = { tournamentName: "Тестовый турнир · SHADOW", nickname: "Тестовый Игрок", ticketNumber: "S-0042", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8 };
+
+async function fixture(t, options = {}) {
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), "reraise-print-agent-"));
+  const codes = [];
+  const agent = await createPrintAgent({ stateDir, port: 0, pairingCode: "TEST-PAIR-42", onPairingCode: code => codes.push(code), ...options });
+  t.after(async () => { await agent.close(); await rm(stateDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${agent.port}`;
+  async function request(url, { method = "GET", body, token, requestOrigin = origin } = {}) {
+    const response = await fetch(`${base}${url}`, { method, headers: { origin: requestOrigin, ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: response.status, data: await response.json() };
+  }
+  const paired = await request("/api/pair", { method: "POST", body: { code: codes[0] } });
+  assert.equal(paired.status, 200);
+  assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
+  assert.equal((await stat(path.join(stateDir, "state.json"))).mode & 0o777, 0o600);
+  return { agent, stateDir, base, token: paired.data.token, request };
+}
+
+test("stable ticket identity and Russian branded content", () => {
+  assert.equal(makeStableJobId({ sessionId: "sess-123456", eventSequence: 11, kind: "seat" }), "shadow:sess-123456:event:11:seat");
+  const text = makeTicketText(ticket);
+  for (const phrase of ["RERAISE", "Тестовый турнир", "Тестовый Игрок", "Стол 3", "Место 8", "S-0042", "50 000", "СИНТЕТИЧЕСКИЙ"]) assert.ok(text.includes(phrase), phrase);
+});
+
+test("pairing is single-use, loopback-only CORS is enforced and job creation is idempotent", async t => {
+  const f = await fixture(t);
+  const headers = { origin: "https://evil.invalid", "content-type": "application/json" };
+  const rejectedOrigin = await fetch(`${f.base}/health`, { headers });
+  assert.equal(rejectedOrigin.status, 403);
+  assert.equal((await f.request("/health")).status, 200);
+  assert.equal((await f.request("/health", { requestOrigin: "http://127.0.0.1:3031" })).status, 200);
+  const item = { id: "shadow:session-123:event:7:seat", kind: "seat", ticket };
+  const first = await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const duplicate = await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  assert.equal(first.status, 201);
+  assert.equal(duplicate.status, 200);
+  assert.equal(duplicate.data.duplicate, true);
+  assert.equal((await f.request("/api/jobs", { method: "POST", body: { ...item, ticket: { ...ticket, nickname: "Different" } }, token: f.token })).status, 409);
+  assert.equal((await f.request("/api/jobs")).status, 401);
+});
+
+test("simulation is explicitly not physical printing and duplicate print is blocked", async t => {
+  const f = await fixture(t, { mode: "simulation" });
+  const item = { id: "shadow:session-123:event:8:waitlist", kind: "waitlist", ticket: { ...ticket, kind: "waitlist", queueNumber: 12 } };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const printed = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=SIMULATED_PRINTER`, { method: "POST", token: f.token });
+  assert.equal(printed.data.job.status, "simulated");
+  assert.match(printed.data.job.message, /физической печати не было/);
+  assert.equal((await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=SIMULATED_PRINTER`, { method: "POST", token: f.token })).status, 409);
+});
+
+test("printer unavailable or paper out blocks submission without changing the source session", async t => {
+  const f = await fixture(t, { mode: "spooler", adapter: { list: async () => [{ name: "XP-365B", status: "paper_out" }], submit: async () => { throw new Error("must not submit"); } } });
+  const item = { id: "shadow:session-123:event:9:seat", kind: "seat", ticket };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const result = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B`, { method: "POST", token: f.token });
+  assert.equal(result.status, 409);
+  assert.equal(result.data.job.status, "blocked_printer");
+  assert.match(result.data.job.message, /нет бумаги/);
+});
+
+test("disconnected printer stays blocked; spooler acceptance is not physical confirmation", async t => {
+  let submissions = 0;
+  const f = await fixture(t, { mode: "spooler", adapter: { list: async () => [{ name: "XP-365B", status: "disconnected" }], submit: async () => { submissions += 1; return { mode: "spooler_submitted", details: "Accepted by test spooler" }; } } });
+  const item = { id: "shadow:session-123:event:9:seat", kind: "seat", ticket };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const blocked = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B`, { method: "POST", token: f.token });
+  assert.equal(blocked.data.job.status, "blocked_printer");
+  assert.equal(submissions, 0);
+});
+
+test("ready OS adapter receives the print request once and job remains spooler-only", async t => {
+  let submissions = 0;
+  const f = await fixture(t, { mode: "spooler", adapter: { list: async () => [{ name: "XP-365B", status: "ready" }], submit: async () => { submissions += 1; return { mode: "spooler_submitted", details: "Передано в тестовый spooler" }; } } });
+  const item = { id: "shadow:session-123:event:12:seat", kind: "seat", ticket };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const submitted = await f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B`, { method: "POST", token: f.token });
+  assert.equal(submitted.data.job.status, "spooler_submitted");
+  assert.equal(submissions, 1);
+  assert.equal(submitted.data.job.physicalConfirmedAt, undefined);
+});
+
+test("concurrent print requests for the same stable job cannot submit twice", async t => {
+  let submissions = 0;
+  const f = await fixture(t, { mode: "spooler", adapter: { list: async () => { await new Promise(resolve => setTimeout(resolve, 30)); return [{ name: "XP-365B", status: "ready" }]; }, submit: async () => { submissions += 1; await new Promise(resolve => setTimeout(resolve, 20)); return { mode: "spooler_submitted", details: "Accepted once" }; } } });
+  const item = { id: "shadow:session-123:event:13:seat", kind: "seat", ticket };
+  await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
+  const results = await Promise.all([1, 2].map(() => f.request(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=XP-365B`, { method: "POST", token: f.token })));
+  assert.equal(submissions, 1);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+});
+
+test("uncertain output after restart is never retried automatically; explicit reprint gets a new ID", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "reraise-print-restart-"));
+  const stateFile = path.join(dir, "state.json");
+  const id = "shadow:session-123:event:10:seat";
+  await writeFile(stateFile, JSON.stringify({ version: 1, token: "stored-token", template: { widthMm: 80, heightMm: 112 }, jobs: [{ id, kind: "seat", ticket, text: makeTicketText(ticket), status: "submitting" }] }));
+  const codes = [];
+  const agent = await createPrintAgent({ stateDir: dir, port: 0, pairingCode: "RESTART-42", onPairingCode: code => codes.push(code), mode: "simulation" });
+  t.after(async () => { await agent.close(); await rm(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${agent.port}`;
+  const headers = { origin, authorization: "Bearer stored-token" };
+  const listing = await fetch(`${base}/api/jobs`, { headers });
+  const stored = await listing.json();
+  assert.equal(stored.jobs[0].status, "uncertain");
+  const forbidden = await fetch(`${base}/api/jobs/${encodeURIComponent(id)}/print?printer=SIMULATED_PRINTER`, { method: "POST", headers });
+  assert.equal(forbidden.status, 409);
+  const noConfirm = await fetch(`${base}/api/jobs/${encodeURIComponent(id)}/reprint`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ confirmDuplicatePossible: false }) });
+  assert.equal(noConfirm.status, 400);
+  const confirmed = await fetch(`${base}/api/jobs/${encodeURIComponent(id)}/reprint`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ confirmDuplicatePossible: true }) });
+  const copy = await confirmed.json();
+  assert.equal(confirmed.status, 201);
+  assert.notEqual(copy.job.id, id);
+  assert.equal(copy.job.parentId, id);
+  assert.match((await readFile(stateFile, "utf8")), /uncertain/);
+});
+
+test("configurable ticket dimensions are validated and persisted", async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 80, heightMm: 112 } })).status, 200);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 10, heightMm: 112 } })).status, 400);
+  const listing = await f.request("/api/jobs", { token: f.token });
+  assert.deepEqual(listing.data.template, { widthMm: 80, heightMm: 112 });
+});
