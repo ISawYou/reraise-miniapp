@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getAppSetting } from "@/lib/app-settings";
-import { getSeasonalAppearance } from "@/lib/seasonal-appearance";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +11,6 @@ export async function GET() {
       getAppSetting("include_admin_activity"),
       getAppSetting("automatic_achievements_enabled"),
     ]);
-    const seasonalAppearance = await getSeasonalAppearance();
     return NextResponse.json({
       show_email_link_prompt: emailLinkPrompt === true,
       include_admin_activity: includeAdminActivity === true,
@@ -22,8 +20,6 @@ export async function GET() {
       // isAutomaticAchievementsEnabled, which applies the same rule
       // server-side for the actual write-path guard).
       automatic_achievements_enabled: automaticAchievementsEnabled === true,
-      seasonal_appearance: seasonalAppearance.settings,
-      seasonal_appearance_effective: seasonalAppearance,
     });
   } catch (error) {
     console.error("[settings] GET error:", error);
