@@ -8,7 +8,23 @@ Phase 2 продолжает Shadow Core из PR #51 и работает тол�
 - `DATABASE_URL` указывает только на `localhost`, `127.0.0.1` или `::1`;
 - Node.js, npm и Chromium для Playwright.
 
-Скрипт аварийно останавливается, если адрес БД не loopback или имя БД не похоже на dev/test/sandbox. Он создаёт случайный локальный session secret только для дочернего dev-сервера, не использует секреты из `.env.local`, проверяет наличие мигрированных Shadow-таблиц, но не запускает миграции и не меняет конфигурацию окружений. Подготовьте пустую disposable БД и примените миграции командой `npm run db:migrate` из корня проекта с локальным `DATABASE_URL`.
+Скрипт аварийно останавливается, если адрес БД не loopback или имя БД не похоже на dev/test/sandbox. Он создаёт случайный локальный session secret только для дочернего dev-сервера, читает из `.env.local` только `DATABASE_URL`, запускает Next с минимальным списком переменных, проверяет наличие мигрированных Shadow-таблиц, но не запускает миграции и не меняет конфигурацию окружений.
+
+## Одноразовая PostgreSQL на Mac
+
+На машине разработки доступны Homebrew `initdb`, `pg_ctl` и `createdb`. Из терминала проекта создайте отдельный data directory и локальную БД (loopback bind, только disposable данные):
+
+```sh
+PGDATA="${TMPDIR:-/tmp}/reraise-floor-shadow-pgdata"
+initdb -D "$PGDATA" -U floor_sandbox --auth-local=trust --auth-host=trust
+pg_ctl -D "$PGDATA" -o "-h 127.0.0.1 -p 55432" -l "${TMPDIR:-/tmp}/reraise-floor-shadow-pg.log" start
+createdb -h 127.0.0.1 -p 55432 -U floor_sandbox reraise_floor_dev
+export DATABASE_URL="postgres://floor_sandbox@127.0.0.1:55432/reraise_floor_dev"
+export DATABASE_PROVIDER=postgres
+npm run db:migrate
+```
+
+Если этот каталог уже существует, не запускайте повторно `initdb`; используйте существующую disposable БД. Остановить локальный сервер: `pg_ctl -D "$PGDATA" stop`. Не задавайте production URL и не копируйте production `.env`.
 
 ## Запуск
 
@@ -16,6 +32,7 @@ Phase 2 продолжает Shadow Core из PR #51 и работает тол�
 npm ci
 npm install --no-save --package-lock=false @playwright/test
 npx playwright install chromium
+export DATABASE_URL="postgres://floor_sandbox@127.0.0.1:55432/reraise_floor_dev"
 npm run floor:shadow:sandbox
 ```
 

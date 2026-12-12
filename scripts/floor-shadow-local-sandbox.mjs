@@ -8,12 +8,11 @@ function readLocalEnv() {
   try {
     for (const raw of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
       const line = raw.trim();
-      if (!line || line.startsWith("#")) continue;
-      const match = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
-      if (!match || process.env[match[1]] !== undefined) continue;
-      let value = match[2].trim();
+      const match = line.match(/^(?:export\s+)?DATABASE_URL=(.*)$/);
+      if (!match || process.env.DATABASE_URL !== undefined) continue;
+      let value = match[1].trim();
       if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-      process.env[match[1]] = value;
+      process.env.DATABASE_URL = value;
     }
   } catch { /* Environment may be provided by the shell instead. */ }
 }
@@ -22,7 +21,7 @@ readLocalEnv();
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("Set DATABASE_URL for a disposable local sandbox DB first.");
 const parsedUrl = new URL(databaseUrl);
-if (!/^(localhost|127\.0\.0\.1|::1)$/.test(parsedUrl.hostname) || !/(dev|test|sandbox)/i.test(parsedUrl.pathname)) {
+if (!new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(parsedUrl.hostname) || !/(dev|test|sandbox)/i.test(parsedUrl.pathname)) {
   throw new Error("Safety stop: DATABASE_URL must target a loopback host and a database name containing dev, test, or sandbox.");
 }
 
@@ -36,7 +35,19 @@ try {
   if (!schema?.sessions) throw new Error("Shadow schema is missing. Apply the repository migrations to this disposable local DB first.");
   await sql`INSERT INTO players (id, display_name, role) VALUES (${actorId}, 'SYNTHETIC FLOOR ADMIN', 'admin') ON CONFLICT (id) DO NOTHING`;
 
-  const env = { ...process.env, SESSION_SECRET: sessionSecret, RERAISE_SHADOW_FLOOR_ENABLED: "true", HOSTNAME: "127.0.0.1", PORT: "3031" };
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    NODE_ENV: "development",
+    DATABASE_URL: databaseUrl,
+    DATABASE_PROVIDER: "postgres",
+    SESSION_SECRET: sessionSecret,
+    RERAISE_SHADOW_FLOOR_ENABLED: "true",
+    NEXT_TELEMETRY_DISABLED: "1",
+    HOSTNAME: "127.0.0.1",
+    PORT: "3031",
+  };
   server = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3031"], { env, stdio: "inherit" });
   const baseUrl = "http://127.0.0.1:3031";
   let ready = false;
