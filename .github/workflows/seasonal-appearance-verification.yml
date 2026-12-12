@@ -59,7 +59,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Focused seasonal config tests
-        run: npx vitest run config/__tests__/seasonal-appearance.test.ts config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx components/winter-edition/__tests__/winter-edition-provider.test.tsx app/api/settings/__tests__/route.test.ts app/api/admin/settings/route.test.ts
+        run: npx vitest run config/__tests__/seasonal-appearance.test.ts config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx components/winter-edition/__tests__/winter-edition-provider.test.tsx app/api/settings/__tests__/route.test.ts app/api/admin/settings/route.test.ts app/admin/__tests__/settings-seasonal-loading.test.tsx
       - name: TypeScript
         run: npx tsc --noEmit
       - name: Scoped lint
