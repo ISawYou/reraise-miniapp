@@ -194,7 +194,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     agent = await createPrintAgent({ stateDir, mode: "simulation", port: 3917, onPairingCode: code => { pairCode = code; } });
     await page.reload();
     await page.locator("#shadow-session").selectOption(sessionId);
-    await expect(page.getByText("TEST Player 001 · S-0001")).toBeVisible();
+    await expect(page.getByText("TEST Player 001 · S-0001").first()).toBeVisible();
     const jobList = await fetch(`http://127.0.0.1:3917/api/jobs`, { headers: { origin: "http://127.0.0.1:4181", authorization: `Bearer ${await page.evaluate(() => localStorage.getItem("reraise.floor.print.agent.token.v1"))}` } }).then(response => response.json());
     expect(jobList.jobs.filter(job => job.id.includes("reprint")).length).toBe(1);
   } finally {
