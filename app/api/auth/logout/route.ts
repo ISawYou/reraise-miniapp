@@ -1,13 +1,47 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { COOKIE_NAME } from "@/lib/telegram-web-session";
 
+function getCanonicalApplicationOrigin(request: NextRequest): string | null {
+  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+  if (configuredUrl) {
+    try {
+      const url = new URL(configuredUrl);
+      if (url.protocol !== "https:" && process.env.NODE_ENV === "production") {
+        return null;
+      }
+      return url.origin;
+    } catch {
+      return null;
+    }
+  }
+
+  // Local development and isolated tests may not have a public app URL.
+  // Production deploys require NEXT_PUBLIC_APP_URL (validated by deploy.yml).
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return null;
+  }
+}
+
 function isSameOriginLogout(request: NextRequest): boolean {
-  const requestOrigin = new URL(request.url).origin;
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite === "cross-site" || fetchSite === "same-site") return false;
+
   const origin = request.headers.get("origin");
+  const canonicalOrigin = getCanonicalApplicationOrigin(request);
 
-  if (origin) return origin === requestOrigin;
+  if (origin !== null) {
+    if (!canonicalOrigin) return false;
+    try {
+      const parsed = new URL(origin);
+      return parsed.origin === origin.trim() && parsed.origin === canonicalOrigin;
+    } catch {
+      return false;
+    }
+  }
 
-  const fetchSite = request.headers.get("sec-fetch-site");
   return fetchSite === "same-origin" || fetchSite === "none";
 }
 
@@ -16,7 +50,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Недопустимый источник запроса" }, { status: 403 });
   }
 
-  const response = NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true }, {
+    headers: { "Cache-Control": "no-store, max-age=0" },
+  });
 
   // Clearing the HttpOnly cookie must happen on the server. The path and
   // security attributes match the session cookies issued by web login and
