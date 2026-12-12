@@ -14,6 +14,17 @@ const canonicalTables = [
   "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
 ];
 
+function assertDisposableDatabase() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (process.env.FLOOR_SHADOW_DISPOSABLE_DATABASE !== "true" || process.env.CI !== "true" || !databaseUrl) {
+    throw new Error("E2E database access requires CI and FLOOR_SHADOW_DISPOSABLE_DATABASE=true");
+  }
+  const target = new URL(databaseUrl);
+  if (!["localhost", "127.0.0.1", "postgres"].includes(target.hostname) || target.pathname !== "/reraise" || target.username !== "reraise") {
+    throw new Error("E2E database access is limited to disposable local reraise");
+  }
+}
+
 async function addSessionCookie(page, id) {
   await page.context().addCookies([{
     name: "reraise_session", value: cookieValue(id), domain: "127.0.0.1", path: "/",
@@ -44,6 +55,7 @@ test("non-admin is denied by actual Shadow API routes", async ({ page }) => {
 });
 
 test("signed admin runs isolated session end-to-end through Next.js and PostgreSQL", async ({ page }) => {
+  assertDisposableDatabase();
   const sql = postgres(process.env.DATABASE_URL, { max: 1 });
   const before = await canonicalFingerprint(sql);
   for (const [table, value] of Object.entries(before)) expect(value.count, `${table} must have non-empty canonical fixture rows`).toBeGreaterThan(0);
@@ -225,6 +237,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
 });
 
 test("real Next/PostgreSQL synthetic events sync to the local print agent without backlog duplication", async ({ page }) => {
+  assertDisposableDatabase();
   const { createPrintAgent } = await import("../../scripts/floor-print-agent.mjs");
   const dir = await (await import("node:fs/promises")).mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "reraise-print-e2e-"));
   let pairCode = "";
