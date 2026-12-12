@@ -4,14 +4,19 @@ set -Eeuo pipefail
 
 EXPECTED_SHA="${1:?expected commit SHA required}"
 IMAGE="${2:?image repository required}"
+CANDIDATE_ID="${3:?deployment attempt id required}"
+EXPECTED_CHECKSUM="${4:?candidate checksum required}"
 [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid commit SHA' >&2; exit 1; }
 [[ "$IMAGE" == ghcr.io/isawyou/re-raise ]] || { echo 'Unexpected image repository' >&2; exit 1; }
+[[ "$CANDIDATE_ID" =~ ^[0-9]+\.[0-9]+$ ]] || { echo 'Invalid deployment attempt id' >&2; exit 1; }
+[[ "$EXPECTED_CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid candidate checksum' >&2; exit 1; }
 
 DEPLOY_ROOT="${DEPLOY_ROOT:-/opt/reraise}"
 CANONICAL_COMPOSE="$DEPLOY_ROOT/docker-compose.yml"
-DEPLOY_COMPOSE="$DEPLOY_ROOT/docker-compose.deploy.yml"
+DEPLOY_COMPOSE="$DEPLOY_ROOT/docker-compose.deploy.$CANDIDATE_ID.yml"
 BACKUP_COMPOSE="$DEPLOY_ROOT/docker-compose.rollback.yml"
 RECOVERY_IMAGE_FILE="$DEPLOY_ROOT/.deploy-recovery-image"
+RECOVERY_TAG="$IMAGE:deploy-recovery"
 LOCK_PATH="${DEPLOY_LOCK_PATH:-/var/lock/poker-production.lock}"
 PUBLIC_URL="${DEPLOY_PUBLIC_URL:-https://re-raise.ru}"
 NEW_IMAGE_REF="$IMAGE:$EXPECTED_SHA"
@@ -37,6 +42,25 @@ public_health() {
   local body
   body="$(curl --fail --silent --show-error --connect-timeout 4 --max-time 10 "$PUBLIC_URL/api/health")" || return 1
   [ "$body" = '{"ok":true}' ]
+}
+verify_candidate() {
+  local actual
+  actual="$(sha256sum "$DEPLOY_COMPOSE" | awk '{print $1}')" || return 1
+  [ "$actual" = "$EXPECTED_CHECKSUM" ] || {
+    echo "Candidate Compose checksum mismatch for $DEPLOY_COMPOSE" >&2
+    return 1
+  }
+}
+restore_canonical() {
+  # Keep the backup until after the marker is removed. If interrupted after
+  # this atomic replacement, the next run still has both recovery inputs.
+  cp -p "$BACKUP_COMPOSE" "$CANONICAL_COMPOSE.restore.$CANDIDATE_ID"
+  mv -f "$CANONICAL_COMPOSE.restore.$CANDIDATE_ID" "$CANONICAL_COMPOSE"
+}
+finish_recovery() {
+  rm -f "$RECOVERY_IMAGE_FILE"
+  rm -f "$BACKUP_COMPOSE"
+  docker_bounded image rm "$RECOVERY_TAG" >/dev/null || echo 'Recovery tag retained for safety.' >&2
 }
 verify_image_and_health() {
   local expected_image="$1" deadline=$((SECONDS + HEALTH_SECONDS)) state status health actual
@@ -75,8 +99,9 @@ on_exit() {
   trap - EXIT
   if [ "$code" -ne 0 ] && [ "$NEEDS_ROLLBACK" -eq 1 ]; then
     if restore_previous "$PREVIOUS_IMAGE_ID" "$BACKUP_COMPOSE"; then
-      mv -f "$BACKUP_COMPOSE" "$CANONICAL_COMPOSE"
-      rm -f "$RECOVERY_IMAGE_FILE" "$DEPLOY_COMPOSE"
+      restore_canonical
+      finish_recovery
+      rm -f "$DEPLOY_COMPOSE"
       echo 'Canonical Compose restored; deploy remains failed.' >&2
     else
       echo 'RECOVERY FAILED: Docker runtime may be unavailable. Canonical backup and recovery marker retained; manual intervention required.' >&2
@@ -84,7 +109,7 @@ on_exit() {
   elif [ "$code" -ne 0 ] && [ "$PREPARED" -eq 1 ]; then
     # Pull failed before the app was touched. The old container and canonical
     # file are still live; no Compose operation is necessary.
-    rm -f "$RECOVERY_IMAGE_FILE" "$BACKUP_COMPOSE"
+    finish_recovery
   fi
   exit "$code"
 }
@@ -93,7 +118,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 cd "$DEPLOY_ROOT"
-[ -f "$CANONICAL_COMPOSE" ] && [ -f "$DEPLOY_COMPOSE" ] || { echo 'Compose file missing' >&2; exit 1; }
+[ -f "$CANONICAL_COMPOSE" ] || { echo 'Canonical Compose missing' >&2; exit 1; }
 exec 9>"$LOCK_PATH"
 flock -w "$LOCK_WAIT_SECONDS" 9 || { echo 'Shared production lock unavailable' >&2; exit 1; }
 echo 'Shared production lock acquired.'
@@ -107,10 +132,11 @@ if [ -f "$RECOVERY_IMAGE_FILE" ]; then
     echo 'Prior interrupted deployment could not be recovered; refusing new deploy.' >&2
     exit 1
   }
-  mv -f "$BACKUP_COMPOSE" "$CANONICAL_COMPOSE"
-  rm -f "$RECOVERY_IMAGE_FILE"
+  restore_canonical
+  finish_recovery
 fi
 
+verify_candidate || exit 1
 compose_bounded "$DOCKER_SECONDS" "$CANONICAL_COMPOSE" "$IMAGE:latest" config --quiet
 compose_bounded "$DOCKER_SECONDS" "$DEPLOY_COMPOSE" "$NEW_IMAGE_REF" config --quiet
 state="$(docker_bounded inspect re-raise --format '{{json .State}}')" || exit 1
@@ -123,16 +149,19 @@ health="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("Health",{
 PREVIOUS_IMAGE_ID="$(docker_bounded inspect re-raise --format '{{.Image}}')"
 [[ "$PREVIOUS_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 docker_bounded image inspect "$PREVIOUS_IMAGE_ID" --format '{{.Id}}' >/dev/null
-cp -p "$CANONICAL_COMPOSE" "$BACKUP_COMPOSE"
-printf '%s\n' "$PREVIOUS_IMAGE_ID" > "$RECOVERY_IMAGE_FILE.tmp"
-mv -f "$RECOVERY_IMAGE_FILE.tmp" "$RECOVERY_IMAGE_FILE"
+cp -p "$CANONICAL_COMPOSE" "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID"
+mv -f "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID" "$BACKUP_COMPOSE"
+printf '%s\n' "$PREVIOUS_IMAGE_ID" > "$RECOVERY_IMAGE_FILE.tmp.$CANDIDATE_ID"
+mv -f "$RECOVERY_IMAGE_FILE.tmp.$CANDIDATE_ID" "$RECOVERY_IMAGE_FILE"
 PREPARED=1
+docker_bounded tag "$PREVIOUS_IMAGE_ID" "$RECOVERY_TAG"
 
 timeout --signal=TERM --kill-after=5s "$PULL_SECONDS" docker pull "$NEW_IMAGE_REF"
 NEW_IMAGE_ID="$(docker_bounded image inspect "$NEW_IMAGE_REF" --format '{{.Id}}')"
 echo "Pulled $NEW_IMAGE_REF as $NEW_IMAGE_ID"
 
 NEEDS_ROLLBACK=1
+verify_candidate
 compose_bounded "$COMPOSE_SECONDS" "$DEPLOY_COMPOSE" "$NEW_IMAGE_REF" up -d --no-deps app
 verify_image_and_health "$NEW_IMAGE_ID"
 curl --fail --silent --show-error --connect-timeout 4 --max-time 10 "$PUBLIC_URL/api/settings" >/dev/null
@@ -142,6 +171,6 @@ case "$leaderboard_status" in 200|404) ;; *) echo "Leaderboard status $leaderboa
 
 mv -f "$DEPLOY_COMPOSE" "$CANONICAL_COMPOSE"
 docker_bounded tag "$PREVIOUS_IMAGE_ID" "$IMAGE:rollback-previous"
-rm -f "$RECOVERY_IMAGE_FILE" "$BACKUP_COMPOSE"
 NEEDS_ROLLBACK=0
+finish_recovery
 echo "Deploy complete: $EXPECTED_SHA ($NEW_IMAGE_ID), public health verified."

@@ -158,44 +158,28 @@ jobs:
       # deploys down when the VPS's stored git credentials stopped
       # authenticating: "could not read Username for 'https://github.com'").
       # The runner's checkout above already has the exact github.sha
-      # content; this just moves one file over. Verified by a SHA256
-      # checksum computed here and re-checked on the VPS before the deploy
-      # step ever reads it, so a corrupted/truncated transfer is caught
-      # immediately rather than silently recreating the app container from
-      # a broken compose file.
+      # content; this just moves one file over. Each run attempt gets its own
+      # filename. The deploy script validates its SHA256 under the shared
+      # production lock immediately before reading and using it.
       #
       # Runs before the deploy step's production lock, deliberately: this
-      # temp file isn't referenced by any running container yet and
-      # nothing here mutates Docker state, so there's nothing for a
-      # concurrent deploy/maintenance run to race by it existing early.
+      # candidate file isn't referenced by any running container yet and
+      # nothing here mutates Docker state. The unique filename prevents an
+      # interrupted older run from consuming or deleting a newer candidate.
       # Written directly into /opt/reraise (not a subdirectory) so its
       # `./storage` volume path still resolves to /opt/reraise/storage,
       # exactly like the canonical file next to it.
       - name: Transfer production compose config to VPS
         run: |
           set -Eeuo pipefail
-          CHECKSUM="$(sha256sum docker-compose.yml | awk '{print $1}')"
-          echo "Local docker-compose.yml SHA256: $CHECKSUM"
+          CANDIDATE_COMPOSE="/opt/reraise/docker-compose.deploy.${{ github.run_id }}.${{ github.run_attempt }}.yml"
 
           scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
             docker-compose.yml \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/reraise/docker-compose.deploy.yml"
-
-          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
-            -o StrictHostKeyChecking=yes \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s -- "$CHECKSUM" <<'REMOTE_SCRIPT'
-          set -Eeuo pipefail
-          EXPECTED_CHECKSUM="$1"
-          ACTUAL_CHECKSUM="$(sha256sum /opt/reraise/docker-compose.deploy.yml | awk '{print $1}')"
-          echo "Remote docker-compose.deploy.yml SHA256: $ACTUAL_CHECKSUM"
-          if [ "$ACTUAL_CHECKSUM" != "$EXPECTED_CHECKSUM" ]; then
-            echo "Checksum mismatch after transfer -- refusing to use this file." >&2
-            rm -f /opt/reraise/docker-compose.deploy.yml
-            exit 1
-          fi
-          echo "Transfer verified."
-          REMOTE_SCRIPT
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$CANDIDATE_COMPOSE"
+          echo "Transferred candidate $CANDIDATE_COMPOSE"
 
       # The remote script bounds Docker pull/recreation and reserves enough of
       # this job's 30-minute budget for one bounded recovery attempt. Signals
@@ -205,10 +189,12 @@ jobs:
       - name: Deploy (bounded pull + recreate + health + recovery) on VPS
         run: |
           set -Eeuo pipefail
+          CHECKSUM="$(sha256sum docker-compose.yml | awk '{print $1}')"
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=10 \
             -o ServerAliveInterval=15 \
             -o ServerAliveCountMax=6 \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            bash -s -- "${{ github.sha }}" "${{ env.IMAGE }}" < scripts/deploy-production.sh
+            bash -s -- "${{ github.sha }}" "${{ env.IMAGE }}" \
+              "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" < scripts/deploy-production.sh

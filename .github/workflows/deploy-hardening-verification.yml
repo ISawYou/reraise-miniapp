@@ -7,6 +7,7 @@ on:
       - .github/workflows/deploy-hardening-verification.yml
       - scripts/deploy-production.sh
       - scripts/test-deploy-production.py
+      - maintenance/scripts/retention.sh
   push:
     branches: [ops/deploy-runtime-hardening]
 
@@ -20,6 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shell syntax
-        run: bash -n scripts/deploy-production.sh
-      - name: Simulate failed, timed-out, and interrupted recreation
+        run: bash -n scripts/deploy-production.sh maintenance/scripts/retention.sh
+      - name: Simulate deployment and recovery with GNU timeout
         run: python3 scripts/test-deploy-production.py
