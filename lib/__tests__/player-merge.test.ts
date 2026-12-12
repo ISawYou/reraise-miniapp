@@ -84,6 +84,7 @@ function makeFakeExecutor(selectResponses: unknown[][]) {
   }
 
   const executor = {
+    execute: vi.fn().mockResolvedValue([]),
     select: () => selectChain(),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({

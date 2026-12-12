@@ -130,6 +130,9 @@ jobs:
           features/__tests__/auth-server.test.ts
           features/__tests__/profile-v2.test.ts
           app/players/[id]/__tests__/team-card.test.tsx
+          app/players/[id]/__tests__/follow-ui.test.tsx
+          lib/__tests__/player-merge.test.ts
+          lib/__tests__/player-merge-shared-rules.test.ts
           features/__tests__/registration-invariants.test.ts
           features/__tests__/tournament-results-completion.test.ts
           features/__tests__/rating-v2.test.ts
