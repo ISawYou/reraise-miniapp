@@ -14,7 +14,10 @@ on:
       - "components/winter-edition/**"
       - "config/seasonal-appearance.ts"
       - "config/__tests__/seasonal-appearance.test.ts"
+      - "config/__tests__/winter-edition.test.ts"
       - "lib/seasonal-appearance.ts"
+      - "app/api/settings/__tests__/route.test.ts"
+      - "app/api/admin/settings/route.test.ts"
       - "docker-compose.yml"
       - ".github/workflows/seasonal-appearance-verification.yml"
       - "package.json"
@@ -28,6 +31,26 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: winter-ci-public-test-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: winter-ci-only-synthetic-session-secret
+      RERAISE_WINTER_EDITION: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +59,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Focused seasonal config tests
-        run: npx vitest run config/__tests__/seasonal-appearance.test.ts
+        run: npx vitest run config/__tests__/seasonal-appearance.test.ts config/__tests__/winter-edition.test.ts components/winter-edition/__tests__/winter-avatar-decoration.test.tsx components/winter-edition/__tests__/winter-edition-provider.test.tsx app/api/settings/__tests__/route.test.ts app/api/admin/settings/route.test.ts
       - name: TypeScript
         run: npx tsc --noEmit
       - name: Scoped lint
