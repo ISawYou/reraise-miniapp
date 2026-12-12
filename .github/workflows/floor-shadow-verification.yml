@@ -5,6 +5,7 @@ on:
     branches:
       - feature/floor-control-phase-1-shadow
       - feature/floor-control-phase-2-shadow
+      - feature/floor-control-phase-4-print-agent
   pull_request:
     branches:
       - docs/tournament-floor-control-phase-0
@@ -25,6 +26,11 @@ on:
       - "tests/floor-shadow-browser/**"
       - "tests/floor-shadow-e2e/**"
       - "scripts/floor-shadow-local-sandbox.mjs"
+      - "scripts/floor-print-agent.mjs"
+      - "scripts/floor-print-sandbox.mjs"
+      - "scripts/__tests__/floor-print-agent.test.mjs"
+      - "tests/floor-shadow-browser/print-agent.spec.mjs"
+      - "tests/floor-shadow-browser/playwright.config.mjs"
       - "docs/floor-control/**"
       - "docker-compose.yml"
       - ".github/workflows/floor-shadow-verification.yml"
@@ -74,6 +80,8 @@ jobs:
       - name: Verify published migration prefix and new Shadow migration
         run: |
           git fetch origin main
+          BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"
+          git fetch origin "$BASE_SHA" --depth=1
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           import { createHash } from "node:crypto";
@@ -107,7 +115,8 @@ jobs:
             const publishedSql = execFileSync("git", ["show", `origin/main:lib/db/migrations/${shadowTag}.sql`]);
             const candidateSql = readFileSync(`lib/db/migrations/${shadowTag}.sql`);
             if (createHash("sha256").update(candidateSql).digest("hex") !== createHash("sha256").update(publishedSql).digest("hex")) throw new Error("Runtime migration 0051 differs from the schema-only release");
-            const diff = execFileSync("git", ["diff", "--name-only", "origin/main...HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+            const diffBase = process.env.FLOOR_SHADOW_DIFF_BASE;
+            const diff = execFileSync("git", ["diff", "--name-only", diffBase, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
             if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
             const publishedSnapshot = execFileSync("git", ["show", `origin/main:lib/db/migrations/meta/0051_snapshot.json`]);
             const candidateSnapshot = readFileSync("lib/db/migrations/meta/0051_snapshot.json");
@@ -117,6 +126,8 @@ jobs:
             console.log("PASS: published migration hashes preserved; exactly additive 0051 follows main");
           }
           NODE
+        env:
+          FLOOR_SHADOW_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - name: Verify server-only compose flag defaults OFF
         run: |
           node --input-type=module <<'NODE'
@@ -154,10 +165,12 @@ jobs:
           NODE
       - name: Shadow core PostgreSQL integration and authorization
         run: npx vitest run lib/repositories/floor-shadow/__tests__/PostgresShadowFloorRepository.postgres.test.ts lib/__tests__/floor-shadow-authorization.test.ts
+      - name: Local print-agent pairing, durable job and uncertain-output tests
+        run: npm run test:floor-print-agent
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs
       - name: Production build
         run: npm run build
       - name: Install authenticated E2E runner
@@ -198,7 +211,7 @@ jobs:
           npm install --no-save --package-lock=false @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run 390x844, 1024x768 and 1440x900 browser QA
+      - name: Run Shadow room and ticket QA at 390x844, 1024x768 and 1440x900
         run: npx playwright test --config tests/floor-shadow-browser/playwright.config.mjs
       - name: Upload browser screenshots
         if: always()
@@ -209,3 +222,4 @@ jobs:
             test-results/**
             playwright-report/**
           if-no-files-found: warn
+

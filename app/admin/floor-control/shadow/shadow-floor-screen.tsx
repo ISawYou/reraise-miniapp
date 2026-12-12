@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { ShadowPrintAgentPanel } from "./floor-print-agent-panel";
 
 type SessionSummary = { id: string; status: string; revision: number; createdAt: string };
 type Snapshot = {
@@ -195,7 +196,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   if (!enabled) return <main className="mx-auto max-w-3xl p-4 sm:p-8"><p className="inline-flex rounded bg-amber-900 px-3 py-2 font-bold text-amber-100">SHADOW / TEST</p><h1 className="mt-4 text-2xl font-bold">Тестовый контроль зала</h1><p className="mt-3 rounded-xl border border-white/10 bg-zinc-900 p-4">Shadow Floor Control выключен серверной настройкой. Текущая админка работает отдельно.</p></main>;
 
   return <main className="mx-auto min-h-screen w-full max-w-[1600px] space-y-4 p-3 pb-12 text-zinc-100 sm:p-6">
-    <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-zinc-950 p-4">
+    <header style={{ display: "flex", flexWrap: "wrap", minWidth: 0 }} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-zinc-950 p-4">
       <div><p className="inline-flex rounded bg-amber-800 px-2 py-1 text-xs font-black tracking-wider">TEST · SHADOW</p><h1 className="mt-2 text-xl font-bold sm:text-2xl">Тестовый контроль зала</h1><p className="text-sm text-zinc-400">Изолированные синтетические данные · не видны игрокам</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="text-sm">Постоянный стол на 10 мест <select className="ml-2 rounded bg-zinc-800 p-2" value={tableNumberForTen} onChange={e => setTableNumberForTen(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select></label>
@@ -203,7 +204,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
       </div>
     </header>
 
-    <section className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-zinc-900 p-3">
+    <section style={{ display: "flex", flexWrap: "wrap", minWidth: 0 }} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-zinc-900 p-3">
       <label htmlFor="shadow-session" className="text-sm font-semibold">Сессия</label>
       <select id="shadow-session" disabled={requestBlocked} className="min-h-11 min-w-0 flex-1 rounded bg-zinc-800 p-2" value={selectedId} onChange={e => { const id = e.target.value; requestVersion.current += 1; setSnapshot(null); setStale(Boolean(id)); setSelectedId(id); setSelectedParticipant(""); }}>
         <option value="">Выберите или создайте сессию</option>{sessions.map(s => <option key={s.id} value={s.id}>{new Date(s.createdAt).toLocaleString("ru-RU")} · rev {s.revision}</option>)}
@@ -222,6 +223,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     {error && <p role="alert" className="rounded-lg border border-red-700 bg-red-950 p-3 text-red-200">{error}</p>}
 
     {snapshot && <>
+      <ShadowPrintAgentPanel snapshot={snapshot} />
       <section aria-label="Сводка тестового зала" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           ["Участники", snapshot.participants.length],
@@ -317,3 +319,4 @@ function seatGridPosition(number: number): CSSProperties {
   };
   return positions[number] ?? {};
 }
+
