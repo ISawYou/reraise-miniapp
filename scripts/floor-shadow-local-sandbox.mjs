@@ -28,6 +28,8 @@ function readLocalEnv() {
 readLocalEnv();
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("Set DATABASE_URL for a disposable local sandbox DB first.");
+const sandboxPort = Number(process.env.FLOOR_SHADOW_SANDBOX_PORT || "3031");
+if (!Number.isInteger(sandboxPort) || sandboxPort < 1024 || sandboxPort > 65535) throw new Error("FLOOR_SHADOW_SANDBOX_PORT must be a local TCP port from 1024 through 65535.");
 const parsedUrl = new URL(databaseUrl);
 if (!new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(parsedUrl.hostname) || !/(dev|test|sandbox)/i.test(parsedUrl.pathname)) {
   throw new Error("Safety stop: DATABASE_URL must target a loopback host and a database name containing dev, test, or sandbox.");
@@ -59,17 +61,17 @@ try {
     RERAISE_SHADOW_FLOOR_ENABLED: "true",
     NEXT_TELEMETRY_DISABLED: "1",
     HOSTNAME: "127.0.0.1",
-    PORT: "3031",
+    PORT: String(sandboxPort),
   };
-  server = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3031"], { env, stdio: "inherit" });
-  const baseUrl = "http://127.0.0.1:3031";
+  server = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", String(sandboxPort)], { env, stdio: "inherit" });
+  const baseUrl = `http://127.0.0.1:${sandboxPort}`;
   let ready = false;
   for (let attempt = 0; attempt < 90; attempt += 1) {
     if (server.exitCode !== null) throw new Error("Next.js sandbox exited before becoming ready.");
     try { if ((await fetch(`${baseUrl}/login`)).ok) { ready = true; break; } } catch { /* wait for dev server */ }
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
-  if (!ready) throw new Error("Next.js sandbox did not become ready at http://127.0.0.1:3031");
+  if (!ready) throw new Error(`Next.js sandbox did not become ready at ${baseUrl}`);
 
   browser = await chromium.launch({ headless: false });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
