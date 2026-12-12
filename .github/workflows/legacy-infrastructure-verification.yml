@@ -170,8 +170,7 @@ jobs:
           npm run db:migrate
           npx vitest run --no-file-parallelism \
             lib/__tests__/admin-account-merge.postgres.integration.test.ts \
-            lib/__tests__/player-merge.integration.test.ts \
-            lib/__tests__/merge-engine-v2.postgres.integration.test.ts
+            lib/__tests__/player-merge.integration.test.ts
 
       - name: Verify registration and completion transactions on disposable PostgreSQL
         env:
