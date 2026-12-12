@@ -103,8 +103,9 @@ test("Shadow queue and seating events create unique tickets, preview, simulate p
   await expect.poll(() => sandbox.jobs.size).toBe(2);
   const seatTicket = [...sandbox.jobs.values()].find(job => job.kind === "seat");
   expect(seatTicket.ticket).toMatchObject({ nickname: "TEST Player 001", tableNumber: 1, seatNumber: 1, startingStack: 50000 });
-  await page.getByRole("button", { name: "Просмотр" }).last().click();
+  await page.getByRole("button", { name: "Просмотр" }).first().click();
   await expect(page.getByTitle("Предпросмотр синтетического билета")).toBeVisible();
+  await expect(page.frameLocator('iframe[title="Предпросмотр синтетического билета"]').getByText("СТАРТОВЫЙ СТЕК")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("ticket-preview-390x844.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: testInfo.outputPath("ticket-preview-1440x900.png"), fullPage: true });
