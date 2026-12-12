@@ -173,7 +173,7 @@ test("turning automatic print OFF during delayed outbox submission cancels the p
       seen();
       await gate;
     }
-    await route.continue();
+    await route.fallback();
   });
   await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
   await requestSeen;

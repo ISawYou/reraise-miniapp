@@ -118,7 +118,7 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
         const [printers, jobs] = await Promise.all([api("/api/printers"), api("/api/jobs")]);
         if (pollId !== pollSequence.current || agentInstanceRef.current !== nextInstanceId) return;
         const selected = printerRef.current || printers.printers[0]?.name || "";
-        if (printerRef.current && !printers.printers.some(item => item.name === printerRef.current && item.status === "ready")) clearAutomaticCandidates();
+        if (printerRef.current && !printers.printers.some((item: { name: string; status: string }) => item.name === printerRef.current && item.status === "ready")) clearAutomaticCandidates();
         if (!printerRef.current && selected) { printerRef.current = selected; setPrinter(selected); }
         const next = { available: true, paired: true, mode: jobs.mode, instanceId: nextInstanceId, printers: printers.printers, jobs: jobs.jobs, template: jobs.template };
         agentRef.current = next;
