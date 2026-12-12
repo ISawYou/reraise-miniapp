@@ -220,6 +220,12 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     expect(ledgerAfterKo.snapshot.entries.find(entry => entry.entryId === victim.entryId).status).toBe("eliminated");
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Завершить и выплатить остаток победителю" }).click();
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`);
+      if (!response.ok()) return null;
+      const { snapshot } = await response.json();
+      return snapshot.finished && snapshot.outstandingBounty === 0;
+    }).toBe(true);
     const finishedLedger = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`).then(r => r.json());
     expect(finishedLedger.snapshot).toMatchObject({ finished: true, outstandingBounty: 0 });
     await page.getByRole("combobox", { name: "Свободное место для очереди" }).selectOption({ index: 1 });
