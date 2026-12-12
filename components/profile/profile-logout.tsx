@@ -70,7 +70,7 @@ export function ProfileLogout({ enabled }: { enabled: boolean }) {
             className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#101612] p-5 shadow-2xl"
           >
             <h2 id="logout-title" className="text-lg font-semibold">Выйти из аккаунта?</h2>
-            <p className="mt-2 text-sm leading-relaxed text-white/60">Вы сможете снова войти через Telegram или email.</p>
+            <p className="mt-2 text-sm leading-relaxed text-white/60">На сайте вы сможете снова войти по email.</p>
             {error ? <p className="mt-3 text-sm text-red-300">{error}</p> : null}
             <div className="mt-5 flex gap-3">
               <button
