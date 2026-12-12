@@ -200,10 +200,15 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     await page.goto("/admin/floor-control/shadow/staff");
     await expect(page.getByRole("button", { name: "Добавить стол" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Синтетический журнал PKO" })).toBeVisible();
-    await page.getByRole("button", { name: "Первый вход" }).nth(0).click();
-    await page.getByRole("button", { name: "Первый вход" }).nth(0).click();
+    const pkoUrl = `/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`;
+    const pkoPlayerOne = page.getByTestId(`synthetic-pko-player-${participant.participantId}`);
+    const pkoPlayerTwo = page.getByTestId(`synthetic-pko-player-${secondParticipant.participantId}`);
+    await pkoPlayerOne.getByRole("button", { name: "Первый вход" }).click();
+    await expect.poll(async () => (await page.request.get(pkoUrl).then(response => response.json())).snapshot.entries.length).toBe(1);
+    await pkoPlayerTwo.getByRole("button", { name: "Первый вход" }).click();
+    await expect.poll(async () => (await page.request.get(pkoUrl).then(response => response.json())).snapshot.entries.length).toBe(2);
     await expect(page.getByText(/Синтетическое событие записано/).last()).toBeVisible();
-    const ledgerAfterEntries = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`).then(r => r.json());
+    const ledgerAfterEntries = await page.request.get(pkoUrl).then(r => r.json());
     expect(ledgerAfterEntries.snapshot.entries).toHaveLength(2);
     const victim = ledgerAfterEntries.snapshot.entries.find(entry => entry.playerId === secondParticipant.participantId);
     const recipient = ledgerAfterEntries.snapshot.entries.find(entry => entry.playerId === participant.participantId);
