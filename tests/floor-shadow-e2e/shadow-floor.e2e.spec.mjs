@@ -287,6 +287,29 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
       const arrivalRow = page.getByTestId(`shadow-participant-${number}`);
       if ((await arrivalRow.innerText()).includes("Ещё не пришёл")) await arrivalRow.getByRole("button", { name: "Симулировать приход" }).click();
     }
+    let canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    for (const participant of canonical.participants) {
+      if (participant.arrivedAt) continue;
+      let arrival = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+        headers: { "content-type": "application/json", "idempotency-key": `print-e2e-ensure-arrival-${participant.number}` },
+        data: { command: "simulate_arrival", expectedRevision: canonical.session.revision, participantId: participant.id },
+      });
+      if (arrival.status() === 409) {
+        canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+        if (canonical.participants.find(current => current.id === participant.id)?.arrivedAt) continue;
+        arrival = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+          headers: { "content-type": "application/json", "idempotency-key": `print-e2e-ensure-arrival-${participant.number}` },
+          data: { command: "simulate_arrival", expectedRevision: canonical.session.revision, participantId: participant.id },
+        });
+      }
+      expect(arrival.status()).toBe(200);
+      canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    }
+    expect(canonical.participants.filter(participant => participant.arrivedAt)).toHaveLength(2);
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByTestId("shadow-participant-1")).toContainText("Приход отмечен");
+    await expect(page.getByTestId("shadow-participant-2")).toContainText("Приход отмечен");
     const row = page.getByTestId("shadow-participant-1");
     await row.getByRole("button", { name: "В физическую очередь" }).click();
     await firstPostSeen;
@@ -299,18 +322,26 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     expect(afterFlush.some(item => item.id === racePending.id)).toBeTruthy();
     await page.evaluate(({ key, id }) => { const outbox = JSON.parse(localStorage.getItem(key) || JSON.stringify({ cursors: {}, pending: [] })); outbox.pending = outbox.pending.filter(item => item.id !== id); localStorage.setItem(key, JSON.stringify(outbox)); }, { key: "reraise.floor.print.agent.outbox.v1", id: racePending.id });
 
+    // Refresh the canonical session revision before issuing the next serialized staff command.
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByTestId("shadow-participant-2")).toBeVisible();
     const second = page.getByTestId("shadow-participant-2");
     await second.getByRole("button", { name: "В физическую очередь" }).click();
+    await expect.poll(async () => page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json()).then(data => data.queue.length)).toBe(2);
+    const queuedSnapshot = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    const fifoHead = queuedSnapshot.queue[0];
     await page.getByRole("button", { name: "Посадить следующего из очереди" }).click();
-    await expect(page.getByTestId("shadow-seat-1-1")).toContainText("TEST Player 001");
+    await expect(page.getByTestId("shadow-seat-1-1")).toContainText(fifoHead.displayName);
+    const seatedRow = page.getByTestId(`shadow-participant-${fifoHead.participantNumber}`);
     await expect(page.getByRole("region", { name: "Тестовая печать билетов" }).getByText("Стол 1 · место 1", { exact: true })).toBeVisible();
-    await row.getByRole("button").first().click();
+    await seatedRow.getByRole("button").first().click();
     await page.getByTestId("shadow-seat-1-2").click();
-    await expect(page.getByTestId("shadow-seat-1-2")).toContainText("TEST Player 001");
+    await expect(page.getByTestId("shadow-seat-1-2")).toContainText(fifoHead.displayName);
     await expect(page.getByRole("region", { name: "Тестовая печать билетов" }).getByText("Стол 1 · место 1", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Просмотр" }).first().click();
-    await expect(page.frameLocator("iframe[title=\"Предпросмотр синтетического билета\"]").locator("body")).toContainText("TEST Player 001");
+    await expect(page.frameLocator("iframe[title=\"Предпросмотр синтетического билета\"]").locator("body")).toContainText(fifoHead.displayName);
     await page.screenshot({ path: test.info().outputPath("actual-print-agent-next-postgres-preview-1440.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -327,7 +358,8 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     agent = await createPrintAgent({ stateDir, mode: "simulation", port: 3917, onPairingCode: code => { pairCode = code; } });
     await page.reload();
     await page.locator("#shadow-session").selectOption(sessionId);
-    await expect(page.getByText("TEST Player 001 · S-0001").first()).toBeVisible();
+    const seatTicket = `${fifoHead.displayName} · S-${String(fifoHead.participantNumber).padStart(4, "0")}`;
+    await expect(page.getByText(seatTicket).first()).toBeVisible();
     const jobList = await fetch(`http://127.0.0.1:3917/api/jobs`, { headers: { origin: "http://127.0.0.1:4181", authorization: `Bearer ${await page.evaluate(() => localStorage.getItem("reraise.floor.print.agent.token.v1"))}` } }).then(response => response.json());
     expect(jobList.jobs.filter(job => job.id.includes("reprint")).length).toBe(1);
   } finally {

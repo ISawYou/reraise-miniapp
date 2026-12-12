@@ -221,6 +221,10 @@ export async function createPrintAgent({
       if (jobMatch && req.method === "POST") {
         const [, id, action] = jobMatch; const job = state.jobs.find(item => item.id === decodeURIComponent(id));
         if (!job) return send(res, 404, { error: "Задание не найдено" }, origin);
+        if (action === "print") {
+          const expectedInstanceId = url.searchParams.get("expectedInstanceId");
+          if (expectedInstanceId && expectedInstanceId !== instanceId) return send(res, 409, { error: "Экземпляр агента изменился до отправки задания", job }, origin);
+        }
         if (action === "confirm-physical") { if (job.status !== "spooler_submitted") return send(res, 409, { error: "Физически подтвердить можно только задание, принятое системным spooler" }, origin); job.status = "physical_confirmed"; job.physicalConfirmedAt = new Date().toISOString(); await persist(); return send(res, 200, { job }, origin); }
         if (action === "resolve-no-reprint") { if (job.status !== "uncertain") return send(res, 409, { error: "Разрешить без повтора можно только задание с неизвестным результатом" }, origin); job.status = "operator_resolved_no_reprint"; await persist(); return send(res, 200, { job }, origin); }
         if (action === "reprint") {
