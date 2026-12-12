@@ -5,7 +5,7 @@ import { DEFAULT_SEASONAL_APPEARANCE, isSeasonalAppearanceActive, isSeasonalAppe
 export async function getSeasonalAppearance() {
   const stored = validateSeasonalAppearance(await getAppSetting(SEASONAL_APPEARANCE_KEY)) ?? DEFAULT_SEASONAL_APPEARANCE;
   const active = isSeasonalAppearanceActive(stored);
-  const forcedOff = isSeasonalAppearanceForcedOff();
+  const forcedOff = isSeasonalAppearanceForcedOff(process.env.RERAISE_WINTER_EDITION);
   const enabled = active && !forcedOff;
   return {
     settings: stored,
