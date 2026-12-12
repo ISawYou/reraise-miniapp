@@ -222,7 +222,7 @@ export class PostgresShadowFloorRepository {
       const joinedAt = new Date();
       await tx.update(floorShadowPlacements).set({ state: "queued", tableId: null, seatNumber: null, queueNumber, queueJoinedAt: joinedAt, updatedAt: joinedAt })
         .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId)));
-      return { participantId: input.participantId, queueNumber, queueJoinedAt: joinedAt.toISOString() };
+      return { participantId: input.participantId, participantNumber: participant.participantNumber, displayName: participant.displayName, ticketNumber: `Q-${String(participant.participantNumber).padStart(4, "0")}`, tournamentName: "Тестовый турнир · SHADOW", startingStack: 50000, queueNumber, queueJoinedAt: joinedAt.toISOString() };
     });
   }
 
@@ -235,10 +235,12 @@ export class PostgresShadowFloorRepository {
         .orderBy(asc(floorShadowPlacements.queueNumber)).limit(1);
       if (head) throw new ShadowFloorError("Сначала предложите место следующему игроку физической очереди", 409);
       await this.assertAvailableSeat(tx, session.id, input.tableId, input.seatNumber);
+      const [table] = await tx.select({ tableNumber: floorShadowTables.tableNumber }).from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, input.tableId)));
+      if (!table) throw new ShadowFloorError("Стол не найден в этой сессии", 404);
       const [placement] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, p.id)));
       await tx.update(floorShadowPlacements).set({ state: "seated", tableId: input.tableId, seatNumber: input.seatNumber, queueJoinedAt: null, updatedAt: new Date() })
         .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, p.id)));
-      return { participantId: p.id, tableId: input.tableId, seatNumber: input.seatNumber, previousQueueNumber: placement?.queueNumber ?? null };
+      return { participantId: p.id, participantNumber: p.participantNumber, displayName: p.displayName, ticketNumber: `S-${String(p.participantNumber).padStart(4, "0")}`, tournamentName: "Тестовый турнир · SHADOW", startingStack: 50000, tableId: input.tableId, tableNumber: table.tableNumber, seatNumber: input.seatNumber, previousQueueNumber: placement?.queueNumber ?? null };
     });
   }
 
@@ -248,10 +250,15 @@ export class PostgresShadowFloorRepository {
       const [head] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.state, "queued")))
         .orderBy(asc(floorShadowPlacements.queueNumber)).limit(1).for("update");
       if (!head) throw new ShadowFloorError("Физическая очередь пуста", 409);
+      const [[participant], [table]] = await Promise.all([
+        tx.select({ participantNumber: floorShadowParticipants.participantNumber, displayName: floorShadowParticipants.displayName }).from(floorShadowParticipants).where(and(eq(floorShadowParticipants.sessionId, session.id), eq(floorShadowParticipants.id, head.participantId))),
+        tx.select({ tableNumber: floorShadowTables.tableNumber }).from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, input.tableId))),
+      ]);
+      if (!participant || !table) throw new ShadowFloorError("Не удалось зафиксировать данные билета из события", 409);
       await this.assertAvailableSeat(tx, session.id, input.tableId, input.seatNumber);
       await tx.update(floorShadowPlacements).set({ state: "seated", tableId: input.tableId, seatNumber: input.seatNumber, queueJoinedAt: null, updatedAt: new Date() })
         .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, head.participantId)));
-      return { participantId: head.participantId, tableId: input.tableId, seatNumber: input.seatNumber, queueNumber: head.queueNumber };
+      return { participantId: head.participantId, participantNumber: participant.participantNumber, displayName: participant.displayName, ticketNumber: `S-${String(participant.participantNumber).padStart(4, "0")}`, tournamentName: "Тестовый турнир · SHADOW", startingStack: 50000, tableId: input.tableId, tableNumber: table.tableNumber, seatNumber: input.seatNumber, queueNumber: head.queueNumber };
     });
   }
 

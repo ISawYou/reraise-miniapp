@@ -27,6 +27,8 @@ on:
       - "tests/floor-shadow-e2e/**"
       - "scripts/floor-shadow-local-sandbox.mjs"
       - "scripts/floor-print-agent.mjs"
+      - "lib/floor-print-ticket.mjs"
+      - "lib/floor-print-ticket.d.mts"
       - "scripts/floor-print-sandbox.mjs"
       - "scripts/__tests__/floor-print-agent.test.mjs"
       - "tests/floor-shadow-browser/print-agent.spec.mjs"
@@ -170,7 +172,7 @@ jobs:
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts lib/floor-print-ticket.mjs tests/floor-shadow-browser tests/floor-shadow-e2e scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs
       - name: Production build
         run: npm run build
       - name: Install authenticated E2E runner

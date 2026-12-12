@@ -6,9 +6,10 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { formatFloorTicket } from "../lib/floor-print-ticket.mjs";
 
-const VERSION = 1;
-const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:4179"]);
+const VERSION = 2;
+const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
 const DEFAULT_STATE_DIR = path.join(os.homedir(), ".reraise-floor-print-agent");
 
 const initialState = () => ({ version: VERSION, token: null, jobs: [], template: { widthMm: 80, heightMm: 112 } });
@@ -18,22 +19,7 @@ export function makeStableJobId({ sessionId, eventSequence, kind }) {
   return `shadow:${sessionId}:event:${eventSequence}:${kind}`;
 }
 
-export function makeTicketText(ticket) {
-  const place = ticket.kind === "seat" ? `Стол ${ticket.tableNumber}  ·  Место ${ticket.seatNumber}` : `Лист ожидания  ·  № ${ticket.queueNumber}`;
-  return [
-    "RERAISE  ·  ТЕСТОВЫЙ ЗАЛ",
-    "СИНТЕТИЧЕСКИЙ БИЛЕТ — НЕ ДЕЙСТВИТЕЛЕН",
-    "────────────────────────",
-    ticket.tournamentName,
-    "",
-    ticket.nickname,
-    place,
-    `Билет № ${ticket.ticketNumber}`,
-    `Стартовый стек: ${ticket.startingStack.toLocaleString("ru-RU")}`,
-    "────────────────────────",
-    "Только для локальной учебной сессии",
-  ].join("\n");
-}
+export const makeTicketText = formatFloorTicket;
 
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
@@ -85,8 +71,20 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
     },
     async submit({ printer, text, template }) {
       if (platform === "win32") {
-        const script = "$ErrorActionPreference='Stop'; $text=[Console]::In.ReadToEnd(); $text | Out-Printer -Name $env:FLOOR_PRINT_PRINTER";
-        await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { input: text, env: { FLOOR_PRINT_PRINTER: printer } });
+        const script = [
+          "$ErrorActionPreference='Stop';",
+          "Add-Type -AssemblyName System.Drawing;",
+          "$text=[Console]::In.ReadToEnd();",
+          "$doc=New-Object System.Drawing.Printing.PrintDocument;",
+          "$doc.PrinterSettings.PrinterName=$env:FLOOR_PRINT_PRINTER;",
+          "if (-not $doc.PrinterSettings.IsValid) { throw 'Выбранный системный принтер недоступен' };",
+          "$doc.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0);",
+          "$w=[int][Math]::Round([double]$env:FLOOR_PRINT_WIDTH_MM*3.937); $h=[int][Math]::Round([double]$env:FLOOR_PRINT_HEIGHT_MM*3.937);",
+          "$paper=New-Object System.Drawing.Printing.PaperSize('RERAISE',$w,$h); $doc.DefaultPageSettings.PaperSize=$paper;",
+          "$doc.add_PrintPage({ param($sender,$e) $font=New-Object System.Drawing.Font('Consolas',9); $brush=[System.Drawing.Brushes]::Black; $rect=New-Object System.Drawing.RectangleF(12,12,$e.PageBounds.Width-24,$e.PageBounds.Height-24); $e.Graphics.DrawString($text,$font,$brush,$rect); $e.HasMorePages=$false });",
+          "$doc.Print(); $doc.Dispose();",
+        ].join(" ");
+        await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { input: text, env: { FLOOR_PRINT_PRINTER: printer, FLOOR_PRINT_WIDTH_MM: String(template.widthMm), FLOOR_PRINT_HEIGHT_MM: String(template.heightMm) } });
         return { mode: "spooler_submitted", details: "Передано системному spooler Windows; физическая печать не подтверждена" };
       }
       const printerArg = printer;
@@ -112,9 +110,32 @@ export async function createPrintAgent({
   if (!new Set(["simulation", "spooler"]).has(mode)) throw new Error("FLOOR_PRINT_MODE должен быть simulation или spooler");
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   await chmod(stateDir, 0o700).catch(() => undefined);
+  const lockDir = path.join(stateDir, "agent.lock");
+  const instanceId = randomUUID();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await mkdir(lockDir, { mode: 0o700 });
+      await writeFile(path.join(lockDir, "owner.json"), JSON.stringify({ pid: process.pid, instanceId, startedAt: new Date().toISOString() }), { mode: 0o600 });
+      break;
+    } catch (error) {
+      if (error?.code !== "EEXIST" || attempt > 0) throw new Error("Папка агента уже используется другим процессом; остановите второй агент перед запуском");
+      const owner = await readJson(path.join(lockDir, "owner.json"), null).catch(() => null);
+      if (!owner || !Number.isInteger(owner.pid)) throw new Error("Найден повреждённый lock локального агента; проверьте процессы и вручную убедитесь, что агент не запущен");
+      let alive = true;
+      try { process.kill(owner.pid, 0); } catch (probe) { alive = probe?.code === "EPERM"; }
+      if (alive) throw new Error("Локальный агент уже запущен (PID " + owner.pid + ")");
+      const stale = `${lockDir}.stale-${randomUUID()}`;
+      try { await rename(lockDir, stale); } catch { throw new Error("Не удалось безопасно освободить stale lock агента"); }
+      await import("node:fs/promises").then(fs => fs.rm(stale, { recursive: true, force: true }));
+    }
+  }
   const stateFile = path.join(stateDir, "state.json");
   let state = await readJson(stateFile, initialState());
   state.jobs = Array.isArray(state.jobs) ? state.jobs : [];
+  state.version = VERSION;
+  state.instanceId = instanceId;
+  if (state.token && !state.tokenExpiresAt) state.tokenExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  if (state.tokenExpiresAt && state.tokenExpiresAt <= Date.now()) { state.token = null; state.tokenExpiresAt = null; }
   let queue = Promise.resolve();
   let attempts = 0;
   let windowStart = Date.now();
@@ -152,7 +173,7 @@ export async function createPrintAgent({
     }
     const url = new URL(req.url || "/", "http://127.0.0.1");
     try {
-      if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { available: true, version: VERSION, paired: Boolean(state.token), mode, jobs: state.jobs.length }, origin);
+      if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { available: true, version: VERSION, instanceId, paired: Boolean(state.token), mode, jobs: state.jobs.length }, origin);
       if (req.method === "POST" && url.pathname === "/api/pair") {
         if (Date.now() - windowStart > 60_000) { attempts = 0; windowStart = Date.now(); }
         if (++attempts > 8) return send(res, 429, { error: "Слишком много попыток подключения" }, origin);
@@ -160,13 +181,15 @@ export async function createPrintAgent({
         if (!safeEqual(input.code, pairingCode)) return send(res, 401, { error: "Неверный код подключения" }, origin);
         if (state.token) return send(res, 409, { error: "Агент уже подключён. Сначала выполните отключение" }, origin);
         state.token = randomBytes(32).toString("base64url");
+        state.tokenExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
         pairingCode = randomBytes(4).toString("hex").toUpperCase();
         await persist();
         return send(res, 200, { token: state.token }, origin);
       }
       const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (!state.token || !safeEqual(token, state.token)) return send(res, 401, { error: "Агент не подключён" }, origin);
-      if (req.method === "POST" && url.pathname === "/api/unpair") { state.token = null; pairingCode = randomBytes(4).toString("hex").toUpperCase(); onPairingCode(pairingCode); await persist(); return send(res, 200, { unpaired: true }, origin); }
+      if (state.tokenExpiresAt && state.tokenExpiresAt <= Date.now()) { state.token = null; state.tokenExpiresAt = null; await persist(); }
+      if (!state.token || !safeEqual(token, state.token)) return send(res, 401, { error: "Срок подключения истёк или код агента изменился. Подключите браузер заново" }, origin);
+      if (req.method === "POST" && url.pathname === "/api/unpair") { state.token = null; state.tokenExpiresAt = null; pairingCode = randomBytes(4).toString("hex").toUpperCase(); onPairingCode(pairingCode); await persist(); return send(res, 200, { unpaired: true }, origin); }
       if (req.method === "GET" && url.pathname === "/api/printers") {
         if (mode === "simulation") return send(res, 200, { printers: [{ name: "SIMULATED_PRINTER", status: "ready" }], mode }, origin);
         return send(res, 200, { printers: await adapter.list(), mode }, origin);
@@ -209,8 +232,9 @@ export async function createPrintAgent({
           const copy = { ...job, id: `${job.id}:reprint:${randomUUID()}`, parentId: job.id, status: "queued", createdAt: new Date().toISOString(), reprintAuthorizedAt: new Date().toISOString() };
           state.jobs.push(copy); await persist(); return send(res, 201, { job: copy }, origin);
         }
+        if (!(action === "print")) return send(res, 404, { error: "Неизвестное действие" }, origin);
+        if (!["queued", "failed_safe_retry", "blocked_printer"].includes(job.status)) return send(res, 409, { error: "Печать разрешена только для ожидающих или безопасно повторяемых заданий", job }, origin);
         if (inFlightJobs.has(job.id)) return send(res, 409, { error: "Для этого билета уже выполняется отправка" }, origin);
-        if (job.status === "submitting" || job.status === "spooler_submitted" || job.status === "simulated" || job.status === "physical_confirmed" || job.status === "uncertain") return send(res, 409, { error: "Это задание уже передано или имеет неизвестный результат. Не повторяйте автоматически" , job }, origin);
         inFlightJobs.add(job.id);
         let submitStarted = false;
         try {
@@ -237,8 +261,20 @@ export async function createPrintAgent({
     }
   });
   server.listen(port, "127.0.0.1");
-  await new Promise((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); });
-  return { server, port: server.address().port, mode, state, stateDir, close: () => new Promise(resolve => server.close(resolve)) };
+  try { await new Promise((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); }); }
+  catch (error) {
+    const owner = await readJson(path.join(lockDir, "owner.json"), null).catch(() => null);
+    if (owner?.instanceId === instanceId) await import("node:fs/promises").then(fs => fs.rm(lockDir, { recursive: true, force: true }));
+    throw error;
+  }
+  let closed = false;
+  return { server, port: server.address().port, mode, state, stateDir, instanceId, close: async () => {
+    if (closed) return;
+    closed = true;
+    await new Promise(resolve => server.close(resolve));
+    const owner = await readJson(path.join(lockDir, "owner.json"), null).catch(() => null);
+    if (owner?.instanceId === instanceId) await import("node:fs/promises").then(fs => fs.rm(lockDir, { recursive: true, force: true }));
+  } };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

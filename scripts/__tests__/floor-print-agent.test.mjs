@@ -131,3 +131,37 @@ test("configurable ticket dimensions are validated and persisted", async t => {
   const listing = await f.request("/api/jobs", { token: f.token });
   assert.deepEqual(listing.data.template, { widthMm: 80, heightMm: 112 });
 });
+
+test("same state directory is exclusive and is released on close", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "reraise-agent-lock-"));
+  const agent = await createPrintAgent({ stateDir: dir, port: 0, onPairingCode: () => {} });
+  t.after(async () => { await agent.close(); await rm(dir, { recursive: true, force: true }); });
+  await assert.rejects(createPrintAgent({ stateDir: dir, port: 0, onPairingCode: () => {} }), /уже запущен/);
+  await agent.close();
+  const replacement = await createPrintAgent({ stateDir: dir, port: 0, onPairingCode: () => {} });
+  await replacement.close();
+});
+
+test("expired pairing token is rejected and health requests a new pairing", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "reraise-agent-expiry-"));
+  await writeFile(path.join(dir, "state.json"), JSON.stringify({ version: 1, token: "expired-token", tokenExpiresAt: Date.now() - 1, jobs: [], template: { widthMm: 80, heightMm: 112 } }));
+  const agent = await createPrintAgent({ stateDir: dir, port: 0, onPairingCode: () => {} });
+  t.after(async () => { await agent.close(); await rm(dir, { recursive: true, force: true }); });
+  const health = await fetch(`http://127.0.0.1:${agent.port}/health`).then(r => r.json());
+  assert.equal(health.paired, false);
+  const result = await fetch(`http://127.0.0.1:${agent.port}/api/jobs`, { headers: { authorization: "Bearer expired-token", origin } });
+  assert.equal(result.status, 401);
+});
+
+test("print formatter and event ticket use immutable event facts", async () => {
+  const { ticketFromShadowEvent, formatFloorTicket } = await import("../../lib/floor-print-ticket.mjs");
+  const event = { payload: { result: { participantId: "p-1", participantNumber: 7, displayName: "Игрок", ticketNumber: "S-0007", tournamentName: "Тест · SHADOW", startingStack: 50000, tableNumber: 2, seatNumber: 4 } } };
+  const ticket = ticketFromShadowEvent(event, "seat");
+  assert.deepEqual(ticket, { tournamentName: "Тест · SHADOW", nickname: "Игрок", ticketNumber: "S-0007", startingStack: 50000, kind: "seat", tableNumber: 2, seatNumber: 4 });
+  event.payload.result.tableNumber = undefined;
+  assert.equal(ticket.tableNumber, 2);
+  assert.equal(ticketFromShadowEvent({ payload: { result: { participantId: "p-1" } } }, "seat"), null);
+  const text = formatFloorTicket(ticket);
+  assert.match(text, /Стол 2  ·  Место 4/);
+  assert.match(text, /Игрок/);
+});

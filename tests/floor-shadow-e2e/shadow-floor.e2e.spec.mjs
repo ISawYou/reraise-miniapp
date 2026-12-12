@@ -103,3 +103,100 @@ test("signed admin runs isolated session end-to-end through Next.js and PostgreS
     await sql.end();
   }
 });
+
+test("real Next/PostgreSQL synthetic events sync to the local print agent without backlog duplication", async ({ page }) => {
+  const { createPrintAgent } = await import("../../scripts/floor-print-agent.mjs");
+  const dir = await (await import("node:fs/promises")).mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "reraise-print-e2e-"));
+  let pairCode = "";
+  let agent = await createPrintAgent({ stateDir: dir, mode: "simulation", port: 3917, onPairingCode: code => { pairCode = code; } });
+  try {
+    await addSessionCookie(page, adminId);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/admin/floor-control/shadow");
+    await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
+    await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
+    await page.getByLabel("Код подключения агента").fill(pairCode);
+    await page.getByRole("button", { name: "Подключить" }).click();
+    await expect(page.getByText(/Локальный агент подключён/)).toBeVisible();
+
+    let releaseFirstPost;
+    let firstPostSeenResolve;
+    const firstPostSeen = new Promise(resolve => { firstPostSeenResolve = resolve; });
+    const firstPostGate = new Promise(resolve => { releaseFirstPost = resolve; });
+    let held = false;
+    await page.route("http://127.0.0.1:3917/api/jobs", async route => {
+      if (route.request().method() === "POST" && !held) {
+        held = true;
+        firstPostSeenResolve();
+        await firstPostGate;
+      }
+      await route.continue();
+    });
+
+    const sessionId = await page.locator("#shadow-session").inputValue();
+    await page.getByRole("button", { name: "＋ Тестовый игрок" }).click();
+    await page.getByRole("button", { name: "＋ Тестовый игрок" }).click();
+    const loaded = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    const expectedRevision = loaded.session.revision;
+    const arrivalResponses = await Promise.all(loaded.participants.map((participant, index) => page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+      headers: { "content-type": "application/json", "idempotency-key": `print-e2e-concurrent-arrival-${index}` },
+      data: { command: "simulate_arrival", expectedRevision, participantId: participant.id },
+    })));
+    expect(arrivalResponses.map(response => response.status()).sort()).toEqual([200, 409]);
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByTestId("shadow-participant-1")).toBeVisible();
+    const statuses = await Promise.all([1, 2].map(number => page.getByTestId(`shadow-participant-${number}`).innerText()));
+    expect(statuses.filter(text => text.includes("Приход отмечен"))).toHaveLength(1);
+    for (const number of [1, 2]) {
+      const arrivalRow = page.getByTestId(`shadow-participant-${number}`);
+      if ((await arrivalRow.innerText()).includes("Ещё не пришёл")) await arrivalRow.getByRole("button", { name: "Симулировать приход" }).click();
+    }
+    const row = page.getByTestId("shadow-participant-1");
+    await row.getByRole("button", { name: "В физическую очередь" }).click();
+    await firstPostSeen;
+    const racePending = { id: "shadow:concurrent-new-event:event:999:waitlist", kind: "waitlist", ticket: { tournamentName: "Тест · SHADOW", nickname: "Поздно добавлен", ticketNumber: "Q-0999", startingStack: 50000, kind: "waitlist" } };
+    await page.evaluate(({ key, item }) => { const outbox = JSON.parse(localStorage.getItem(key) || JSON.stringify({ cursors: {}, pending: [] })); outbox.pending.push(item); localStorage.setItem(key, JSON.stringify(outbox)); }, { key: "reraise.floor.print.agent.outbox.v1", item: racePending });
+    releaseFirstPost();
+    await expect(page.getByText("TEST Player 001 · Q-0001")).toBeVisible();
+    await page.waitForTimeout(100);
+    const afterFlush = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || "{}").pending || [], "reraise.floor.print.agent.outbox.v1");
+    expect(afterFlush.some(item => item.id === racePending.id)).toBeTruthy();
+    await page.evaluate(({ key, id }) => { const outbox = JSON.parse(localStorage.getItem(key) || JSON.stringify({ cursors: {}, pending: [] })); outbox.pending = outbox.pending.filter(item => item.id !== id); localStorage.setItem(key, JSON.stringify(outbox)); }, { key: "reraise.floor.print.agent.outbox.v1", id: racePending.id });
+
+    const second = page.getByTestId("shadow-participant-2");
+    await second.getByRole("button", { name: "В физическую очередь" }).click();
+    await page.getByRole("button", { name: "Посадить следующего из очереди" }).click();
+    await expect(page.getByTestId("shadow-seat-1-1")).toContainText("TEST Player 001");
+    await expect(page.getByText(/Стол 1  ·  Место 1/)).toBeVisible();
+    await row.getByRole("button").first().click();
+    await page.getByTestId("shadow-seat-1-2").click();
+    await expect(page.getByTestId("shadow-seat-1-2")).toContainText("TEST Player 001");
+    await expect(page.getByText(/Стол 1  ·  Место 1/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Просмотр" }).first().click();
+    await expect(page.frameLocator("iframe[title=\"Предпросмотр синтетического билета\"]").locator("body")).toContainText("TEST Player 001");
+    await page.screenshot({ path: test.info().outputPath("actual-print-agent-next-postgres-preview-1440.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(mobileOverflow).toBe(false);
+    await page.screenshot({ path: test.info().outputPath("actual-print-agent-next-postgres-preview-390.png"), fullPage: true });
+    await page.getByRole("button", { name: /Отправить в симуляцию/ }).click();
+    await expect(page.getByText(/Симуляция: физической печати не было/)).toBeVisible();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: /Пере-печатать/ }).first().click();
+    await expect(page.getByText(/Создано отдельное задание повторной печати/)).toBeVisible();
+
+    const stateDir = agent.stateDir;
+    await agent.close();
+    agent = await createPrintAgent({ stateDir, mode: "simulation", port: 3917, onPairingCode: code => { pairCode = code; } });
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByText("TEST Player 001 · S-0001")).toBeVisible();
+    const jobList = await fetch(`http://127.0.0.1:3917/api/jobs`, { headers: { origin: "http://127.0.0.1:4181", authorization: `Bearer ${await page.evaluate(() => localStorage.getItem("reraise.floor.print.agent.token.v1"))}` } }).then(response => response.json());
+    expect(jobList.jobs.filter(job => job.id.includes("reprint")).length).toBe(1);
+  } finally {
+    await agent.close();
+    await (await import("node:fs/promises")).rm(dir, { recursive: true, force: true });
+  }
+});
