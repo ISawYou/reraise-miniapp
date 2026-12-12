@@ -20,7 +20,7 @@ import {
   type FollowSummary,
 } from "@/lib/follows-client";
 import { uploadPlayerAvatar } from "@/lib/player-avatar-client";
-import { detectTelegramMiniAppContext, subscribeToTelegramContext } from "@/lib/telegram";
+import { isTelegramMiniAppContext, subscribeToTelegramContext } from "@/lib/telegram";
 import { ProfileLogout } from "@/components/profile/profile-logout";
 import { PlayerAvatarImage } from "@/components/profile/player-avatar-image";
 import { logEvent } from "@/lib/activity-client";
@@ -218,9 +218,10 @@ export default function PlayerProfilePage() {
       if (!cancelled) setIsMiniApp(true);
     });
 
-    void detectTelegramMiniAppContext().then((isTelegram) => {
-      if (!cancelled) setIsMiniApp(isTelegram);
-    });
+    // This synchronous probe is enough for ordinary browsers and for a
+    // Telegram WebApp bridge/launch data already present on page load. A
+    // later Mini App signal still hides the control through the subscription.
+    setIsMiniApp(isTelegramMiniAppContext());
 
     return () => {
       cancelled = true;
