@@ -42,9 +42,8 @@ import type { RankMovement } from "@/features/leaderboard";
 import { Podium } from "@/components/leaderboard/podium";
 import { Avatar as TeamAvatar, TeamIdentity } from "@/components/teams/team-ui";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
-import { useWinterEdition } from "@/components/winter-edition/winter-edition-provider";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
-import { WinterGarland } from "@/components/winter-edition/winter-atmosphere";
+import { WinterDivider, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
 
 type HomeTeamStandingRow = {
   team_id: string;
@@ -1302,7 +1301,7 @@ export default function HomePage() {
           registrationStatus={registrationStatus}
           artworkLoading={artworkLoading}
           qualificationPresentation="home"
-          className="w-full h-full"
+          className={`w-full h-full ${winterAppearance.enabled && index === activeTournamentIndex ? "winter-featured-card" : ""}`}
         />
       </Link>
     );
@@ -1525,16 +1524,11 @@ export default function HomePage() {
   }
 
   return (
-    <main className="relative min-h-screen bg-[#080808] px-4 py-6 pb-28 text-white">
+    <main className={`relative min-h-screen bg-[#080808] px-4 py-6 pb-28 text-white ${winterAppearance.enabled ? "winter-premium-home" : ""}`}>
       <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 h-72 bg-[radial-gradient(ellipse_90%_50%_at_50%_-5%,#c9a84c0a,transparent)]" />
       <div className="relative mx-auto max-w-md">
         {winterAppearance.garlands ? <WinterGarland /> : null}
-        {winterAppearance.holidayBanner ? (
-          <div data-testid="winter-home-banner" className="mb-4 flex items-center gap-3 rounded-2xl border border-[#c9a84c]/20 bg-[#102119] px-3 py-2.5 text-sm">
-            <span aria-hidden="true" className="text-base text-[#c9a84c]">✦</span>
-            <p className="font-medium text-white/85">С праздниками!</p>
-          </div>
-        ) : null}
+        <WinterDivider />
         <Link
           href={`/players/${player.id}`}
           className="mb-6 flex items-center gap-3 rounded-[24px] border border-white/10 bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.22)]"
