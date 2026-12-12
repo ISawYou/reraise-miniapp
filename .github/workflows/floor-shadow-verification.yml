@@ -25,7 +25,6 @@ on:
       - "tests/floor-shadow-browser/**"
       - "tests/floor-shadow-e2e/**"
       - "scripts/floor-shadow-local-sandbox.mjs"
-      - "tools/floor-printer-test/**"
       - "docs/floor-control/**"
       - "docker-compose.yml"
       - ".github/workflows/floor-shadow-verification.yml"
