@@ -10,7 +10,7 @@ type Pending = { key: string; body: { expectedRevision: number; event: PkoEvent 
 
 function emptyLedger(): Ledger { return { revision: 0, sessionStatus: "active", events: [], snapshot: { entries: [], players: [], totalBountyCreated: 0, distributedRatingPoints: 0, outstandingBounty: 0, finished: false, voidedKnockoutIds: [], voidedFinishIds: [] } }; }
 
-export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, participants, enabled }: { sessionId: string; revision: number; sessionStatus: string; participants: Participant[]; enabled: boolean }) {
+export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, participants, enabled, onSessionChanged }: { sessionId: string; revision: number; sessionStatus: string; participants: Participant[]; enabled: boolean; onSessionChanged: (revision: number) => Promise<void> }) {
   const [ledger, setLedger] = useState<Ledger>(emptyLedger);
   const [currentRevision, setCurrentRevision] = useState(revision);
   const [victimEntryId, setVictimEntryId] = useState("");
@@ -54,13 +54,14 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
       const data = await response.json();
       if (!response.ok) { const failure = new Error(data.error || "PKO-событие отклонено") as Error & { code?: string }; failure.code = data.code; throw failure; }
       pending.current = null; setUncertain(false); setCurrentRevision(data.revision); setNotice(`Синтетическое событие записано · состояние зала #${data.revision}`);
-      await load();
+      await onSessionChanged(data.revision);
+      try { await load(); } catch { setError("Событие сохранено, но журнал не обновился. Обновите его перед следующей операцией."); }
     } catch (reason) {
       const rejected = status >= 400 && status < 500;
       if (rejected) {
         const code = reason && typeof reason === "object" && "code" in reason ? String((reason as { code?: unknown }).code ?? "") : "";
         if (code === "REVISION_CONFLICT") {
-          try { await load(); pending.current = null; setUncertain(false); setError("Состояние изменилось. Обновлён канонический PKO-журнал; проверьте его перед новым действием."); }
+          try { const canonical = await load(); await onSessionChanged(canonical.revision); pending.current = null; setUncertain(false); setError("Состояние изменилось. Обновлён канонический PKO-журнал; проверьте его перед новым действием."); }
           catch { setUncertain(true); setError("Конфликт версии; журнал не удалось обновить. Повторите только исходный запрос."); }
         } else { pending.current = null; setUncertain(false); setError(reason instanceof Error ? reason.message : "PKO-событие отклонено"); }
       } else {
