@@ -6,6 +6,8 @@ on:
       - feature/floor-control-phase-1-shadow
       - feature/floor-control-phase-2-shadow
       - feature/floor-control-phase-4-print-agent
+      - feature/floor-control-phase-5-staff-interfaces
+      - feature/floor-control-phase-5-staff-interfaces-v2
   pull_request:
     branches:
       - docs/tournament-floor-control-phase-0
@@ -15,7 +17,10 @@ on:
     paths:
       - "app/admin/floor-control/shadow/**"
       - "app/api/admin/floor-control/shadow/**"
+      - "app/api/floor-control/shadow/dealer/**"
+      - "app/dealer/shadow-floor/**"
       - "features/floor-shadow.ts"
+      - "features/floor-shadow-staff.ts"
       - "lib/db/schema/floorShadow.ts"
       - "lib/db/schema/index.ts"
       - "lib/db/migrations/0051_floor_shadow_core.sql"
@@ -30,6 +35,7 @@ on:
       - "scripts/floor-print-agent.mjs"
       - "lib/floor-print-ticket.mjs"
       - "lib/floor-print-ticket.d.mts"
+      - "lib/admin-permissions.ts"
       - "scripts/floor-print-sandbox.mjs"
       - "scripts/__tests__/floor-print-agent.test.mjs"
       - "tests/floor-shadow-browser/print-agent.spec.mjs"
@@ -173,7 +179,7 @@ jobs:
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts lib/floor-print-ticket.mjs tests/floor-shadow-browser tests/floor-shadow-e2e scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow app/api/floor-control/shadow/dealer features/floor-shadow.ts features/floor-shadow-staff.ts app/dealer/shadow-floor lib/admin-permissions.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts lib/floor-print-ticket.mjs tests/floor-shadow-browser tests/floor-shadow-e2e scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs
       - name: Production build
         run: npm run build
       - name: Install authenticated E2E runner
