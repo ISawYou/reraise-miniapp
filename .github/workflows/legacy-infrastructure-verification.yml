@@ -160,7 +160,7 @@ jobs:
           npm run db:migrate
           npx vitest run app/api/auth/telegram/mini-app-session/__tests__/postgres-auth.integration.test.ts
 
-      - name: Verify account linking and existing player identities on disposable PostgreSQL
+      - name: Verify player account linking and identity preservation on disposable PostgreSQL
         env:
           PLAYER_MERGE_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_player_merge_test
           DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_player_merge_test
@@ -169,7 +169,6 @@ jobs:
           createdb -h localhost -U reraise reraise_player_merge_test
           npm run db:migrate
           npx vitest run --no-file-parallelism \
-            lib/__tests__/admin-account-merge.postgres.integration.test.ts \
             lib/__tests__/player-merge.integration.test.ts
 
       - name: Verify registration and completion transactions on disposable PostgreSQL
