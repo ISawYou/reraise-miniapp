@@ -22,7 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SESSION_SECRET: synthetic-auth-ci-session-secret
-      NEXT_PUBLIC_APP_URL: https://re-raise.ru
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-ci-public-anon-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,3 +65,5 @@ jobs:
           lib/page-lifecycle.ts
       - name: Diff whitespace
         run: git diff --check
+      - name: Production build
+        run: npm run build
