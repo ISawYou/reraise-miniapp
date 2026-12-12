@@ -41,11 +41,14 @@ function shadowFixture() {
   };
 }
 
-async function openSandbox(page, viewport) {
+async function openSandbox(page, viewport, { mode = "simulation" } = {}) {
   const source = shadowFixture();
   let paired = false;
   let online = true;
+  let agentMode = mode;
+  let instanceId = "mock-agent-instance-1";
   const jobs = new Map();
+  const printRequests = [];
   await page.setViewportSize(viewport);
   await page.route("**/api/admin/floor-control/shadow/sessions**", async route => {
     const request = route.request();
@@ -58,11 +61,11 @@ async function openSandbox(page, viewport) {
     const url = new URL(request.url());
     const headers = { "access-control-allow-origin": "http://127.0.0.1:4179", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (url.pathname === "/health") return online ? route.fulfill({ headers, json: { available: true, paired, mode: "simulation" } }) : route.fulfill({ status: 503, headers, json: { error: "Агент недоступен" } });
+    if (url.pathname === "/health") return online ? route.fulfill({ headers, json: { available: true, paired, mode: agentMode, instanceId } }) : route.fulfill({ status: 503, headers, json: { error: "Агент недоступен" } });
     if (url.pathname === "/api/pair") { paired = request.postDataJSON().code === "TEST-PAIR"; return route.fulfill({ status: paired ? 200 : 401, headers, json: paired ? { token: "mock-print-token" } : { error: "Код не подходит" } }); }
     if (!paired) return route.fulfill({ status: 401, headers, json: { error: "Нет пары" } });
-    if (url.pathname === "/api/printers") return route.fulfill({ headers, json: { mode: "simulation", printers: [{ name: "SIMULATED_PRINTER", status: "ready" }] } });
-    if (url.pathname === "/api/jobs" && request.method() === "GET") return route.fulfill({ headers, json: { mode: "simulation", template: { widthMm: 80, heightMm: 112 }, jobs: [...jobs.values()] } });
+    if (url.pathname === "/api/printers") return route.fulfill({ headers, json: { mode: agentMode, printers: [{ name: "SIMULATED_PRINTER", status: "ready" }, { name: "XP-365B", status: "ready" }] } });
+    if (url.pathname === "/api/jobs" && request.method() === "GET") return route.fulfill({ headers, json: { mode: agentMode, template: { widthMm: 80, heightMm: 112 }, jobs: [...jobs.values()] } });
     if (url.pathname === "/api/jobs" && request.method() === "POST") {
       const input = request.postDataJSON();
       if (jobs.has(input.id)) return route.fulfill({ headers, json: { duplicate: true, job: jobs.get(input.id) } });
@@ -77,7 +80,14 @@ async function openSandbox(page, viewport) {
     const match = url.pathname.match(/^\/api\/jobs\/(.+)\/(print|reprint)$/);
     if (match) {
       const job = jobs.get(decodeURIComponent(match[1]));
-      if (match[2] === "print") { job.status = "simulated"; job.message = "Симуляция: физической печати не было"; return route.fulfill({ headers, json: { job } }); }
+      if (match[2] === "print") {
+        const expectedInstanceId = url.searchParams.get("expectedInstanceId");
+        if (expectedInstanceId && expectedInstanceId !== instanceId) return route.fulfill({ status: 409, headers, json: { error: "Экземпляр агента изменился до отправки задания", job } });
+        printRequests.push({ jobId: job.id, printer: url.searchParams.get("printer"), instanceId });
+        job.status = agentMode === "simulation" ? "simulated" : "spooler_submitted";
+        job.message = agentMode === "simulation" ? "Симуляция: физической печати не было" : "Тестовый spooler принял заявку; физическая печать не выполнялась";
+        return route.fulfill({ headers, json: { job } });
+      }
       const copy = { ...job, id: `${job.id}:reprint:explicit`, parentId: job.id, status: "queued" }; jobs.set(copy.id, copy);
       return route.fulfill({ status: 201, headers, json: { job: copy } });
     }
@@ -87,7 +97,7 @@ async function openSandbox(page, viewport) {
   await page.goto("/");
   await page.locator("#shadow-session").selectOption(sessionId);
   await expect(page.getByRole("heading", { name: /Карта зала · 1 стол/ })).toBeVisible();
-  return { jobs, disconnect: () => { online = false; }, reconnect: () => { online = true; } };
+  return { jobs, printRequests, disconnect: () => { online = false; }, reconnect: () => { online = true; }, restartAgent: () => { instanceId = "mock-agent-instance-2"; } };
 }
 
 test("Shadow queue and seating events create unique tickets, preview, simulate print and explicit reprint", async ({ page }, testInfo) => {
@@ -134,4 +144,101 @@ test("agent interruption keeps the ticket locally and reconnect flushes the same
   expect([...sandbox.jobs.values()][0].id).toMatch(/event:\d+:waitlist$/);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => sandbox.jobs.size).toBe(1);
+});
+
+async function openAutoPrintSandbox(page) {
+  const sandbox = await openSandbox(page, { width: 1440, height: 900 }, { mode: "spooler" });
+  await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
+  await page.getByRole("button", { name: "Подключить" }).click();
+  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await page.getByLabel("Автоматически печатать только новые билеты").check();
+  await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
+  return sandbox;
+}
+
+test("turning automatic print OFF during delayed outbox submission cancels the print callback", async ({ page }) => {
+  const sandbox = await openSandbox(page, { width: 1440, height: 900 }, { mode: "spooler" });
+  await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
+  await page.getByRole("button", { name: "Подключить" }).click();
+  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await page.getByLabel("Автоматически печатать только новые билеты").check();
+
+  let release;
+  let seen;
+  const gate = new Promise(resolve => { release = resolve; });
+  const requestSeen = new Promise(resolve => { seen = resolve; });
+  let delayed = false;
+  await page.route("http://127.0.0.1:3917/api/jobs", async route => {
+    if (route.request().method() === "POST" && !delayed) {
+      delayed = true;
+      seen();
+      await gate;
+    }
+    await route.continue();
+  });
+  await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
+  await requestSeen;
+  await page.getByLabel("Автоматически печатать только новые билеты").uncheck();
+  release();
+  await expect.poll(() => sandbox.jobs.size).toBe(1);
+  await page.waitForTimeout(250);
+  expect(sandbox.printRequests).toHaveLength(0);
+});
+
+test("printer change during delayed preflight prevents automatic submission", async ({ page }) => {
+  const sandbox = await openAutoPrintSandbox(page);
+  let release;
+  let seen;
+  const gate = new Promise(resolve => { release = resolve; });
+  const requestSeen = new Promise(resolve => { seen = resolve; });
+  let delayed = false;
+  await page.route("http://127.0.0.1:3917/api/printers", async route => {
+    if (route.request().method() === "GET" && !delayed) { delayed = true; seen(); await gate; }
+    await route.continue();
+  });
+  // The ticket already exists in this fixture's outbox. Trigger a fresh synthetic event after interception.
+  await page.getByTestId("shadow-participant-2").getByRole("button", { name: "В физическую очередь" }).click();
+  await requestSeen;
+  await page.getByLabel("Принтер").selectOption("XP-365B");
+  release();
+  await page.waitForTimeout(250);
+  expect(sandbox.printRequests).toHaveLength(0);
+});
+
+test("agent restart during delayed preflight prevents submission to a new instance", async ({ page }) => {
+  const sandbox = await openAutoPrintSandbox(page);
+  let release;
+  let seen;
+  const gate = new Promise(resolve => { release = resolve; });
+  const requestSeen = new Promise(resolve => { seen = resolve; });
+  let delayed = false;
+  await page.route("http://127.0.0.1:3917/api/printers", async route => {
+    if (route.request().method() === "GET" && !delayed) { delayed = true; seen(); await gate; }
+    await route.continue();
+  });
+  await page.getByTestId("shadow-participant-2").getByRole("button", { name: "В физическую очередь" }).click();
+  await requestSeen;
+  sandbox.restartAgent();
+  release();
+  await page.waitForTimeout(250);
+  expect(sandbox.printRequests).toHaveLength(0);
+});
+
+test("disconnect during delayed preflight prevents automatic submission", async ({ page }) => {
+  const sandbox = await openAutoPrintSandbox(page);
+  let release;
+  let seen;
+  const gate = new Promise(resolve => { release = resolve; });
+  const requestSeen = new Promise(resolve => { seen = resolve; });
+  let delayed = false;
+  await page.route("http://127.0.0.1:3917/api/printers", async route => {
+    if (route.request().method() === "GET" && !delayed) { delayed = true; seen(); await gate; }
+    await route.continue();
+  });
+  await page.getByTestId("shadow-participant-2").getByRole("button", { name: "В физическую очередь" }).click();
+  await requestSeen;
+  sandbox.disconnect();
+  release();
+  await page.waitForTimeout(250);
+  expect(sandbox.printRequests).toHaveLength(0);
 });
