@@ -25,10 +25,12 @@ describe("winter avatar decoration", () => {
   it("adds a decorative hat without changing the avatar node", () => {
     const node = render(true);
     expect(node.querySelector("img")?.getAttribute("src")).toBe("/synthetic-avatar.webp");
-    expect(node.querySelector(".winter-avatar-hat-cone")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat-trim")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat-pompom")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat")?.getAttribute("aria-hidden")).toBe("true");
+    const hat = node.querySelector(".winter-avatar-hat");
+    expect(hat?.tagName).toBe("svg");
+    expect(hat?.querySelector('[id="winter-velvet"]')).not.toBeNull();
+    expect(hat?.querySelector('[id="winter-pom"]')).not.toBeNull();
+    expect(hat?.querySelectorAll("path").length).toBeGreaterThanOrEqual(7);
+    expect(hat?.getAttribute("aria-hidden")).toBe("true");
   });
   it("supports the div fallback child with valid block markup", () => {
     const node = document.createElement("div"); document.body.append(node);

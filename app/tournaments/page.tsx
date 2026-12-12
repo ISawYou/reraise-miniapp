@@ -21,6 +21,8 @@ import { LIST_ARTWORK_SIZE_CLASSNAME, TournamentVisual } from "@/components/tour
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
 import type { Player, RegistrationStatus, Tournament } from "@/types/domain";
+import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
+import { WinterGarland } from "@/components/winter-edition/winter-atmosphere";
 
 function CalendarIcon() {
   return (
@@ -141,6 +143,7 @@ function formatTournamentCountdown(date: string) {
 }
 
 export default function TournamentsPage() {
+  const winterAppearance = useWinterAppearance();
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null>(null);
   const [openTournaments, setOpenTournaments] = useState<Tournament[]>([]);
@@ -400,7 +403,7 @@ export default function TournamentsPage() {
       <Link
         key={tournament.id}
         href={`/tournaments/${tournament.id}`}
-        className={`relative block overflow-hidden rounded-[28px] border p-4 shadow-[0_18px_50px_rgba(0,0,0,0.32)] transition active:scale-[0.99] ${
+        className={`relative block overflow-hidden rounded-[28px] border p-4 shadow-[0_18px_50px_rgba(0,0,0,0.32)] transition active:scale-[0.99] ${winterAppearance.enabled && index === 0 ? "winter-featured-card" : ""} ${
           (tournament.is_final || tournament.tournament_type === "qualification_final")
             ? "border-red-500/25 bg-[radial-gradient(circle_at_top_left,rgba(153,27,27,0.22),transparent_32%),linear-gradient(145deg,#1c0a0c_0%,#0f0708_55%,#050405_100%)]"
             : "border-[#7f9b8c]/20 bg-[radial-gradient(circle_at_top_left,rgba(120,148,130,0.18),transparent_32%),linear-gradient(145deg,#122018_0%,#0b1210_58%,#050605_100%)]"
@@ -520,7 +523,7 @@ export default function TournamentsPage() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[radial-gradient(ellipse_80%_32%_at_50%_-5%,rgba(76,116,95,0.2),transparent_58%),linear-gradient(180deg,#09100d_0%,#090b0a_38%,#070707_100%)] px-4 py-6 pb-28 text-white">
+    <main className={`relative min-h-screen overflow-hidden bg-[radial-gradient(ellipse_80%_32%_at_50%_-5%,rgba(76,116,95,0.2),transparent_58%),linear-gradient(180deg,#09100d_0%,#090b0a_38%,#070707_100%)] px-4 py-6 pb-28 text-white ${winterAppearance.enabled ? "winter-premium-list" : ""}`}>
       <div
         aria-hidden="true"
         className="pointer-events-none fixed left-0 right-0 top-0 h-48 bg-[radial-gradient(ellipse_65%_45%_at_50%_0%,rgba(121,169,137,0.08),transparent_70%)]"
@@ -528,6 +531,7 @@ export default function TournamentsPage() {
 
       <div className="relative mx-auto max-w-md">
         <BackButton href="/" className="mb-4" />
+        {winterAppearance.garlands ? <WinterGarland /> : null}
 
         <h1 className="text-3xl font-bold tracking-tight text-white">Турниры</h1>
 
