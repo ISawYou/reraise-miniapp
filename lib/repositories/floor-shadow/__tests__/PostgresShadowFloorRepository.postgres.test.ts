@@ -25,6 +25,7 @@ const { POST: commandRoute } = await import("@/app/api/admin/floor-control/shado
 const { signSession } = await import("@/lib/telegram-web-session");
 let client: ReturnType<typeof postgres>;
 const actorId = randomUUID();
+const operatorId = randomUUID();
 const canonicalPlayerId = randomUUID();
 const dealerPlayerId = randomUUID();
 const canonicalTournamentId = randomUUID();
@@ -64,6 +65,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     process.env.RERAISE_SHADOW_FLOOR_ENABLED = "true";
     await h.db.insert(schema.players).values([
       { id: actorId, displayName: "Shadow Integration Admin", role: "admin" },
+      { id: operatorId, displayName: "Shadow Integration Operator", role: "operator" },
       { id: canonicalPlayerId, displayName: "Canonical Fixture Player", role: "player" },
       { id: dealerPlayerId, displayName: "Canonical Fixture Dealer", role: "player" },
     ]);
@@ -116,6 +118,40 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     for (const table of canonicalTables) expect(canonicalBefore[table].count, `${table} fixture must be non-empty`).toBeGreaterThan(0);
   });
   afterAll(async () => { if (client) { expect(await canonicalCounts()).toEqual(canonicalBefore); await client.end(); } });
+
+  it("enforces expiring session grants for Front Desk, Pit Boss and table-scoped Dealer", async () => {
+    const { grantAdminShadowStaffAccess, executeStaffShadowCommand, readDealerShadowTable } = await import("@/features/floor-shadow-staff");
+    const session = await newSession();
+    const added = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: session.revision });
+    h.cookie = signSession(operatorId);
+    await expect(executeStaffShadowCommand(session.sessionId, key(), { command: "simulate_arrival", expectedRevision: added.revision, participantId: added.participantId })).rejects.toMatchObject({ status: 403 });
+    h.cookie = signSession(actorId);
+    const frontGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: added.revision, targetActorId: operatorId, capability: "front_desk", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    h.cookie = signSession(operatorId);
+    const arrival = await executeStaffShadowCommand(session.sessionId, key(), { command: "simulate_arrival", expectedRevision: frontGrant.revision, participantId: added.participantId });
+    await expect(executeStaffShadowCommand(session.sessionId, key(), { command: "add_table", expectedRevision: arrival.revision })).rejects.toMatchObject({ status: 403 });
+    h.cookie = signSession(actorId);
+    await expect(grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: arrival.revision, targetActorId: operatorId, capability: "front_desk", grantId: key(), expiresAt: new Date(Date.now() - 1000).toISOString() })).rejects.toMatchObject({ status: 400 });
+    const pitGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: arrival.revision, targetActorId: operatorId, capability: "pit_boss", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    h.cookie = signSession(operatorId);
+    const extraTable = await executeStaffShadowCommand(session.sessionId, key(), { command: "add_table", expectedRevision: pitGrant.revision });
+    expect("tableNumber" in extraTable ? extraTable.tableNumber : null).toBe(6);
+    h.cookie = signSession(actorId);
+    const snapshot = await repo.readSession(session.sessionId);
+    const dealerGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: snapshot.session.revision, targetActorId: dealerPlayerId, capability: "dealer_view", grantId: key(), tableId: snapshot.tables[0].id, expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    h.cookie = signSession(dealerPlayerId);
+    const dealerView = await readDealerShadowTable(session.sessionId);
+    expect(dealerView.table.id).toBe(snapshot.tables[0].id);
+    expect(dealerView.table.seats).toHaveLength(10);
+    expect(dealerView.participants).toHaveLength(0);
+    expect(dealerView.capability).toBe("dealer_view");
+    h.cookie = signSession(actorId);
+    const revoked = await repo.revokeStaffAccess({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: dealerGrant.revision, grantId: frontGrant.grantId });
+    const allRevoked = await repo.revokeStaffAccess({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revoked.revision, grantId: pitGrant.grantId });
+    h.cookie = signSession(operatorId);
+    await expect(executeStaffShadowCommand(session.sessionId, key(), { command: "queue_participant", expectedRevision: allRevoked.revision, participantId: added.participantId })).rejects.toMatchObject({ status: 403 });
+    h.cookie = "";
+  });
 
   it("creates 5 tables at 46 seats, expands to 50, then permits additional tables", async () => {
     const session = await newSession();
