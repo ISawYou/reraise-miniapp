@@ -1,0 +1,4 @@
+import { NextResponse } from "next/server";
+import { revokeAdminShadowStaffAccess, ShadowFloorError } from "@/features/floor-shadow-staff";
+export const runtime = "nodejs";
+export async function DELETE(request: Request, context: { params: Promise<{ sessionId: string; grantId: string }> }) { try { const params = await context.params; const body = await request.json(); return NextResponse.json(await revokeAdminShadowStaffAccess({ ...params, expectedRevision: body.expectedRevision, idempotencyKey: request.headers.get("idempotency-key") ?? "" })); } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Не удалось отозвать доступ", code: error instanceof ShadowFloorError ? error.code : "SHADOW_ERROR" }, { status: error instanceof ShadowFloorError ? error.status : 500 }); } }
