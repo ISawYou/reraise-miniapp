@@ -70,7 +70,7 @@ async function capture(url, filename, scrollY = 0) {
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   const metrics = await send('Runtime.evaluate', {
-    expression: `JSON.stringify({viewport:innerWidth,document:document.documentElement.scrollWidth,height:innerHeight,scrollY,images:[...document.images].map(i=>({src:i.currentSrc||i.src,loaded:i.complete&&i.naturalWidth>0}))})`,
+    expression: `JSON.stringify({viewport:innerWidth,document:document.documentElement.scrollWidth,height:innerHeight,scrollY,images:[...document.images].map(i=>{const src=i.currentSrc||i.src;const url=new URL(src);return{src:url.hostname==='127.0.0.1'?url.pathname:src,loaded:i.complete&&i.naturalWidth>0}})})`,
     returnByValue: true,
   });
   const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, fromSurface: true });
