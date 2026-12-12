@@ -16,8 +16,10 @@ function getCanonicalApplicationOrigin(request: NextRequest): string | null {
     }
   }
 
-  // Local development and isolated tests may not have a public app URL.
-  // Production deploys require NEXT_PUBLIC_APP_URL (validated by deploy.yml).
+  // Only local development and isolated tests may fall back to request.url.
+  // Production logout fails closed if the canonical public URL is missing.
+  if (process.env.NODE_ENV === "production") return null;
+
   try {
     return new URL(request.url).origin;
   } catch {
@@ -26,14 +28,15 @@ function getCanonicalApplicationOrigin(request: NextRequest): string | null {
 }
 
 function isSameOriginLogout(request: NextRequest): boolean {
+  const canonicalOrigin = getCanonicalApplicationOrigin(request);
+  if (!canonicalOrigin) return false;
+
   const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
   if (fetchSite === "cross-site" || fetchSite === "same-site") return false;
 
   const origin = request.headers.get("origin");
-  const canonicalOrigin = getCanonicalApplicationOrigin(request);
 
   if (origin !== null) {
-    if (!canonicalOrigin) return false;
     try {
       const parsed = new URL(origin);
       return parsed.origin === origin.trim() && parsed.origin === canonicalOrigin;
