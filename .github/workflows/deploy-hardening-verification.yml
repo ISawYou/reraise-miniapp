@@ -1,0 +1,25 @@
+name: Deploy hardening verification
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/deploy.yml
+      - .github/workflows/deploy-hardening-verification.yml
+      - scripts/deploy-production.sh
+      - scripts/test-deploy-production.py
+  push:
+    branches: [ops/deploy-runtime-hardening]
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-deploy-scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: bash -n scripts/deploy-production.sh
+      - name: Simulate failed, timed-out, and interrupted recreation
+        run: python3 scripts/test-deploy-production.py
