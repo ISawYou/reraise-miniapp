@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   playerId: "p1",
   viewer: { id: "p1", is_blocked: false },
-  detectTelegramMiniAppContext: vi.fn(),
+  isTelegramMiniAppContext: vi.fn(),
   subscribeToTelegramContext: vi.fn(),
   resolveCurrentPlayer: vi.fn(),
   invalidateCurrentPlayerCache: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("@/lib/client-request", () => ({ fetchAdminJson: mocks.fetchAdminJson, g
 vi.mock("@/lib/follows-client", () => ({ fetchFollowSummary: mocks.fetchFollowSummary, followPlayerRequest: vi.fn(), unfollowPlayerRequest: vi.fn() }));
 vi.mock("@/lib/player-avatar-client", () => ({ uploadPlayerAvatar: vi.fn() }));
 vi.mock("@/lib/telegram", () => ({
-  detectTelegramMiniAppContext: mocks.detectTelegramMiniAppContext,
+  isTelegramMiniAppContext: mocks.isTelegramMiniAppContext,
   subscribeToTelegramContext: mocks.subscribeToTelegramContext,
 }));
 vi.mock("@/lib/activity-client", () => ({ logEvent: vi.fn() }));
@@ -89,7 +89,7 @@ beforeEach(() => {
   mocks.playerId = "p1";
   mocks.viewer = { id: "p1", is_blocked: false };
   mocks.resolveCurrentPlayer.mockReset().mockResolvedValue(mocks.viewer);
-  mocks.detectTelegramMiniAppContext.mockReset().mockResolvedValue(false);
+  mocks.isTelegramMiniAppContext.mockReset().mockReturnValue(false);
   mocks.subscribeToTelegramContext.mockReset().mockImplementation(() => vi.fn());
   mocks.fetchAdminJson.mockReset().mockResolvedValue({ pending_invitations: [], pending_outgoing_join_requests: [] });
   mocks.getAdminHeaders.mockReset().mockResolvedValue({});
@@ -125,19 +125,19 @@ describe("profile logout visibility", () => {
     expect(container.querySelector('[data-testid="logout-open"]')).toBeNull();
   });
 
-  it("keeps logout hidden when delayed Telegram SDK detection resolves Mini App", async () => {
-    mocks.detectTelegramMiniAppContext.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(true), 5)));
+  it("keeps logout hidden in a Telegram Mini App", async () => {
+    mocks.isTelegramMiniAppContext.mockReturnValue(true);
     await renderPage();
     expect(container.querySelector('[data-testid="logout-open"]')).toBeNull();
   });
 
-  it("hides an already visible logout when Telegram signals late after a web timeout", async () => {
+  it("hides an already visible logout when a late Telegram signal arrives", async () => {
     let signal: (() => void) | undefined;
     mocks.subscribeToTelegramContext.mockImplementation((listener: () => void) => {
       signal = listener;
       return vi.fn();
     });
-    mocks.detectTelegramMiniAppContext.mockResolvedValue(false);
+    mocks.isTelegramMiniAppContext.mockReturnValue(false);
 
     await renderPage();
     expect(container.querySelector('[data-testid="logout-open"]')).not.toBeNull();
