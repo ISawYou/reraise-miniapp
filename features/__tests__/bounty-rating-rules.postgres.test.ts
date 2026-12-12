@@ -16,7 +16,9 @@ if (url) {
   }
 }
 const entries = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8")).entries as Array<{idx:number;tag:string;when:number}>;
-const current = entries.filter(entry => !["0049_bounty_rating_rules_v1", "0050_audited_bounty_rule_transition"].includes(entry.tag));
+const targetMigrationTags = ["0049_bounty_rating_rules_v1", "0050_audited_bounty_rule_transition"];
+const targetStartIndex = entries.findIndex(entry => entry.tag === targetMigrationTags[0]);
+const historicalPrefix = targetStartIndex < 0 ? [] : entries.slice(0, targetStartIndex);
 const tid = randomUUID(), pid = randomUUID(), actor = randomUUID();
 let client: ReturnType<typeof postgres>;
 let folder: string;
@@ -28,10 +30,15 @@ describe.runIf(!!url)("Bounty rating rules migration on disposable PostgreSQL", 
     process.env.ENABLE_BOUNTY_RATING_REBALANCE_V1 = "true";
     client = postgres(url!, { max: 4, prepare: false, onnotice: () => {} });
     await client.unsafe("DROP SCHEMA public CASCADE; CREATE SCHEMA public; DROP SCHEMA IF EXISTS drizzle CASCADE;");
+    if (targetStartIndex < 0) throw new Error(`Missing target migration ${targetMigrationTags[0]}`);
+    if (entries.some((entry, index) => index > 0 && entry.idx <= entries[index - 1].idx)) throw new Error("Migration journal indexes must be strictly ordered");
+    expect(entries.slice(targetStartIndex, targetStartIndex + targetMigrationTags.length).map(entry => entry.tag)).toEqual(targetMigrationTags);
+    const firstTargetIndex = entries[targetStartIndex].idx;
+    expect(entries.slice(targetStartIndex, targetStartIndex + targetMigrationTags.length).map(entry => entry.idx)).toEqual(targetMigrationTags.map((_, index) => firstTargetIndex + index));
     folder = mkdtempSync(path.join(tmpdir(), "reraise-bounty-rules-prefix-"));
     mkdirSync(path.join(folder, "meta"));
-    writeFileSync(path.join(folder, "meta/_journal.json"), JSON.stringify({ ...JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8")), entries: current }));
-    for (const entry of current) symlinkSync(path.resolve("lib/db/migrations", `${entry.tag}.sql`), path.join(folder, `${entry.tag}.sql`));
+    writeFileSync(path.join(folder, "meta/_journal.json"), JSON.stringify({ ...JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8")), entries: historicalPrefix }));
+    for (const entry of historicalPrefix) symlinkSync(path.resolve("lib/db/migrations", `${entry.tag}.sql`), path.join(folder, `${entry.tag}.sql`));
     await migrate(drizzle(client), { migrationsFolder: folder });
     await client`insert into players(id,display_name) values (${pid},'Historical sentinel'),(${actor},'Staff sentinel')`;
     await client`insert into tournaments(id,title,kind,status,start_at,max_players,tournament_type,rating_formula_version) values (${tid},'Historical Bounty','free','completed','2026-01-01',46,'progressive_knockout','v2')`;
@@ -54,8 +61,12 @@ describe.runIf(!!url)("Bounty rating rules migration on disposable PostgreSQL", 
     expect(await client`select scoring_rules_version from tournaments where id=${tid}`).toEqual([{ scoring_rules_version: "current" }]);
     const chain = await client`select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id`;
     expect(chain.slice(0, prefix.length)).toEqual(prefix);
-    expect(chain.at(-2)?.hash).toBe(createHash("sha256").update(readFileSync("lib/db/migrations/0049_bounty_rating_rules_v1.sql")).digest("hex"));
-    expect(chain.at(-1)?.hash).toBe(createHash("sha256").update(readFileSync("lib/db/migrations/0050_audited_bounty_rule_transition.sql")).digest("hex"));
+    const expectedHashes = entries.map(entry => createHash("sha256").update(readFileSync(`lib/db/migrations/${entry.tag}.sql`)).digest("hex"));
+    expect(chain.map(migration => migration.hash)).toEqual(expectedHashes);
+    for (const tag of targetMigrationTags) {
+      const journalIndex = entries.findIndex(entry => entry.tag === tag);
+      expect(chain[journalIndex]?.hash).toBe(expectedHashes[journalIndex]);
+    }
     expect(await client`select to_regclass('public.tournament_late_registration') as table_name`).toMatchObject([{ table_name: "tournament_late_registration" }]);
     const tournament = randomUUID(), player = randomUUID();
     await client`insert into players(id,display_name) values (${player},'New version sentinel')`;

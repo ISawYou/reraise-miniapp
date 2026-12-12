@@ -100,32 +100,71 @@ jobs:
         run: |
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
-      - name: Verify optional additive 0050, preserved migration hashes and full disposable chain
+      - name: Verify strictly additive migrations, preserved published hashes and full disposable chain
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git diff --name-only "${PR_BASE_SHA}...HEAD" -- lib/db/migrations | sort > /tmp/changed-migrations
-          cat > /tmp/expected-migrations <<'EOF'
-          lib/db/migrations/0050_audited_bounty_rule_transition.sql
-          lib/db/migrations/meta/0050_snapshot.json
-          lib/db/migrations/meta/_journal.json
-          EOF
-          if [ -s /tmp/changed-migrations ]; then
-            diff -u /tmp/expected-migrations /tmp/changed-migrations
-          else
-            echo "Runtime-only rating PR: no migration files changed."
-          fi
-          node --input-type=module <<'NODE'
+          cat > "$RUNNER_TEMP/verify-migration-diff.mjs" <<'NODE'
           import { execFileSync } from "node:child_process";
           import { createHash } from "node:crypto";
+          import { existsSync, readFileSync } from "node:fs";
           const base = process.env.PR_BASE_SHA;
-          const files = execFileSync("git", ["ls-tree", "-r", "--name-only", base, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).filter(path => !path.endsWith("meta/_journal.json"));
-          for (const path of files) {
-            const oldFile = execFileSync("git", ["show", `${base}:${path}`]);
-            const newFile = execFileSync("git", ["show", `HEAD:${path}`]);
-            if (createHash("sha256").update(oldFile).digest("hex") !== createHash("sha256").update(newFile).digest("hex")) throw new Error(`Historical migration changed: ${path}`);
+          const journalPath = "lib/db/migrations/meta/_journal.json";
+          const baseJournal = JSON.parse(execFileSync("git", ["show", `${base}:${journalPath}`], { encoding: "utf8" }));
+          const headJournal = JSON.parse(readFileSync(journalPath, "utf8"));
+          const baseEntries = baseJournal.entries;
+          const headEntries = headJournal.entries;
+          const fail = message => { throw new Error(`Migration safety check failed: ${message}`); };
+          const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+          if (headEntries.length < baseEntries.length) fail("journal entries were removed");
+          if (JSON.stringify(headEntries.slice(0, baseEntries.length)) !== JSON.stringify(baseEntries)) fail("published journal prefix changed");
+          for (const [index, entry] of headEntries.entries()) if (index > 0 && entry.idx <= headEntries[index - 1].idx) fail(`journal index ${entry.idx} is not ordered at position ${index}`);
+          for (const [index, entry] of headEntries.entries()) {
+            if (!Number.isFinite(entry.when) || (index > 0 && entry.when <= headEntries[index - 1].when)) fail(`journal timestamp for ${entry.tag} is not strictly increasing`);
           }
+          if (new Set(headEntries.map(entry => entry.tag)).size !== headEntries.length) fail("journal contains duplicate tags");
+
+          const publishedFiles = execFileSync("git", ["ls-tree", "-r", "--name-only", base, "--", "lib/db/migrations"], { encoding: "utf8" })
+            .trim().split("\n").filter(Boolean).filter(file => file !== journalPath);
+          for (const file of publishedFiles) {
+            if (!existsSync(file)) fail(`published migration artifact was deleted: ${file}`);
+            const before = execFileSync("git", ["show", `${base}:${file}`]);
+            const after = readFileSync(file);
+            if (digest(before) !== digest(after)) fail(`published migration SQL/snapshot changed: ${file}`);
+          }
+
+          const appended = headEntries.slice(baseEntries.length);
+          for (const [offset, entry] of appended.entries()) {
+            const expectedIndex = (baseEntries.at(-1)?.idx ?? -1) + offset + 1;
+            if (entry.idx !== expectedIndex) fail(`new migration ${entry.tag} index ${entry.idx} is not the next contiguous index ${expectedIndex}`);
+          }
+          const expectedAdded = [];
+          let previousSnapshotId = null;
+          const publishedSnapshotPaths = new Set(publishedFiles.filter(file => /^lib\/db\/migrations\/meta\/\d{4}_snapshot\.json$/.test(file)));
+          const previousSnapshotEntry = [...baseEntries].reverse().find(entry => publishedSnapshotPaths.has(`lib/db/migrations/meta/${entry.tag.slice(0, 4)}_snapshot.json`));
+          if (previousSnapshotEntry) {
+            const previousSnapshotPath = `lib/db/migrations/meta/${previousSnapshotEntry.tag.slice(0, 4)}_snapshot.json`;
+            previousSnapshotId = JSON.parse(execFileSync("git", ["show", `${base}:${previousSnapshotPath}`], { encoding: "utf8" })).id;
+          }
+          const publishedSnapshotIds = new Set([...publishedSnapshotPaths].map(snapshotPath =>
+            JSON.parse(execFileSync("git", ["show", `${base}:${snapshotPath}`], { encoding: "utf8" })).id));
+          for (const entry of appended) {
+            const sqlFile = `lib/db/migrations/${entry.tag}.sql`;
+            const snapshotFile = `lib/db/migrations/meta/${entry.tag.slice(0, 4)}_snapshot.json`;
+            if (!existsSync(sqlFile) || !existsSync(snapshotFile)) fail(`missing SQL or snapshot for ${entry.tag}`);
+            expectedAdded.push(sqlFile, snapshotFile);
+            const snapshot = JSON.parse(readFileSync(snapshotFile, "utf8"));
+            if (!snapshot.id || publishedSnapshotIds.has(snapshot.id)) fail(`invalid or duplicate snapshot id for ${entry.tag}`);
+            if (snapshot.prevId !== previousSnapshotId) fail(`snapshot ancestry mismatch for ${entry.tag}`);
+            publishedSnapshotIds.add(snapshot.id);
+            previousSnapshotId = snapshot.id;
+          }
+          if (appended.length) expectedAdded.push(journalPath);
+          const changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).sort();
+          if (JSON.stringify(changed) !== JSON.stringify(expectedAdded.sort())) fail(`migration diff is not exactly appended SQL/snapshots/journal: ${changed.join(", ") || "<empty>"}`);
+          console.log(`PASS: ${baseEntries.length} published entries preserved; ${appended.length} strictly additive migrations validated.`);
           NODE
+          node "$RUNNER_TEMP/verify-migration-diff.mjs"
           test "$(sha256sum lib/db/migrations/0049_bounty_rating_rules_v1.sql | cut -d ' ' -f1)" = \
             "ddc149c9a7585dce21f9c0f11da912922420aa74e7741093ae6cd0007b975735"
           npm run db:migrate
@@ -141,10 +180,9 @@ jobs:
             const [column] = await sql`SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='tournaments' AND column_name='scoring_rules_version'`;
             if (!column || !String(column.column_default).includes("current")) throw new Error("Scoring rules migration default is not current");
             const applied = await sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY created_at,id`;
-            const tags = journal.entries.map(entry => entry.tag);
-            const hashes = tags.map(tag => createHash("sha256").update(readFileSync(`lib/db/migrations/${tag}.sql`)).digest("hex"));
-            if (JSON.stringify(applied.map(x => x.hash)) !== JSON.stringify(hashes)) throw new Error("Migration hashes differ from the journal files");
-            console.log(`PASS: ${count.count} migrations from main; 0049 scoring defaults current; migration hashes match.`);
+            const hashes = journal.entries.map(entry => createHash("sha256").update(readFileSync(`lib/db/migrations/${entry.tag}.sql`)).digest("hex"));
+            if (JSON.stringify(applied.map(row => row.hash)) !== JSON.stringify(hashes)) throw new Error("Applied migration hashes differ from the complete journal chain");
+            console.log(`PASS: full ${count.count}-migration chain applied and every hash matches the journal.`);
           } finally { await sql.end(); }
           NODE
           npx drizzle-kit check

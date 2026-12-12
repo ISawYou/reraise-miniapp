@@ -51,6 +51,8 @@ describe("ProfileLogout", () => {
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="logout-open"]')!.click());
     expect(container.textContent).toContain("Выйти из аккаунта?");
+    expect(container.textContent).toContain("снова войти по email");
+    expect(container.textContent).not.toContain("через Telegram");
     await act(async () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Отмена")!.click());
     expect(container.querySelector('[role="dialog"]')).toBeNull();
 

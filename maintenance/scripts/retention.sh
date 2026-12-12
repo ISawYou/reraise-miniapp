@@ -246,6 +246,16 @@ process_project() {
 
   section "PROJECT: $key"
 
+  # An interrupted re-raise deploy can leave its previous healthy image
+  # needed for recovery even when the current container is running again.
+  # The deploy and maintenance workflows share the production lock, while
+  # this persistent marker protects the interval after a cancelled run.
+  if [ "$key" = reraise ] && [ -f "${RERAISE_RECOVERY_MARKER:-/opt/reraise/.deploy-recovery-image}" ]; then
+    echo "WARNING: re-raise deployment recovery is pending -- skipping its image retention entirely." >&2
+    SUMMARY_ROWS+=("$key|SKIPPED (recovery pending)|-|-|-|-")
+    return
+  fi
+
   if ! docker inspect "$container" >/dev/null 2>&1; then
     echo "WARNING: container '$container' not found on this host -- skipping $key entirely (no destructive action taken)." >&2
     SUMMARY_ROWS+=("$key|SKIPPED (container not found)|-|-|-|-")
