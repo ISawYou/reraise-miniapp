@@ -58,6 +58,25 @@ URL: <http://127.0.0.1:3031/admin/floor-control/shadow>
 
 Изменения применяются только к synthetic Shadow-сессии. LIVE-режима, входа в настоящий турнир, live seating и печати из этой страницы нет.
 
+## Интегрированная песочница с четырьмя ролями
+
+Для раздельных локальных браузерных сессий Super Admin, Front Desk, Pit Boss и Dealer используйте отдельную disposable БД и команду:
+
+```sh
+export DATABASE_URL="postgres://floor_sandbox@127.0.0.1:55432/reraise_floor_dev"
+export DATABASE_PROVIDER=postgres
+npm run floor:shadow:integrated-sandbox
+```
+
+Команда принимает только loopback URL к БД с именем `dev`, `test` или `sandbox`, создаёт 45 синтетических участников, локальные staff-аккаунты и истекающие через 8 часов grants. Dealer получает доступ только к одному назначенному столу. Откроется один Chromium с четырьмя отдельными подписанными контекстами (не production/Telegram-сессиями):
+
+- Super Admin: `http://127.0.0.1:3032/admin/floor-control/shadow`
+- Front Desk: `http://127.0.0.1:3032/admin/floor-control/shadow/staff`
+- Pit Boss: `http://127.0.0.1:3032/admin/floor-control/shadow/staff`
+- Dealer: `http://127.0.0.1:3032/dealer/shadow-floor`
+
+Скрипт сохраняет отдельные desktop/mobile PNG в `artifacts/floor-shadow-sandbox/`. Закройте Chromium для остановки сервера. Это локальная функциональная демонстрация; сценарии авторизации и изоляции дополнительно выполняются в disposable PostgreSQL GitHub Actions. Не переносите локальные grants или данные в рабочие турниры.
+
 ## Следующие изолированные этапы
 
 1. **Print agent/jobs:** локальный агент, устойчивый job ID, очередь, повтор, статусы `pending/queued/confirmed/unknown`; печать не должна менять результат посадки.

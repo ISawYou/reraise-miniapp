@@ -14,6 +14,7 @@
     "db:studio": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs studio",
     "floor:shadow:sandbox": "node scripts/floor-shadow-local-sandbox.mjs",
     "floor:shadow:print-sandbox": "node scripts/floor-print-sandbox.mjs",
+    "floor:shadow:integrated-sandbox": "node scripts/floor-shadow-integrated-sandbox.mjs",
     "floor:print-agent": "node scripts/floor-print-agent.mjs",
     "test:floor-print-agent": "node --test scripts/__tests__/floor-print-agent.test.mjs",
     "backfill:postgres": "node --env-file-if-exists=.env.local scripts/backfill-postgres.mjs",

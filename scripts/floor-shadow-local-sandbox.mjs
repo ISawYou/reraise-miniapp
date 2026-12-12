@@ -29,6 +29,7 @@ readLocalEnv();
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("Set DATABASE_URL for a disposable local sandbox DB first.");
 const sandboxPort = Number(process.env.FLOOR_SHADOW_SANDBOX_PORT || "3031");
+const integratedStaffMode = process.env.FLOOR_SHADOW_SANDBOX_STAFF === "true";
 if (!Number.isInteger(sandboxPort) || sandboxPort < 1024 || sandboxPort > 65535) throw new Error("FLOOR_SHADOW_SANDBOX_PORT must be a local TCP port from 1024 through 65535.");
 const parsedUrl = new URL(databaseUrl);
 if (!new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(parsedUrl.hostname) || !/(dev|test|sandbox)/i.test(parsedUrl.pathname)) {
@@ -37,6 +38,11 @@ if (!new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(parsedUrl.hostname)
 
 const sql = postgres(databaseUrl, { max: 1 });
 const actorId = randomUUID();
+const staffActors = integratedStaffMode ? [
+  { id: randomUUID(), displayName: "SYNTHETIC FRONT DESK", role: "operator" },
+  { id: randomUUID(), displayName: "SYNTHETIC PIT BOSS", role: "operator" },
+  { id: randomUUID(), displayName: "SYNTHETIC DEALER", role: "player" },
+] : [];
 const sessionSecret = randomBytes(32).toString("hex");
 let server;
 let browser;
@@ -44,6 +50,12 @@ try {
   const [schema] = await sql`SELECT to_regclass('public.floor_shadow_sessions') AS sessions`;
   if (!schema?.sessions) throw new Error("Shadow schema is missing. Apply the repository migrations to this disposable local DB first.");
   await sql`INSERT INTO players (id, display_name, role) VALUES (${actorId}, 'SYNTHETIC FLOOR ADMIN', 'admin') ON CONFLICT (id) DO NOTHING`;
+  if (integratedStaffMode) {
+    for (const staff of staffActors) {
+      await sql`INSERT INTO players (id, display_name, role) VALUES (${staff.id}, ${staff.displayName}, ${staff.role}) ON CONFLICT (id) DO NOTHING`;
+    }
+    await sql`INSERT INTO dealer_profiles (player_id, is_active, hourly_rate_rub) VALUES (${staffActors[2].id}, true, 0) ON CONFLICT (player_id) DO UPDATE SET is_active = true`;
+  }
 
   const env = {
     PATH: process.env.PATH,
@@ -75,8 +87,11 @@ try {
 
   browser = await chromium.launch({ headless: false });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const signature = createHmac("sha256", sessionSecret).update(actorId).digest("hex");
-  await context.addCookies([{ name: "reraise_session", value: `${actorId}.${signature}`, url: baseUrl, httpOnly: true, secure: false, sameSite: "Lax" }]);
+  async function addActorCookie(browserContext, id) {
+    const signature = createHmac("sha256", sessionSecret).update(id).digest("hex");
+    await browserContext.addCookies([{ name: "reraise_session", value: `${id}.${signature}`, url: baseUrl, httpOnly: true, secure: false, sameSite: "Lax" }]);
+  }
+  await addActorCookie(context, actorId);
   const page = await context.newPage();
 
   async function post(url, body, key) {
@@ -107,6 +122,25 @@ try {
     const seated = await post(`${sessionUrl}/commands`, { command: "seat_next", expectedRevision: revision, ...freeSeat }, `sandbox-seat-${index + 1}-${Date.now()}`);
     revision = seated.revision;
   }
+  if (integratedStaffMode) {
+    const currentResponse = await page.request.get(`${baseUrl}${sessionUrl}`);
+    if (!currentResponse.ok()) throw new Error("Unable to read the synthetic session before granting local staff roles.");
+    const current = await currentResponse.json();
+    const grants = [
+      { actor: staffActors[0], capability: "front_desk", tableId: null },
+      { actor: staffActors[1], capability: "pit_boss", tableId: null },
+      { actor: staffActors[2], capability: "dealer_view", tableId: current.tables[0].id },
+    ];
+    for (const [index, grant] of grants.entries()) {
+      const response = await page.request.post(`${baseUrl}/api/admin/floor-control/shadow/staff-grants`, {
+        headers: { "content-type": "application/json", "idempotency-key": `local-integrated-grant-${index}-${Date.now()}` },
+        data: { sessionId: session.sessionId, expectedRevision: revision, targetActorId: grant.actor.id, capability: grant.capability, tableId: grant.tableId, grantId: randomUUID(), expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString() },
+      });
+      const result = await response.json();
+      if (!response.ok()) throw new Error(`Unable to create local ${grant.capability} access: ${result.error ?? response.status()}`);
+      revision = result.revision;
+    }
+  }
   await page.goto(`${baseUrl}/admin/floor-control/shadow`);
   await page.locator("#shadow-session").selectOption(session.sessionId);
   await page.getByRole("heading", { name: /Карта зала · 5 столов/ }).waitFor({ state: "visible", timeout: 30_000 });
@@ -117,6 +151,39 @@ try {
   await page.screenshot({ path: `${screenshotDirectory}/floor-shadow-390x844.png`, fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   console.log(`Authenticated synthetic sandbox: ${baseUrl}/admin/floor-control/shadow`);
+  if (integratedStaffMode) {
+    const staffRoutes = [
+      { actor: staffActors[0], route: "/admin/floor-control/shadow/staff", name: "Front Desk" },
+      { actor: staffActors[1], route: "/admin/floor-control/shadow/staff", name: "Pit Boss" },
+      { actor: staffActors[2], route: "/dealer/shadow-floor", name: "Dealer" },
+    ];
+    for (const staff of staffRoutes) {
+      const staffContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      await addActorCookie(staffContext, staff.actor.id);
+      const staffPage = await staffContext.newPage();
+      await staffPage.goto(`${baseUrl}${staff.route}`);
+      await staffPage.waitForLoadState("domcontentloaded");
+      if (staff.name === "Dealer") await staffPage.getByRole("heading", { name: "Дилер · назначенный стол" }).waitFor({ state: "visible", timeout: 30_000 });
+      else await staffPage.getByRole("heading", { name: "Front Desk / Pit Boss" }).waitFor({ state: "visible", timeout: 30_000 });
+      if (staff.name === "Dealer") {
+        try {
+          await staffPage.locator("main section h2").waitFor({ state: "visible", timeout: 30_000 });
+        } catch {
+          const error = await staffPage.getByRole("alert").textContent().catch(() => "назначенный стол не загрузился");
+          throw new Error(`Dealer sandbox did not load its scoped table: ${error}`);
+        }
+      } else {
+        await staffPage.getByText("TEST Player 001", { exact: true }).first().waitFor({ state: "visible", timeout: 30_000 });
+        if (staff.name === "Pit Boss") await staffPage.getByRole("region", { name: "Синтетический журнал PKO" }).waitFor({ state: "visible" });
+      }
+      const screenshotName = staff.name.toLowerCase().replaceAll(" ", "-");
+      await staffPage.screenshot({ path: `${screenshotDirectory}/floor-shadow-${screenshotName}-1440x1000.png`, fullPage: true });
+      await staffPage.setViewportSize({ width: 390, height: 844 });
+      await staffPage.screenshot({ path: `${screenshotDirectory}/floor-shadow-${screenshotName}-390x844.png`, fullPage: true });
+      console.log(`${staff.name} session: ${baseUrl}${staff.route} (synthetic identity ${staff.actor.displayName})`);
+    }
+    console.log("Separate signed browser contexts are open for Super Admin, Front Desk, Pit Boss and Dealer. Close Chromium to stop the sandbox.");
+  }
   console.log(`Session: ${session.sessionId} (45 synthetic players; 40 seated, remaining FIFO queue)`);
   console.log(`Screenshots saved under ${screenshotDirectory}`);
   console.log("Close the Chromium window to stop the local server.");
