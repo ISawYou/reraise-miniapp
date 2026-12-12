@@ -38,6 +38,13 @@ beforeEach(() => {
 });
 
 describe("GET /api/auth/me -- canonical resolution", () => {
+  it("returns unauthenticated after the browser has removed the logout cookie", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/auth/me"));
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "No session" });
+  });
+
   it("an unmerged player resolves to itself (unchanged behavior)", async () => {
     mocks.findById.mockImplementation(async (id: string) => player(id));
 
