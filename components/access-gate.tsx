@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { resolveCurrentPlayer, subscribeToAuthState } from "@/lib/current-player";
+import { reloadAfterBackForwardCacheRestore } from "@/lib/page-lifecycle";
 import { usePathname } from "next/navigation";
 import { BlockedScreen } from "@/components/blocked-screen";
 
@@ -34,6 +35,14 @@ export function AccessGate({ children }: AccessGateProps) {
     }),
     [],
   );
+
+  useEffect(() => {
+    // A back/forward cache restore keeps the old JS heap and authenticated
+    // page state alive. Reload it so session-backed routes bootstrap again
+    // from the current cookie instead of showing the pre-logout snapshot.
+    window.addEventListener("pageshow", reloadAfterBackForwardCacheRestore);
+    return () => window.removeEventListener("pageshow", reloadAfterBackForwardCacheRestore);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

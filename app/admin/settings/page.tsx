@@ -1,7 +1,7 @@
 "use client";
 
 import { BackButton } from "@/components/ui/back-button";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { resolveCurrentPlayer } from "@/lib/current-player";
 import { getTelegramInitData } from "@/lib/telegram";
 import {
@@ -10,6 +10,7 @@ import {
   TG_DEBUG_VISUAL_STORAGE_KEY,
 } from "@/components/telegram-debug-overlay";
 import type { Player } from "@/types/domain";
+import { DEFAULT_SEASONAL_APPEARANCE, type SeasonalAppearance } from "@/config/seasonal-appearance";
 
 export default function AdminSettingsPage() {
   const [player, setPlayer] = useState<Player | null>(null);
@@ -22,6 +23,13 @@ export default function AdminSettingsPage() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [tgDebugEnabled, setTgDebugEnabled] = useState(false);
   const [tgDebugVisualEnabled, setTgDebugVisualEnabled] = useState(false);
+  const [seasonal, setSeasonal] = useState<SeasonalAppearance>(DEFAULT_SEASONAL_APPEARANCE);
+  const [seasonalEffective, setSeasonalEffective] = useState(false);
+  const [seasonalForcedOff, setSeasonalForcedOff] = useState(false);
+  const [seasonalLoaded, setSeasonalLoaded] = useState(false);
+  const [seasonalLoading, setSeasonalLoading] = useState(true);
+  const [seasonalError, setSeasonalError] = useState<string | null>(null);
+  const [seasonalSaved, setSeasonalSaved] = useState(false);
 
   useEffect(() => {
     try {
@@ -32,6 +40,34 @@ export default function AdminSettingsPage() {
     }
   }, []);
 
+  const fetchSeasonalSettings = useCallback(async () => {
+    const initData = await getTelegramInitData();
+    const response = await fetch("/api/admin/settings", {
+      cache: "no-store",
+      headers: initData ? { "x-telegram-init-data": initData } : undefined,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error ?? "Не удалось загрузить оформление");
+    return body as { settings?: SeasonalAppearance; enabled?: boolean; forcedOff?: boolean };
+  }, []);
+
+  const applySeasonalSettings = useCallback((data: { settings?: SeasonalAppearance; enabled?: boolean; forcedOff?: boolean }) => {
+    setSeasonal(data.settings ?? DEFAULT_SEASONAL_APPEARANCE);
+    setSeasonalEffective(data.enabled === true);
+    setSeasonalForcedOff(data.forcedOff === true);
+    setSeasonalLoaded(true);
+    setSeasonalError(null);
+  }, []);
+
+  const loadSeasonalSettings = useCallback(async () => {
+    setSeasonalLoading(true);
+    setSeasonalError(null);
+    setSeasonalLoaded(false);
+    try { applySeasonalSettings(await fetchSeasonalSettings()); }
+    catch (error) { setSeasonalError(error instanceof Error ? error.message : "Не удалось загрузить оформление"); }
+    finally { setSeasonalLoading(false); }
+  }, [applySeasonalSettings, fetchSeasonalSettings]);
+
   useEffect(() => {
     async function load() {
       try {
@@ -39,7 +75,7 @@ export default function AdminSettingsPage() {
         setPlayer(ensuredPlayer);
 
         if (ensuredPlayer.role === "admin") {
-          const res = await fetch("/api/settings");
+          const [res] = await Promise.all([fetch("/api/settings")]);
           if (res.ok) {
             const data = (await res.json()) as {
               show_email_link_prompt?: boolean;
@@ -50,6 +86,7 @@ export default function AdminSettingsPage() {
             setIncludeAdminActivity(data.include_admin_activity === true);
             setAutomaticAchievementsEnabled(data.automatic_achievements_enabled === true);
           }
+          await loadSeasonalSettings();
         }
       } catch (error) {
         console.error("Settings load error:", error);
@@ -59,7 +96,7 @@ export default function AdminSettingsPage() {
     }
 
     load();
-  }, []);
+  }, [loadSeasonalSettings]);
 
   function handleToggleTgDebug() {
     const next = !tgDebugEnabled;
@@ -157,6 +194,21 @@ export default function AdminSettingsPage() {
     }
   }
 
+  async function saveSeasonal(next: SeasonalAppearance) {
+    if (!seasonalLoaded || seasonalLoading) return;
+    setSettingsLoading(true); setSeasonalError(null); setSeasonalSaved(false);
+    try {
+      const initData = await getTelegramInitData();
+      const res = await fetch("/api/admin/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "x-telegram-init-data": initData }, body: JSON.stringify({ seasonal_appearance: next }) });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Не удалось сохранить настройки");
+      setSeasonalLoading(true);
+      applySeasonalSettings(await fetchSeasonalSettings());
+      setSeasonalSaved(true);
+    } catch (error) { setSeasonalLoaded(false); setSeasonalError(error instanceof Error ? error.message : "Ошибка сохранения"); }
+    finally { setSeasonalLoading(false); setSettingsLoading(false); }
+  }
+
   if (!accessChecked) {
     return (
       <main className="min-h-screen bg-black px-4 py-6 text-white">
@@ -193,6 +245,21 @@ export default function AdminSettingsPage() {
         <p className="mt-2 text-sm text-white/70">
           Параметры отладки и пользовательского опыта.
         </p>
+
+        <section aria-labelledby="seasonal-heading" className="mt-6 rounded-xl border border-[#c9a84c]/20 bg-[#10130f] p-4">
+          <h2 id="seasonal-heading" className="text-lg font-semibold">Оформление приложения</h2>
+          <p className="mt-1 text-xs text-white/55">{seasonalLoaded ? <>Эффективное состояние: {seasonalEffective ? "праздничное оформление активно" : "обычное оформление"}. Дата окончания действует до конца дня по Москве.</> : "Сохранённые настройки не загружены — редактирование отключено."}</p>
+          {seasonalLoading ? <p role="status" className="mt-3 text-sm text-white/60">Загружаем сохранённые настройки…</p> : null}
+          {seasonalError ? <div role="alert" className="mt-3 rounded-lg border border-red-400/25 bg-red-400/5 p-3 text-sm text-red-200"><p>{seasonalError}</p><button type="button" className="mt-2 underline" onClick={() => void loadSeasonalSettings()}>Повторить загрузку</button></div> : null}
+          {seasonalForcedOff ? <p role="status" className="mt-3 rounded-lg border border-amber-400/25 bg-amber-400/5 p-3 text-sm text-amber-100">Праздничное оформление принудительно отключено системным аварийным ограничением.</p> : null}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {([["enabled","Новогодний режим"],["avatarHats","Шапочки на аватарках"],["animatedSnow","Анимированный снег"],["garlands","Праздничные гирлянды"],["holidayBanner","Новогодний баннер"]] as const).map(([key,label]) => <label key={key} className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2 text-sm"><span>{label}</span><input aria-label={label} type="checkbox" checked={seasonal[key]} disabled={!seasonalLoaded || seasonalLoading || settingsLoading} onChange={(event) => setSeasonal({ ...seasonal, [key]: event.target.checked })} className="h-4 w-4 accent-[#c9a84c]" /></label>)}
+          </div>
+          <label className="mt-4 block text-sm">Дата автоматического отключения
+            <input aria-label="Дата автоматического отключения" type="date" value={seasonal.expiresOn} disabled={!seasonalLoaded || seasonalLoading || settingsLoading} onChange={(event) => setSeasonal({ ...seasonal, expiresOn: event.target.value })} className="mt-1 block min-h-11 rounded-lg border border-white/15 bg-black px-3 text-white disabled:opacity-50" />
+          </label>
+          <div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" disabled={!seasonalLoaded || seasonalLoading || settingsLoading} onClick={() => void saveSeasonal(seasonal)} className="min-h-11 rounded-lg bg-[#c9a84c] px-4 font-semibold text-black disabled:opacity-50">Сохранить оформление</button>{seasonalSaved ? <span role="status" className="text-sm text-emerald-300">Сохранено · эффективное состояние обновлено</span> : null}</div>
+        </section>
 
         <section className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
           <div className="flex items-start justify-between gap-4">
