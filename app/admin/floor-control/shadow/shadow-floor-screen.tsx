@@ -266,12 +266,46 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
               <button disabled={mutationBlocked} onClick={() => setSelectedParticipant(selectedParticipant === p.id ? "" : p.id)} className="min-h-10 w-full text-left"><b>{p.name}</b><span className="block text-xs text-zinc-400">{p.arrivedAt ? "Приход отмечен" : "Ещё не пришёл"} · {p.state === "queued" ? `Ticket #${p.queueNumber} · очередь` : p.state === "seated" ? `Стол ${snapshot.tables.find(t => t.id === p.tableId)?.tableNumber ?? "?"} · место ${p.seatNumber}` : "Без места"}</span></button>
               <div className="mt-2 flex flex-wrap gap-2">{!p.arrivedAt && <button disabled={mutationBlocked} onClick={() => void command("simulate_arrival", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">Симулировать приход</button>}{p.arrivedAt && p.state === "unseated" && <button disabled={mutationBlocked} onClick={() => void command("queue_participant", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">В физическую очередь</button>}{p.state === "seated" && <button disabled={mutationBlocked} onClick={() => void command("release_seat", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">Освободить место</button>}</div>
             </li>)}</ul><p className="mt-2 text-xs text-zinc-500">Выберите игрока, затем свободное место для посадки/пересадки или занятого игрока для swap. Очередь можно посадить только кнопкой «Предложить посадку следующего».</p></section>
-          <section className="rounded-xl border border-white/10 bg-zinc-900 p-3"><h2 className="font-bold">История shadow-команд</h2><ol className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs text-zinc-300">{snapshot.events.slice().reverse().map(e => <li key={e.sequence} className="border-b border-white/5 py-1">#{e.sequence} · {e.command} · {new Date(e.createdAt).toLocaleTimeString("ru-RU")}</li>)}</ol></section>
+          <section className="rounded-xl border border-white/10 bg-zinc-900 p-3"><h2 className="font-bold">История действий · последние 100</h2><ol className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs text-zinc-300">{snapshot.events.slice().reverse().map(e => <li key={e.sequence} className="border-b border-white/5 py-1"><span className="mr-2 text-zinc-500">#{e.sequence} · {new Date(e.createdAt).toLocaleTimeString("ru-RU")}</span>{describeShadowEvent(e, snapshot)}</li>)}</ol></section>
         </aside>
       </section>
       <footer className="text-xs text-zinc-500">Только тестовые данные · онлайн-режим · при потере связи действие не ставится в очередь · игрокам эта сессия не публикуется</footer>
     </>}
   </main>;
+}
+
+function describeShadowEvent(event: Snapshot["events"][number], snapshot: Snapshot): string {
+  const payload = event.payload;
+  const result = payload.result && typeof payload.result === "object" ? payload.result as Record<string, unknown> : {};
+  const participants = new Map(snapshot.participants.map(participant => [participant.id, participant.name]));
+  const tables = new Map(snapshot.tables.map(table => [table.id, table.tableNumber]));
+  const player = (id: unknown) => typeof id === "string" ? participants.get(id) ?? "тестовый участник" : "тестовый участник";
+  const table = (id: unknown) => typeof id === "string" ? tables.get(id) : undefined;
+  const seat = typeof result.seatNumber === "number" ? result.seatNumber : typeof payload.seatNumber === "number" ? payload.seatNumber : undefined;
+  const destinationTable = table(result.tableId ?? payload.tableId);
+  const seatAt = destinationTable && seat ? " · стол " + destinationTable + ", место " + seat : "";
+
+  switch (event.command) {
+    case "create_session": return "Создана синтетическая сессия";
+    case "participant_created": return "Добавлен участник: " + String(result.displayName ?? "тестовый участник");
+    case "arrival_simulated": return "Приход отмечен: " + player(payload.participantId);
+    case "participant_queued": return "В очередь добавлен " + player(payload.participantId) + " · билет №" + String(result.queueNumber ?? "—");
+    case "participant_seated": return "Посажен " + player(payload.participantId) + seatAt;
+    case "queue_head_seated": return "Посажен следующий из очереди: " + player(result.participantId) + seatAt;
+    case "participant_moved": {
+      const from = result.from && typeof result.from === "object" ? result.from as Record<string, unknown> : {};
+      const fromTable = table(from.tableId);
+      const origin = fromTable ? "стол " + fromTable + ", место " + String(from.seatNumber) : "прежнее место";
+      return "Пересажен " + player(payload.participantId) + ": " + origin + " → " + (seatAt ? seatAt.slice(3) : "новое место");
+    }
+    case "participants_swapped": return "Обмен местами: " + player(payload.participantA) + " ↔ " + player(payload.participantB);
+    case "seat_released": return "Освобождено место: " + player(payload.participantId);
+    case "table_state_changed": return (payload.state === "closed" ? "Стол закрыт" : "Стол открыт") + (table(payload.tableId) ? " · стол " + table(payload.tableId) : "");
+    case "table_added": return "Добавлен стол " + String(result.tableNumber ?? "");
+    case "tenth_seat_changed": return (payload.enabled === true ? "Включено" : "Выключено") + " 10-е место" + (table(payload.tableId) ? " · стол " + table(payload.tableId) : "");
+    case "session_archived": return "Синтетическая сессия архивирована";
+    default: return "Действие в синтетической сессии";
+  }
 }
 
 function seatGridPosition(number: number): CSSProperties {

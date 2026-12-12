@@ -19,6 +19,7 @@ function makeFixture({ status = "active" } = {}) {
     arrivalSequence: i + 1,
   }));
   let queue = [];
+  const events = [{ sequence: 1, command: "create_session", payload: {}, createdAt: new Date().toISOString() }];
   const receipts = new Map();
   const snapshot = () => ({
     session: { id: sessionId, status, revision, permanentTenTableNumber: 1, createdAt: new Date().toISOString() },
@@ -31,7 +32,7 @@ function makeFixture({ status = "active" } = {}) {
     })),
     participants: participants.map(p => ({ id: p.id, number: p.number, name: p.name, arrivedAt: p.arrivedAt, state: p.state, tableId: p.tableId, seatNumber: p.seatNumber, queueNumber: p.queueNumber })),
     queue: queue.map((participant, i) => ({ participantId: participant.id, participantNumber: participant.number, displayName: participant.name, queueNumber: participant.queueNumber, position: i + 1 })),
-    events: Array.from({ length: revision }, (_, i) => ({ sequence: i + 1, command: "fixture", payload: {}, createdAt: new Date().toISOString() })),
+    events: events.slice(),
   });
   return {
     snapshot,
@@ -43,7 +44,9 @@ function makeFixture({ status = "active" } = {}) {
         const id = playerId(participants.length + 1);
         participants.push({ id, number: participants.length + 1, name: `TEST Player ${String(participants.length + 1).padStart(3, "0")}`, arrivedAt: null, state: "unseated", tableId: null, seatNumber: null, queueNumber: null, arrivalSequence: null });
         revision += 1;
-        return { participantId: id, revision };
+        const result = { participantId: id, participantNumber: participants.length, displayName: participants.at(-1).name };
+        events.push({ sequence: revision, command: "participant_created", payload: { result }, createdAt: new Date().toISOString() });
+        return { ...result, revision };
       }
       const participant = participants.find(p => p.id === body.participantId) ?? participants[0];
       if (body.command === "simulate_arrival") participant.arrivedAt = new Date().toISOString();
@@ -66,7 +69,10 @@ function makeFixture({ status = "active" } = {}) {
         if (index >= 0) tableStates[index] = body.state;
       }
       revision += 1;
-      return { participantId: participant.id, revision };
+      const result = { participantId: participant.id, tableId: body.tableId, seatNumber: body.seatNumber, queueNumber: participant.queueNumber };
+      const command = ({ simulate_arrival: "arrival_simulated", queue_participant: "participant_queued", seat_participant: "participant_seated", seat_next: "queue_head_seated", move_participant: "participant_moved", swap_participants: "participants_swapped", release_seat: "seat_released", set_table_state: "table_state_changed", add_table: "table_added", set_tenth_seat: "tenth_seat_changed", archive_session: "session_archived" })[body.command] ?? body.command;
+      events.push({ sequence: revision, command, payload: { ...body, result }, createdAt: new Date().toISOString() });
+      return { ...result, revision };
     },
     receipts,
   };
@@ -156,6 +162,16 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
     await page.screenshot({ path: `test-results/floor-shadow-${viewport.width}x${viewport.height}.png`, fullPage: true });
   });
 }
+
+test("event history uses readable participant names instead of raw command data", async ({ page }) => {
+  const fixture = makeFixture();
+  await setup(page, fixture, { width: 1440, height: 900 });
+  const row = page.getByTestId("shadow-participant-3");
+  await row.getByRole("button", { name: "Симулировать приход" }).click();
+  await expect(page.getByRole("heading", { name: "История действий · последние 100" })).toBeVisible();
+  await expect(page.getByText(/Приход отмечен: TEST Player 003/)).toBeVisible();
+  await expect(page.getByText("arrival_simulated")).toHaveCount(0);
+});
 
 test("uncertain POST locks other commands and retries exact payload/key without duplication", async ({ page }) => {
   const fixture = makeFixture();
