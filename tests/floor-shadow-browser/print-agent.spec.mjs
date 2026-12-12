@@ -29,10 +29,10 @@ function shadowFixture() {
       if (body.command === "queue_participant") {
         const p = participants.find(item => item.id === body.participantId);
         p.state = "queued"; p.queueNumber = p.number; queue.push(p); command = "participant_queued";
-        result = { participantId: p.id, queueNumber: p.queueNumber };
+        result = { participantId: p.id, participantNumber: p.number, displayName: p.name, ticketNumber: `Q-${String(p.number).padStart(4, "0")}`, tournamentName: "Тестовый турнир · SHADOW", startingStack: 50000, queueNumber: p.queueNumber };
       } else if (body.command === "seat_next") {
         const p = queue.shift(); p.state = "seated"; p.tableId = body.tableId; p.seatNumber = body.seatNumber; p.queueNumber = null; command = "queue_head_seated";
-        result = { participantId: p.id, tableId: body.tableId, seatNumber: body.seatNumber, queueNumber: p.number };
+        result = { participantId: p.id, participantNumber: p.number, displayName: p.name, ticketNumber: `S-${String(p.number).padStart(4, "0")}`, tournamentName: "Тестовый турнир · SHADOW", startingStack: 50000, tableId: body.tableId, tableNumber: 1, seatNumber: body.seatNumber, queueNumber: p.number };
       } else throw new Error(`Unexpected synthetic command ${body.command}`);
       revision += 1;
       events.push({ sequence: revision, command, payload: { ...body, result }, createdAt: new Date().toISOString() });

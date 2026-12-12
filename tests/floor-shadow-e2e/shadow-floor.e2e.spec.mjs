@@ -170,11 +170,11 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await second.getByRole("button", { name: "В физическую очередь" }).click();
     await page.getByRole("button", { name: "Посадить следующего из очереди" }).click();
     await expect(page.getByTestId("shadow-seat-1-1")).toContainText("TEST Player 001");
-    await expect(page.getByText(/Стол 1  ·  Место 1/)).toBeVisible();
+    await expect(page.getByText(/Стол 1\s*·\s*место 1/i)).toBeVisible();
     await row.getByRole("button").first().click();
     await page.getByTestId("shadow-seat-1-2").click();
     await expect(page.getByTestId("shadow-seat-1-2")).toContainText("TEST Player 001");
-    await expect(page.getByText(/Стол 1  ·  Место 1/)).toBeVisible();
+    await expect(page.getByText(/Стол 1\s*·\s*место 1/i)).toBeVisible();
 
     await page.getByRole("button", { name: "Просмотр" }).first().click();
     await expect(page.frameLocator("iframe[title=\"Предпросмотр синтетического билета\"]").locator("body")).toContainText("TEST Player 001");
