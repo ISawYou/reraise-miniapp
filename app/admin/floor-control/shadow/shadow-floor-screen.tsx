@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ShadowPrintAgentPanel } from "./floor-print-agent-panel";
+import { ShadowStaffGrantPanel } from "./shadow-staff-grant-panel";
 
 type SessionSummary = { id: string; status: string; revision: number; createdAt: string };
 type Snapshot = {
@@ -198,7 +199,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   return <main className="mx-auto min-h-screen w-full max-w-[1600px] space-y-4 p-3 pb-12 text-zinc-100 sm:p-6">
     <header style={{ display: "flex", flexWrap: "wrap", minWidth: 0 }} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-zinc-950 p-4">
       <div><p className="inline-flex rounded bg-amber-800 px-2 py-1 text-xs font-black tracking-wider">TEST · SHADOW</p><h1 className="mt-2 text-xl font-bold sm:text-2xl">Тестовый контроль зала</h1><p className="text-sm text-zinc-400">Изолированные синтетические данные · не видны игрокам</p></div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2"><a href="/admin/floor-control/shadow/staff" className="min-h-11 rounded-lg border border-sky-500/40 px-3 py-2 text-sm">Операционный интерфейс персонала</a>
         <label className="text-sm">Постоянный стол на 10 мест <select className="ml-2 rounded bg-zinc-800 p-2" value={tableNumberForTen} onChange={e => setTableNumberForTen(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select></label>
         <button disabled={requestBlocked} onClick={() => void createSession()} className="min-h-11 rounded-lg bg-amber-500 px-4 font-bold text-black disabled:opacity-50">Новая тестовая сессия</button>
       </div>
@@ -224,6 +225,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
 
     {snapshot && <>
       <ShadowPrintAgentPanel snapshot={snapshot} />
+      <ShadowStaffGrantPanel sessionId={snapshot.session.id} revision={snapshot.session.revision} tables={snapshot.tables.map(({ id, tableNumber }) => ({ id, tableNumber }))} />
       <section aria-label="Сводка тестового зала" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           ["Участники", snapshot.participants.length],
