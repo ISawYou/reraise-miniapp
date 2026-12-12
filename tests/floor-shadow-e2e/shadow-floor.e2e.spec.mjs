@@ -154,6 +154,29 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
       const arrivalRow = page.getByTestId(`shadow-participant-${number}`);
       if ((await arrivalRow.innerText()).includes("Ещё не пришёл")) await arrivalRow.getByRole("button", { name: "Симулировать приход" }).click();
     }
+    let canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    for (const participant of canonical.participants) {
+      if (participant.arrivedAt) continue;
+      let arrival = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+        headers: { "content-type": "application/json", "idempotency-key": `print-e2e-ensure-arrival-${participant.number}` },
+        data: { command: "simulate_arrival", expectedRevision: canonical.session.revision, participantId: participant.id },
+      });
+      if (arrival.status() === 409) {
+        canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+        if (canonical.participants.find(current => current.id === participant.id)?.arrivedAt) continue;
+        arrival = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+          headers: { "content-type": "application/json", "idempotency-key": `print-e2e-ensure-arrival-${participant.number}` },
+          data: { command: "simulate_arrival", expectedRevision: canonical.session.revision, participantId: participant.id },
+        });
+      }
+      expect(arrival.status()).toBe(200);
+      canonical = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
+    }
+    expect(canonical.participants.filter(participant => participant.arrivedAt)).toHaveLength(2);
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByTestId("shadow-participant-1")).toContainText("Приход отмечен");
+    await expect(page.getByTestId("shadow-participant-2")).toContainText("Приход отмечен");
     const row = page.getByTestId("shadow-participant-1");
     await row.getByRole("button", { name: "В физическую очередь" }).click();
     await firstPostSeen;
