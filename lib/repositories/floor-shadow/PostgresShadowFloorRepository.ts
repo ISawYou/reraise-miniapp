@@ -1,0 +1,357 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import {
+  floorShadowEvents,
+  floorShadowIdempotencyReceipts,
+  floorShadowParticipants,
+  floorShadowPlacements,
+  floorShadowSeats,
+  floorShadowSessions,
+  floorShadowTables,
+} from "@/lib/db/schema";
+
+export class ShadowFloorError extends Error {
+  constructor(message: string, public readonly status = 409, public readonly code = "SHADOW_CONFLICT") {
+    super(message);
+    this.name = "ShadowFloorError";
+  }
+}
+
+type CommandContext = {
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0];
+  session: typeof floorShadowSessions.$inferSelect;
+};
+type MutationInput = { sessionId: string; actorId: string; key: string; expectedRevision: number };
+type SessionSnapshot = {
+  session: { id: string; status: string; revision: number; permanentTenTableNumber: number; createdAt: string };
+  tables: Array<{ id: string; tableNumber: number; state: string; isPermanentTen: boolean; seats: Array<{ number: number; enabled: boolean; participant: { id: string; number: number; name: string } | null }> }>;
+  participants: Array<{ id: string; number: number; name: string; arrivedAt: string | null; state: string; tableId: string | null; seatNumber: number | null; queueNumber: number | null }>;
+  queue: Array<{ participantId: string; participantNumber: number; displayName: string; queueNumber: number; position: number }>;
+  events: Array<{ sequence: number; command: string; payload: Record<string, unknown>; createdAt: string }>;
+};
+
+function normalized(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(normalized).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${normalized(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+function hash(value: unknown): string { return createHash("sha256").update(normalized(value)).digest("hex"); }
+function assertKey(key: string) {
+  if (typeof key !== "string" || key.length < 1 || key.length > 128) throw new ShadowFloorError("Нужен корректный Idempotency-Key", 400);
+}
+function assertRevision(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw new ShadowFloorError("Нужна корректная версия shadow-сессии", 400);
+}
+function assertSeat(n: number) {
+  if (!Number.isSafeInteger(n) || n < 1 || n > 10) throw new ShadowFloorError("Место должно быть от 1 до 10", 400);
+}
+function postgresCode(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  if ("code" in error && typeof (error as { code: unknown }).code === "string") return String((error as { code: unknown }).code);
+  return "cause" in error ? postgresCode((error as { cause?: unknown }).cause) : "";
+}
+
+export class PostgresShadowFloorRepository {
+  async listSessions(): Promise<Array<{ id: string; status: string; revision: number; createdAt: string }>> {
+    const rows = await db.select({ id: floorShadowSessions.id, status: floorShadowSessions.status, revision: floorShadowSessions.revision, createdAt: floorShadowSessions.createdAt })
+      .from(floorShadowSessions).orderBy(sql`${floorShadowSessions.createdAt} desc`).limit(30);
+    return rows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  }
+
+  async createSession(input: { actorId: string; idempotencyKey: string; permanentTenTableNumber?: number }, retry = 0): Promise<{ sessionId: string; revision: number; replayed: boolean }> {
+    assertKey(input.idempotencyKey);
+    const permanentTenTableNumber = input.permanentTenTableNumber ?? 1;
+    if (!Number.isSafeInteger(permanentTenTableNumber) || permanentTenTableNumber < 1 || permanentTenTableNumber > 5) {
+      throw new ShadowFloorError("Постоянный стол на 10 мест выберите из первоначальных столов 1–5", 400);
+    }
+    const commandPayload = { initialTables: 5, permanentTenTableNumber, otherTableSeats: 9, maximumCurrentCapacity: 50 };
+    const payloadHash = hash(commandPayload);
+    try { return await db.transaction(async tx => {
+      const [session] = await tx.insert(floorShadowSessions).values({
+        createdBy: input.actorId,
+        creationKey: input.idempotencyKey,
+        creationPayloadHash: payloadHash,
+        permanentTenTableNumber,
+        nextTableNumber: 6,
+      }).onConflictDoNothing({ target: [floorShadowSessions.createdBy, floorShadowSessions.creationKey] }).returning();
+      if (!session) {
+        const [existing] = await tx.select().from(floorShadowSessions)
+          .where(and(eq(floorShadowSessions.createdBy, input.actorId), eq(floorShadowSessions.creationKey, input.idempotencyKey))).limit(1);
+        if (!existing) throw new ShadowFloorError("Не удалось проверить повтор создания сессии", 503);
+        if (existing.creationPayloadHash !== payloadHash) throw new ShadowFloorError("Ключ создания уже использован с другими настройками", 409);
+        return { sessionId: existing.id, revision: 1, replayed: true };
+      }
+      for (let tableNumber = 1; tableNumber <= 5; tableNumber += 1) {
+        const permanent = tableNumber === permanentTenTableNumber;
+        const [table] = await tx.insert(floorShadowTables).values({
+          sessionId: session.id, tableNumber, seatLimit: permanent ? 10 : 9, isPermanentTen: permanent,
+        }).returning({ id: floorShadowTables.id });
+        await tx.insert(floorShadowSeats).values(Array.from({ length: 10 }, (_, i) => ({
+          sessionId: session.id,
+          tableId: table.id,
+          seatNumber: i + 1,
+          enabled: permanent || i < 9,
+        })));
+      }
+      await tx.insert(floorShadowEvents).values({
+        sessionId: session.id, sequence: 1, actorId: input.actorId,
+        command: "create_session", payload: commandPayload,
+      });
+      await tx.update(floorShadowSessions).set({ revision: 1, updatedAt: new Date() }).where(eq(floorShadowSessions.id, session.id));
+      return { sessionId: session.id, revision: 1, replayed: false };
+    }); } catch (error) {
+      if (postgresCode(error) === "40001" && retry < 2) return this.createSession(input, retry + 1);
+      throw error;
+    }
+  }
+
+  async readSession(sessionId: string): Promise<SessionSnapshot> {
+    return db.transaction(async tx => {
+      const [session] = await tx.select().from(floorShadowSessions).where(eq(floorShadowSessions.id, sessionId));
+      if (!session) throw new ShadowFloorError("Тестовая сессия не найдена", 404);
+      const [tables, seats, participants, placements, events] = await Promise.all([
+        tx.select().from(floorShadowTables).where(eq(floorShadowTables.sessionId, sessionId)).orderBy(asc(floorShadowTables.tableNumber)),
+        tx.select().from(floorShadowSeats).where(eq(floorShadowSeats.sessionId, sessionId)).orderBy(asc(floorShadowSeats.tableId), asc(floorShadowSeats.seatNumber)),
+        tx.select().from(floorShadowParticipants).where(eq(floorShadowParticipants.sessionId, sessionId)).orderBy(asc(floorShadowParticipants.participantNumber)),
+        tx.select().from(floorShadowPlacements).where(eq(floorShadowPlacements.sessionId, sessionId)),
+        tx.select().from(floorShadowEvents).where(eq(floorShadowEvents.sessionId, sessionId)).orderBy(sql`${floorShadowEvents.sequence} desc`).limit(100),
+      ]);
+      const pById = new Map(participants.map(p => [p.id, p]));
+      const placementByParticipant = new Map(placements.map(p => [p.participantId, p]));
+      const seatedByKey = new Map(placements.filter(p => p.state === "seated").map(p => [`${p.tableId}:${p.seatNumber}`, p.participantId]));
+      const queueRows = placements.filter(p => p.state === "queued").sort((a, b) => a.queueNumber! - b.queueNumber!);
+      return {
+        session: { id: session.id, status: session.status, revision: session.revision, permanentTenTableNumber: session.permanentTenTableNumber, createdAt: session.createdAt.toISOString() },
+        tables: tables.map(t => ({
+          id: t.id, tableNumber: t.tableNumber, state: t.state, isPermanentTen: t.isPermanentTen,
+          seats: seats.filter(s => s.tableId === t.id).map(s => {
+            const participantId = seatedByKey.get(`${t.id}:${s.seatNumber}`);
+            const p = participantId ? pById.get(participantId) : undefined;
+            return { number: s.seatNumber, enabled: s.enabled, participant: p ? { id: p.id, number: p.participantNumber, name: p.displayName } : null };
+          }),
+        })),
+        participants: participants.map(p => {
+          const place = placementByParticipant.get(p.id);
+          return { id: p.id, number: p.participantNumber, name: p.displayName, arrivedAt: p.arrivedAt?.toISOString() ?? null, state: place?.state ?? "unseated", tableId: place?.tableId ?? null, seatNumber: place?.seatNumber ?? null, queueNumber: place?.queueNumber ?? null };
+        }),
+        queue: queueRows.map((place, i) => {
+          const p = pById.get(place.participantId)!;
+          return { participantId: p.id, participantNumber: p.participantNumber, displayName: p.displayName, queueNumber: place.queueNumber!, position: i + 1 };
+        }),
+        events: events.reverse().map(e => ({ sequence: e.sequence, command: e.command, payload: e.payload, createdAt: e.createdAt.toISOString() })),
+      };
+    }, { isolationLevel: "repeatable read" });
+  }
+
+  private async mutate<T extends Record<string, unknown>>(
+    input: MutationInput, command: string, payload: Record<string, unknown>,
+    action: (context: CommandContext) => Promise<T>,
+    retry = 0,
+  ): Promise<T & { revision: number }> {
+    assertKey(input.key); assertRevision(input.expectedRevision);
+    // expectedRevision is part of the command envelope. Reusing an idempotency
+    // key with a different revision must not replay a different request.
+    const payloadHash = hash({ expectedRevision: input.expectedRevision, payload });
+    try { return await db.transaction(async tx => {
+      const [session] = await tx.select().from(floorShadowSessions).where(eq(floorShadowSessions.id, input.sessionId)).for("update");
+      if (!session) throw new ShadowFloorError("Тестовая сессия не найдена", 404);
+      const [receipt] = await tx.select().from(floorShadowIdempotencyReceipts).where(and(
+        eq(floorShadowIdempotencyReceipts.sessionId, input.sessionId),
+        eq(floorShadowIdempotencyReceipts.actorId, input.actorId),
+        eq(floorShadowIdempotencyReceipts.idempotencyKey, input.key),
+      )).limit(1);
+      if (receipt) {
+        if (receipt.command !== command || receipt.payloadHash !== payloadHash) throw new ShadowFloorError("Idempotency-Key уже использован с другой командой или данными", 409);
+        return receipt.response as T & { revision: number };
+      }
+      if (session.status !== "active") throw new ShadowFloorError("Тестовая сессия закрыта", 409);
+      if (session.revision !== input.expectedRevision) throw new ShadowFloorError("Состояние изменилось. Обновите shadow-сессию и повторите действие", 409, "REVISION_CONFLICT");
+      const result = await action({ tx, session });
+      const revision = session.revision + 1;
+      await tx.update(floorShadowSessions).set({ revision, updatedAt: new Date() }).where(eq(floorShadowSessions.id, session.id));
+      await tx.insert(floorShadowEvents).values({ sessionId: session.id, sequence: revision, actorId: input.actorId, command, payload: { ...payload, result } });
+      const response = { ...result, revision } as T & { revision: number };
+      await tx.insert(floorShadowIdempotencyReceipts).values({
+        sessionId: session.id, actorId: input.actorId, idempotencyKey: input.key, command,
+        payloadHash, response, eventSequence: revision,
+      });
+      return response;
+    }, { isolationLevel: "serializable" }); } catch (error) {
+      const code = postgresCode(error);
+      if (code === "40001" && retry < 2) return this.mutate(input, command, payload, action, retry + 1);
+      if (["23503", "23505", "23514"].includes(code)) {
+        throw new ShadowFloorError("Действие конфликтует с текущей рассадкой или ограничениями сессии. Обновите экран.", 409);
+      }
+      throw error;
+    }
+  }
+
+  async addParticipant(input: MutationInput) {
+    return this.mutate(input, "participant_created", {}, async ({ tx, session }) => {
+      const participantNumber = session.nextParticipantNumber;
+      const name = `TEST Player ${String(participantNumber).padStart(3, "0")}`;
+      const [p] = await tx.insert(floorShadowParticipants).values({ sessionId: session.id, participantNumber, displayName: name }).returning({ id: floorShadowParticipants.id });
+      await tx.insert(floorShadowPlacements).values({ sessionId: session.id, participantId: p.id, state: "unseated" });
+      await tx.update(floorShadowSessions).set({ nextParticipantNumber: participantNumber + 1 }).where(eq(floorShadowSessions.id, session.id));
+      return { participantId: p.id, participantNumber, displayName: name };
+    });
+  }
+
+  async simulateArrival(input: MutationInput & { participantId: string }) {
+    return this.mutate(input, "arrival_simulated", { participantId: input.participantId }, async ({ tx, session }) => {
+      const [p] = await tx.select().from(floorShadowParticipants).where(and(eq(floorShadowParticipants.sessionId, session.id), eq(floorShadowParticipants.id, input.participantId))).for("update");
+      if (!p) throw new ShadowFloorError("Тестовый игрок не найден в этой сессии", 404);
+      if (p.arrivedAt) throw new ShadowFloorError("Приход уже отмечен", 409);
+      const sequence = session.nextArrivalSequence;
+      const arrivedAt = new Date();
+      await tx.update(floorShadowParticipants).set({ arrivedAt, arrivalSequence: sequence }).where(and(eq(floorShadowParticipants.sessionId, session.id), eq(floorShadowParticipants.id, p.id)));
+      await tx.update(floorShadowSessions).set({ nextArrivalSequence: sequence + 1 }).where(eq(floorShadowSessions.id, session.id));
+      return { participantId: p.id, arrivedAt: arrivedAt.toISOString(), arrivalSequence: sequence };
+    });
+  }
+
+  async queueParticipant(input: MutationInput & { participantId: string }) {
+    return this.mutate(input, "participant_queued", { participantId: input.participantId }, async ({ tx, session }) => {
+      const participant = await this.assertArrivedUnseated(tx, session.id, input.participantId);
+      const queueNumber = participant.arrivalSequence!;
+      const joinedAt = new Date();
+      await tx.update(floorShadowPlacements).set({ state: "queued", tableId: null, seatNumber: null, queueNumber, queueJoinedAt: joinedAt, updatedAt: joinedAt })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId)));
+      return { participantId: input.participantId, queueNumber, queueJoinedAt: joinedAt.toISOString() };
+    });
+  }
+
+  async seatParticipant(input: MutationInput & { participantId: string; tableId: string; seatNumber: number }) {
+    assertSeat(input.seatNumber);
+    return this.mutate(input, "participant_seated", { participantId: input.participantId, tableId: input.tableId, seatNumber: input.seatNumber }, async ({ tx, session }) => {
+      const p = await this.assertArrivedUnseated(tx, session.id, input.participantId);
+      const [head] = await tx.select({ participantId: floorShadowPlacements.participantId }).from(floorShadowPlacements)
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.state, "queued")))
+        .orderBy(asc(floorShadowPlacements.queueNumber)).limit(1);
+      if (head) throw new ShadowFloorError("Сначала предложите место следующему игроку физической очереди", 409);
+      await this.assertAvailableSeat(tx, session.id, input.tableId, input.seatNumber);
+      const [placement] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, p.id)));
+      await tx.update(floorShadowPlacements).set({ state: "seated", tableId: input.tableId, seatNumber: input.seatNumber, queueJoinedAt: null, updatedAt: new Date() })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, p.id)));
+      return { participantId: p.id, tableId: input.tableId, seatNumber: input.seatNumber, previousQueueNumber: placement?.queueNumber ?? null };
+    });
+  }
+
+  async seatNext(input: MutationInput & { tableId: string; seatNumber: number }) {
+    assertSeat(input.seatNumber);
+    return this.mutate(input, "queue_head_seated", { tableId: input.tableId, seatNumber: input.seatNumber }, async ({ tx, session }) => {
+      const [head] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.state, "queued")))
+        .orderBy(asc(floorShadowPlacements.queueNumber)).limit(1).for("update");
+      if (!head) throw new ShadowFloorError("Физическая очередь пуста", 409);
+      await this.assertAvailableSeat(tx, session.id, input.tableId, input.seatNumber);
+      await tx.update(floorShadowPlacements).set({ state: "seated", tableId: input.tableId, seatNumber: input.seatNumber, queueJoinedAt: null, updatedAt: new Date() })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, head.participantId)));
+      return { participantId: head.participantId, tableId: input.tableId, seatNumber: input.seatNumber, queueNumber: head.queueNumber };
+    });
+  }
+
+  async moveParticipant(input: MutationInput & { participantId: string; tableId: string; seatNumber: number }) {
+    assertSeat(input.seatNumber);
+    return this.mutate(input, "participant_moved", { participantId: input.participantId, tableId: input.tableId, seatNumber: input.seatNumber }, async ({ tx, session }) => {
+      const [current] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId))).for("update");
+      if (!current || current.state !== "seated") throw new ShadowFloorError("Игрок сейчас не сидит за столом", 409);
+      await this.assertAvailableSeat(tx, session.id, input.tableId, input.seatNumber);
+      await tx.update(floorShadowPlacements).set({ tableId: input.tableId, seatNumber: input.seatNumber, updatedAt: new Date() }).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId)));
+      return { participantId: input.participantId, from: { tableId: current.tableId, seatNumber: current.seatNumber }, to: { tableId: input.tableId, seatNumber: input.seatNumber } };
+    });
+  }
+
+  async swapParticipants(input: MutationInput & { participantA: string; participantB: string }) {
+    if (input.participantA === input.participantB) throw new ShadowFloorError("Для обмена выберите двух разных игроков", 400);
+    return this.mutate(input, "participants_swapped", { participantA: input.participantA, participantB: input.participantB }, async ({ tx, session }) => {
+      const rows = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), sql`${floorShadowPlacements.participantId} in (${input.participantA}::uuid, ${input.participantB}::uuid)`)).for("update");
+      const a = rows.find(x => x.participantId === input.participantA), b = rows.find(x => x.participantId === input.participantB);
+      if (!a || !b || a.state !== "seated" || b.state !== "seated") throw new ShadowFloorError("Оба игрока должны быть посажены", 409);
+      await tx.update(floorShadowPlacements).set({ state: "unseated", tableId: null, seatNumber: null, queueJoinedAt: null })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), sql`${floorShadowPlacements.participantId} in (${input.participantA}::uuid, ${input.participantB}::uuid)`));
+      await tx.update(floorShadowPlacements).set({ state: "seated", tableId: b.tableId, seatNumber: b.seatNumber, updatedAt: new Date() })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantA)));
+      await tx.update(floorShadowPlacements).set({ state: "seated", tableId: a.tableId, seatNumber: a.seatNumber, updatedAt: new Date() })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantB)));
+      return { participantA: input.participantA, participantB: input.participantB, result: "swapped" };
+    });
+  }
+
+  async releaseSeat(input: MutationInput & { participantId: string }) {
+    return this.mutate(input, "seat_released", { participantId: input.participantId }, async ({ tx, session }) => {
+      const [p] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId))).for("update");
+      if (!p || p.state !== "seated") throw new ShadowFloorError("У игрока нет занятого места", 409);
+      await tx.update(floorShadowPlacements).set({ state: "unseated", tableId: null, seatNumber: null, queueJoinedAt: null, updatedAt: new Date() })
+        .where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.participantId, input.participantId)));
+      return { participantId: input.participantId, released: true };
+    });
+  }
+
+  async setTableState(input: MutationInput & { tableId: string; state: "open" | "closed" }) {
+    return this.mutate(input, "table_state_changed", { tableId: input.tableId, state: input.state }, async ({ tx, session }) => {
+      const [table] = await tx.select().from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, input.tableId))).for("update");
+      if (!table) throw new ShadowFloorError("Стол не найден в этой сессии", 404);
+      if (input.state === "closed") {
+        const [occupied] = await tx.select({ participantId: floorShadowPlacements.participantId }).from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.tableId, table.id), eq(floorShadowPlacements.state, "seated"))).limit(1);
+        if (occupied) throw new ShadowFloorError("Нельзя закрыть занятый стол", 409);
+      }
+      await tx.update(floorShadowTables).set({ state: input.state, updatedAt: new Date() }).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, table.id)));
+      return { tableId: table.id, tableNumber: table.tableNumber, state: input.state };
+    });
+  }
+
+  async addTable(input: MutationInput) {
+    return this.mutate(input, "table_added", {}, async ({ tx, session }) => {
+      const tableNumber = session.nextTableNumber;
+      const [table] = await tx.insert(floorShadowTables).values({ sessionId: session.id, tableNumber, seatLimit: 9, isPermanentTen: false }).returning({ id: floorShadowTables.id });
+      await tx.insert(floorShadowSeats).values(Array.from({ length: 10 }, (_, i) => ({ sessionId: session.id, tableId: table.id, seatNumber: i + 1, enabled: i < 9 })));
+      await tx.update(floorShadowSessions).set({ nextTableNumber: tableNumber + 1 }).where(eq(floorShadowSessions.id, session.id));
+      return { tableId: table.id, tableNumber, seatLimit: 9 };
+    });
+  }
+
+  async setTenthSeat(input: MutationInput & { tableId: string; enabled: boolean }) {
+    return this.mutate(input, "tenth_seat_changed", { tableId: input.tableId, enabled: input.enabled }, async ({ tx, session }) => {
+      const [table] = await tx.select().from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, input.tableId))).for("update");
+      if (!table) throw new ShadowFloorError("Стол не найден в этой сессии", 404);
+      if (!input.enabled && table.isPermanentTen) throw new ShadowFloorError("Десятое место этого стола постоянно включено", 409);
+      const [seat] = await tx.select().from(floorShadowSeats).where(and(eq(floorShadowSeats.sessionId, session.id), eq(floorShadowSeats.tableId, table.id), eq(floorShadowSeats.seatNumber, 10))).for("update");
+      if (!seat) throw new ShadowFloorError("Десятое место не настроено", 500);
+      await tx.update(floorShadowSeats).set({ enabled: input.enabled }).where(and(eq(floorShadowSeats.sessionId, session.id), eq(floorShadowSeats.tableId, table.id), eq(floorShadowSeats.seatNumber, 10)));
+      await tx.update(floorShadowTables).set({ seatLimit: input.enabled ? 10 : 9, updatedAt: new Date() }).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, table.id)));
+      return { tableId: table.id, tableNumber: table.tableNumber, enabled: input.enabled };
+    });
+  }
+
+  async archiveSession(input: MutationInput) {
+    return this.mutate(input, "session_archived", {}, async ({ tx, session }) => {
+      await tx.update(floorShadowSessions).set({ status: "archived" }).where(eq(floorShadowSessions.id, session.id));
+      return { sessionId: session.id, status: "archived" };
+    });
+  }
+
+  private async assertArrivedUnseated(tx: CommandContext["tx"], sessionId: string, participantId: string) {
+    const [p] = await tx.select().from(floorShadowParticipants).where(and(eq(floorShadowParticipants.sessionId, sessionId), eq(floorShadowParticipants.id, participantId))).for("update");
+    if (!p) throw new ShadowFloorError("Тестовый игрок не найден в этой сессии", 404);
+    if (!p.arrivedAt) throw new ShadowFloorError("Сначала отметьте тестовый приход", 409);
+    const [placement] = await tx.select().from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, sessionId), eq(floorShadowPlacements.participantId, participantId))).for("update");
+    if (!placement || placement.state !== "unseated") throw new ShadowFloorError("Игрок уже сидит или ожидает в очереди", 409);
+    return p;
+  }
+
+  private async assertAvailableSeat(tx: CommandContext["tx"], sessionId: string, tableId: string, seatNumber: number) {
+    const [seat] = await tx.select().from(floorShadowSeats).where(and(eq(floorShadowSeats.sessionId, sessionId), eq(floorShadowSeats.tableId, tableId), eq(floorShadowSeats.seatNumber, seatNumber)));
+    const [table] = await tx.select().from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, sessionId), eq(floorShadowTables.id, tableId)));
+    if (!table || !seat) throw new ShadowFloorError("Стол или место не найдены в этой сессии", 404);
+    if (table.state !== "open" || !seat.enabled) throw new ShadowFloorError("Стол закрыт или место выключено", 409);
+    const [occupied] = await tx.select({ participantId: floorShadowPlacements.participantId }).from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, sessionId), eq(floorShadowPlacements.tableId, tableId), eq(floorShadowPlacements.seatNumber, seatNumber), eq(floorShadowPlacements.state, "seated"))).limit(1);
+    if (occupied) throw new ShadowFloorError("Это место уже занято", 409);
+  }
+}
+
+export const postgresShadowFloorRepository = new PostgresShadowFloorRepository();

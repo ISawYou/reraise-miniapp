@@ -1,0 +1,207 @@
+name: Floor Shadow Verification
+
+on:
+  push:
+    branches: [feature/floor-control-phase-1-shadow]
+  pull_request:
+    branches:
+      - docs/tournament-floor-control-phase-0
+      - main
+    paths:
+      - "app/admin/floor-control/shadow/**"
+      - "app/api/admin/floor-control/shadow/**"
+      - "features/floor-shadow.ts"
+      - "lib/db/schema/floorShadow.ts"
+      - "lib/db/schema/index.ts"
+      - "lib/db/migrations/0051_floor_shadow_core.sql"
+      - "lib/db/migrations/meta/0051_snapshot.json"
+      - "lib/db/migrations/meta/_journal.json"
+      - "lib/repositories/floor-shadow/**"
+      - "lib/__tests__/floor-shadow-authorization.test.ts"
+      - "features/__tests__/floor-shadow.test.ts"
+      - "tests/floor-shadow-browser/**"
+      - "tests/floor-shadow-e2e/**"
+      - "docs/floor-control/**"
+      - "docker-compose.yml"
+      - ".github/workflows/floor-shadow-verification.yml"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      FLOOR_SHADOW_POSTGRES_TEST_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      FLOOR_SHADOW_DISPOSABLE_DATABASE: "true"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: floor-shadow-ci-only-session-secret
+      RERAISE_SHADOW_FLOOR_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Apply the actual full migration chain
+        run: npm run db:migrate
+      - name: Verify published migration prefix and new Shadow migration
+        run: |
+          git fetch origin main
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          import { execFileSync } from "node:child_process";
+          const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          const mainJournal = JSON.parse(execFileSync("git", ["show", "origin/main:lib/db/migrations/meta/_journal.json"], { encoding: "utf8" }));
+          const shadowTag = "0051_floor_shadow_core";
+          const mainHasShadow = mainJournal.entries.some(entry => entry.tag === shadowTag);
+          if (mainHasShadow) {
+            if (JSON.stringify(journal.entries) !== JSON.stringify(mainJournal.entries)) throw new Error("After schema release, runtime journal must exactly match main");
+          } else {
+            if (journal.entries.length !== mainJournal.entries.length + 1 || journal.entries.at(-1)?.tag !== shadowTag) throw new Error("Before schema release, expect exactly additive 0051 after main");
+            if (JSON.stringify(journal.entries.slice(0, -1)) !== JSON.stringify(mainJournal.entries)) throw new Error("Published migration journal prefix changed");
+          }
+          const previousSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0050_snapshot.json", "utf8"));
+          const shadowSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0051_snapshot.json", "utf8"));
+          if (shadowSnapshot.prevId !== previousSnapshot.id) throw new Error("0051 snapshot does not chain from 0050");
+          for (const { tag } of mainJournal.entries) {
+            const file = `lib/db/migrations/${tag}.sql`;
+            let published;
+            try {
+              published = execFileSync("git", ["show", `origin/main:${file}`]);
+            } catch {
+              // Preserve intentionally absent legacy SQL entries exactly as main does.
+              continue;
+            }
+            const candidate = readFileSync(file);
+            if (createHash("sha256").update(candidate).digest("hex") !== createHash("sha256").update(published).digest("hex")) throw new Error(`Published migration hash changed: ${tag}`);
+          }
+          if (mainHasShadow) {
+            const publishedSql = execFileSync("git", ["show", `origin/main:lib/db/migrations/${shadowTag}.sql`]);
+            const candidateSql = readFileSync(`lib/db/migrations/${shadowTag}.sql`);
+            if (createHash("sha256").update(candidateSql).digest("hex") !== createHash("sha256").update(publishedSql).digest("hex")) throw new Error("Runtime migration 0051 differs from the schema-only release");
+            const diff = execFileSync("git", ["diff", "--name-only", "origin/main...HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+            if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
+            const publishedSnapshot = execFileSync("git", ["show", `origin/main:lib/db/migrations/meta/0051_snapshot.json`]);
+            const candidateSnapshot = readFileSync("lib/db/migrations/meta/0051_snapshot.json");
+            if (createHash("sha256").update(candidateSnapshot).digest("hex") !== createHash("sha256").update(publishedSnapshot).digest("hex")) throw new Error("Runtime snapshot 0051 differs from the schema-only release");
+            console.log("PASS: main contains identical 0051; runtime diff contains no migration changes");
+          } else {
+            console.log("PASS: published migration hashes preserved; exactly additive 0051 follows main");
+          }
+          NODE
+      - name: Verify server-only compose flag defaults OFF
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const compose = readFileSync("docker-compose.yml", "utf8");
+          const mapping = "- RERAISE_SHADOW_FLOOR_ENABLED=${RERAISE_SHADOW_FLOOR_ENABLED:-false}";
+          if (!compose.includes(mapping)) throw new Error("Shadow server flag must be explicitly passed with false as its unset default");
+          if (compose.includes("NEXT_PUBLIC_RERAISE_SHADOW_FLOOR_ENABLED")) throw new Error("Shadow flag must never be exposed as a client variable");
+          console.log("PASS: server-only compose flag defaults OFF");
+          NODE
+      - name: Verify migration chain and isolated tables
+        run: |
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          import { readFileSync } from "node:fs";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          try {
+            const [m] = await sql`SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`;
+            if (m.n !== journal.entries.length) throw new Error(`Applied ${m.n} migrations; journal has ${journal.entries.length}`);
+            for (const table of ["floor_shadow_sessions", "floor_shadow_tables", "floor_shadow_seats", "floor_shadow_participants", "floor_shadow_placements", "floor_shadow_events", "floor_shadow_idempotency_receipts"]) {
+              const [row] = await sql`SELECT to_regclass(${`public.${table}`})::text AS name`;
+              if (!row.name) throw new Error(`Missing shadow table ${table}`);
+            }
+            const canonicalTables = [
+              "players", "tournaments", "registrations", "tournament_attendance", "tournament_live_entries",
+              "tournament_rebuy_state", "tournament_player_eliminations", "tournament_operations", "tournament_operation_audit",
+              "tournament_late_registration", "tournament_pko_events", "results", "seasons", "season_rating_exclusions",
+              "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
+            ];
+            const [canonical] = await sql.unsafe(`SELECT ${canonicalTables.map(t => `(SELECT count(*) FROM public."${t}")`).join(" + ")} AS n`);
+            if (Number(canonical.n) !== 0) throw new Error("Disposable DB expected canonical operational tables to be empty before tests");
+            console.log(`PASS: ${m.n} actual migrations; 7 isolated shadow tables; fresh disposable canonical domain starts empty before non-empty fixture tests`);
+          } finally { await sql.end(); }
+          NODE
+      - name: Shadow core PostgreSQL integration and authorization
+        run: npx vitest run lib/repositories/floor-shadow/__tests__/PostgresShadowFloorRepository.postgres.test.ts lib/__tests__/floor-shadow-authorization.test.ts
+      - name: TypeScript and scoped ESLint
+        run: |
+          npx tsc --noEmit
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e
+      - name: Production build
+        run: npm run build
+      - name: Install authenticated E2E runner
+        run: npm install --no-save --package-lock=false @playwright/test
+      - name: Install Chromium for actual application E2E
+        run: npx playwright install --with-deps chromium
+      - name: Seed synthetic authenticated identities
+        run: node tests/floor-shadow-e2e/seed.mjs
+      - name: Authenticated E2E with Shadow OFF
+        run: npx playwright test --config tests/floor-shadow-e2e/playwright-off.config.mjs
+      - name: Authenticated E2E through actual Next.js routes and PostgreSQL
+        run: npx playwright test --config tests/floor-shadow-e2e/playwright-on.config.mjs
+      - name: Upload authenticated E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: floor-shadow-authenticated-e2e
+          path: |
+            tests/floor-shadow-e2e/test-results-e2e-off/**
+            tests/floor-shadow-e2e/test-results-e2e-on/**
+            tests/floor-shadow-e2e/playwright-report-e2e-off/**
+            tests/floor-shadow-e2e/playwright-report-e2e-on/**
+          if-no-files-found: warn
+
+  browser-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies and disposable Playwright runner
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false @playwright/test
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run 390x844, 1024x768 and 1440x900 browser QA
+        run: npx playwright test --config tests/floor-shadow-browser/playwright.config.mjs
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: floor-shadow-browser-qa
+          path: |
+            test-results/**
+            playwright-report/**
+          if-no-files-found: warn

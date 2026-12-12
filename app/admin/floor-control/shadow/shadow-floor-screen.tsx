@@ -1,0 +1,249 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type SessionSummary = { id: string; status: string; revision: number; createdAt: string };
+type Snapshot = {
+  session: { id: string; status: string; revision: number; permanentTenTableNumber: number; createdAt: string };
+  tables: Array<{ id: string; tableNumber: number; state: string; isPermanentTen: boolean; seats: Array<{ number: number; enabled: boolean; participant: { id: string; number: number; name: string } | null }> }>;
+  participants: Array<{ id: string; number: number; name: string; arrivedAt: string | null; state: string; tableId: string | null; seatNumber: number | null; queueNumber: number | null }>;
+  queue: Array<{ participantId: string; participantNumber: number; displayName: string; queueNumber: number; position: number }>;
+  events: Array<{ sequence: number; command: string; payload: Record<string, unknown>; createdAt: string }>;
+};
+
+export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boolean; initialSessions: SessionSummary[] }) {
+  const [sessions, setSessions] = useState(initialSessions);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [selectedParticipant, setSelectedParticipant] = useState("");
+  const [tableNumberForTen, setTableNumberForTen] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [nextSeat, setNextSeat] = useState("");
+  const requestVersion = useRef(0);
+  const pendingMutation = useRef<{ sessionId: string; key: string; body: Record<string, unknown> } | null>(null);
+  const pendingCreation = useRef<{ key: string; body: { permanentTenTableNumber: number } } | null>(null);
+  const mutationInFlight = useRef(false);
+  const snapshotRef = useRef<Snapshot | null>(null);
+  snapshotRef.current = snapshot;
+
+  const refreshSessions = useCallback(async () => {
+    const r = await fetch("/api/admin/floor-control/shadow/sessions", { cache: "no-store" });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error ?? "Не удалось обновить список сессий");
+    setSessions(data.sessions);
+  }, []);
+
+  const refresh = useCallback(async (id = selectedId): Promise<Snapshot | null> => {
+    if (!id) { setSnapshot(null); return null; }
+    const version = ++requestVersion.current;
+    const r = await fetch(`/api/admin/floor-control/shadow/sessions/${id}`, { cache: "no-store" });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error ?? "Не удалось обновить сессию");
+    if (version !== requestVersion.current || id !== selectedId) return null;
+    const current = snapshotRef.current;
+    if (current?.session.id === id && data.session.revision < current.session.revision) return current;
+    setSnapshot(current => {
+      if (current?.session.id === id && data.session.revision < current.session.revision) return current;
+      return data;
+    });
+    setStale(false);
+    return data;
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (selectedId) void refresh(selectedId).catch(e => { setStale(true); setError(e.message); });
+  }, [selectedId, refresh]);
+
+  useEffect(() => {
+    const availableSeats = snapshot?.tables.flatMap(table => table.state === "open"
+      ? table.seats.filter(seat => seat.enabled && !seat.participant).map(seat => `${table.id}:${seat.number}`)
+      : []) ?? [];
+    if (!availableSeats.includes(nextSeat)) setNextSeat(availableSeats[0] ?? "");
+  }, [snapshot, nextSeat]);
+
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const refreshOnReconnect = () => { setOnline(true); if (selectedId) void refresh(selectedId).catch(e => { setStale(true); setError(e.message); }); };
+    const markOffline = () => { setOnline(false); setStale(true); };
+    window.addEventListener("online", refreshOnReconnect);
+    window.addEventListener("offline", markOffline);
+    return () => { window.removeEventListener("online", refreshOnReconnect); window.removeEventListener("offline", markOffline); };
+  }, [selectedId, refresh]);
+
+  async function createSession(retry = false) {
+    if (mutationInFlight.current || (pendingCreation.current && !retry) || (retry && !pendingCreation.current)) return;
+    mutationInFlight.current = true;
+    setBusy(true); setError(""); setMessage("");
+    const creation = retry && pendingCreation.current ? pendingCreation.current : {
+      key: crypto.randomUUID(), body: { permanentTenTableNumber: tableNumberForTen },
+    };
+    pendingCreation.current = creation;
+    let responseStatus = 0;
+    let persisted = false;
+    try {
+      const r = await fetch("/api/admin/floor-control/shadow/sessions", {
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": creation.key },
+        body: JSON.stringify(creation.body),
+      });
+      responseStatus = r.status;
+      const data = await r.json(); if (!r.ok) throw new Error(data.error ?? "Ошибка создания сессии");
+      persisted = true;
+      pendingCreation.current = null;
+      setUncertain(false);
+      setSelectedId(data.sessionId);
+      setMessage("Создана отдельная тестовая сессия; live данные не затрагиваются.");
+      await refreshSessions();
+    } catch (e) {
+      if (persisted) {
+        setError("Сессия создана, но список сессий не обновился. Обновите список перед продолжением.");
+        setStale(true);
+        return;
+      }
+      const rejected = responseStatus >= 400 && responseStatus < 500;
+      if (rejected) { pendingCreation.current = null; setUncertain(false); }
+      else { setUncertain(true); setStale(true); }
+      setError(`${rejected ? "Создание отклонено" : "Результат создания неизвестен"}: ${e instanceof Error ? e.message : "ошибка соединения"}`);
+      try { await refreshSessions(); } catch { setStale(true); }
+    }
+    finally { mutationInFlight.current = false; setBusy(false); }
+  }
+
+  async function command(commandName: string, fields: Record<string, unknown> = {}, retry = false) {
+    if (!snapshot) return;
+    if (mutationInFlight.current || (pendingMutation.current && !retry) || (retry && !pendingMutation.current)) return;
+    mutationInFlight.current = true;
+    setBusy(true); setError(""); setMessage("");
+    const mutation = retry && pendingMutation.current ? pendingMutation.current : {
+      sessionId: snapshot.session.id,
+      key: crypto.randomUUID(),
+      body: { command: commandName, expectedRevision: snapshot.session.revision, ...fields },
+    };
+    pendingMutation.current = mutation;
+    let responseStatus = 0;
+    try {
+      const r = await fetch(`/api/admin/floor-control/shadow/sessions/${mutation.sessionId}/commands`, {
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": mutation.key },
+        body: JSON.stringify(mutation.body),
+      });
+      responseStatus = r.status;
+      const data = await r.json();
+      if (!r.ok) {
+        const error = new Error(data.error ?? "Команда не выполнена") as Error & { code?: string };
+        error.code = data.code;
+        throw error;
+      }
+      pendingMutation.current = null;
+      setUncertain(false);
+      setMessage(`Сохранено · версия ${data.revision}`);
+      try { await refresh(mutation.sessionId); } catch { setStale(true); setError("Сервер подтвердил сохранение, но обновить экран не удалось. Повторите загрузку."); }
+      void refreshSessions().catch(() => setError("Состояние сессии сохранено, но список сессий не обновился."));
+    } catch (e) {
+      const rejected = responseStatus >= 400 && responseStatus < 500;
+      const code = e && typeof e === "object" && "code" in e ? String((e as { code?: unknown }).code ?? "") : "";
+      if (rejected && code === "REVISION_CONFLICT") {
+        try {
+          await refresh(mutation.sessionId);
+          pendingMutation.current = null;
+          setUncertain(false);
+          setError("Сессия изменилась. Загружено актуальное состояние; проверьте его и повторите действие.");
+        } catch {
+          setStale(true);
+          setUncertain(true);
+          setError("Версия изменилась, но актуальное состояние загрузить не удалось. Действия заблокированы; повторите загрузку.");
+        }
+      } else if (rejected) {
+        pendingMutation.current = null;
+        setUncertain(false);
+        setError(`Команда отклонена: ${e instanceof Error ? e.message : "ошибка запроса"}`);
+        try { await refresh(mutation.sessionId); } catch { setStale(true); }
+      } else {
+        setUncertain(true);
+        setStale(true);
+        setError(`Результат неизвестен. Повторите только эту же команду: ${e instanceof Error ? e.message : "ошибка соединения"}`);
+        try { await refresh(mutation.sessionId); } catch { setStale(true); }
+      }
+    } finally { mutationInFlight.current = false; setBusy(false); }
+  }
+
+  const locked = snapshot?.session.status !== "active";
+  const requestBlocked = busy || stale || uncertain || !online;
+  const mutationBlocked = requestBlocked || locked;
+
+  const selected = snapshot?.participants.find(p => p.id === selectedParticipant);
+  const queueHead = snapshot?.queue[0];
+
+  if (!enabled) return <main className="mx-auto max-w-3xl p-4 sm:p-8"><p className="inline-flex rounded bg-amber-900 px-3 py-2 font-bold text-amber-100">SHADOW / TEST</p><h1 className="mt-4 text-2xl font-bold">Тестовый контроль зала</h1><p className="mt-3 rounded-xl border border-white/10 bg-zinc-900 p-4">Shadow Floor Control выключен серверной настройкой. Текущая админка работает отдельно.</p></main>;
+
+  return <main className="mx-auto min-h-screen w-full max-w-[1600px] space-y-4 p-3 pb-12 text-zinc-100 sm:p-6">
+    <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-zinc-950 p-4">
+      <div><p className="inline-flex rounded bg-amber-800 px-2 py-1 text-xs font-black tracking-wider">TEST · SHADOW</p><h1 className="mt-2 text-xl font-bold sm:text-2xl">Тестовый контроль зала</h1><p className="text-sm text-zinc-400">Изолированные синтетические данные · не видны игрокам</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-sm">Постоянный стол на 10 мест <select className="ml-2 rounded bg-zinc-800 p-2" value={tableNumberForTen} onChange={e => setTableNumberForTen(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select></label>
+        <button disabled={requestBlocked} onClick={() => void createSession()} className="min-h-11 rounded-lg bg-amber-500 px-4 font-bold text-black disabled:opacity-50">Новая тестовая сессия</button>
+      </div>
+    </header>
+
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-zinc-900 p-3">
+      <label htmlFor="shadow-session" className="text-sm font-semibold">Сессия</label>
+      <select id="shadow-session" disabled={requestBlocked} className="min-h-11 min-w-0 flex-1 rounded bg-zinc-800 p-2" value={selectedId} onChange={e => { const id = e.target.value; requestVersion.current += 1; setSnapshot(null); setStale(Boolean(id)); setSelectedId(id); setSelectedParticipant(""); }}>
+        <option value="">Выберите или создайте сессию</option>{sessions.map(s => <option key={s.id} value={s.id}>{new Date(s.createdAt).toLocaleString("ru-RU")} · rev {s.revision}</option>)}
+      </select>
+      {snapshot && <span className="rounded bg-zinc-800 px-3 py-2 text-sm">Revision {snapshot.session.revision}</span>}
+      {snapshot && locked && <span role="status" className="rounded bg-zinc-800 px-3 py-2 text-sm text-zinc-300">Сессия закрыта · только просмотр</span>}
+      {stale && <span role="status" className="rounded bg-red-950 px-3 py-2 text-sm text-red-200">Состояние устарело · действия заблокированы</span>}
+      <button disabled={mutationBlocked || !snapshot} onClick={() => void command("add_participant")} className="min-h-11 rounded-lg border border-amber-500/60 px-3 font-semibold disabled:opacity-40">＋ Тестовый игрок</button>
+      {snapshot?.session.status === "active" && <button disabled={mutationBlocked} onClick={() => { if (window.confirm("Архивировать синтетическую Shadow-сессию? После этого она станет доступна только для просмотра.")) void command("archive_session"); }} className="min-h-11 rounded-lg border border-red-500/50 px-3 text-sm text-red-200 disabled:opacity-40">Архивировать сессию</button>}
+      {(stale || uncertain) && <button disabled={busy || !online} onClick={() => void refresh().catch(e => { setStale(true); setError(e.message); })} className="min-h-11 rounded border border-white/20 px-3">Повторить загрузку</button>}
+      {uncertain && pendingMutation.current && <button disabled={busy || !online} onClick={() => void command("", {}, true)} className="min-h-11 rounded border border-amber-400 px-3">Повторить ту же команду</button>}
+      {uncertain && pendingCreation.current && <button disabled={busy || !online} onClick={() => void createSession(true)} className="min-h-11 rounded border border-amber-400 px-3">Повторить создание сессии</button>}
+    </section>
+
+    {message && <p role="status" className="rounded-lg border border-emerald-700 bg-emerald-950 p-3 text-emerald-200">{message}</p>}
+    {error && <p role="alert" className="rounded-lg border border-red-700 bg-red-950 p-3 text-red-200">{error}</p>}
+
+    {snapshot && <>
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Столы · {snapshot.tables.length}</h2><button disabled={mutationBlocked} onClick={() => void command("add_table")} className="min-h-11 rounded-lg border border-white/20 px-3">＋ Открыть новый стол</button></div>
+          <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {snapshot.tables.map(table => <article key={table.id} className={`min-w-0 rounded-xl border p-3 ${table.state === "open" ? "border-emerald-900 bg-zinc-900" : "border-zinc-700 bg-zinc-950 opacity-70"}`}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">Стол {table.tableNumber} {table.isPermanentTen && <span className="text-xs text-amber-300">· 10 мест постоянно</span>}</h3><p className="text-xs text-zinc-400">{table.state === "open" ? "Открыт" : "Закрыт"} · {table.seats.filter(s => s.enabled).length} мест</p></div>
+                <div className="flex gap-2"><button disabled={mutationBlocked || table.isPermanentTen || table.seats.some(s => s.number === 10 && s.enabled)} onClick={() => void command("set_tenth_seat", { tableId: table.id, enabled: true })} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">＋ 10-е место</button><button disabled={mutationBlocked || table.seats.some(s => s.participant)} onClick={() => void command("set_table_state", { tableId: table.id, state: table.state === "open" ? "closed" : "open" })} className="min-h-10 rounded bg-zinc-800 px-2 text-xs">{table.state === "open" ? "Закрыть пустой" : "Открыть"}</button></div>
+              </div>
+              {!table.isPermanentTen && table.seats.some(s => s.number === 10 && s.enabled) && <button disabled={mutationBlocked || table.seats.some(s => s.number === 10 && s.participant)} onClick={() => void command("set_tenth_seat", { tableId: table.id, enabled: false })} className="mb-2 min-h-9 rounded border border-white/10 px-2 text-xs">Отключить свободное 10-е место</button>}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {table.seats.filter(s => s.number <= 9 || s.enabled).map(seat => <button key={seat.number} data-testid={`shadow-seat-${table.tableNumber}-${seat.number}`} disabled={mutationBlocked || table.state !== "open" || !seat.enabled || (!seat.participant && (!selected || !selected.arrivedAt)) || (!!selected && selected.state === "queued") || (!!seat.participant && selected?.state !== "seated")} onClick={() => {
+                  if (!snapshot || !selected) return;
+                  if (seat.participant && seat.participant.id === selected.id) return;
+                  if (seat.participant) void command("swap_participants", { participantA: selected.id, participantB: seat.participant.id });
+                  else if (selected.state === "seated") void command("move_participant", { participantId: selected.id, tableId: table.id, seatNumber: seat.number });
+                  else void command("seat_participant", { participantId: selected.id, tableId: table.id, seatNumber: seat.number });
+                }} className={`min-h-[54px] min-w-0 rounded-lg border p-2 text-left text-xs ${seat.participant ? "border-amber-800 bg-amber-950" : "border-white/10 bg-zinc-800"} disabled:cursor-not-allowed disabled:opacity-60`}>
+                  <span className="block font-bold">Место {seat.number}</span><span className="block truncate">{seat.participant?.name ?? (seat.enabled ? "Свободно" : "Выключено")}</span>
+                </button>)}
+              </div>
+            </article>)}
+          </div>
+        </div>
+
+        <aside className="min-w-0 space-y-4">
+          <section className="rounded-xl border border-white/10 bg-zinc-900 p-3"><h2 className="font-bold">Физическая очередь · FIFO</h2>{queueHead ? <p className="mt-2 rounded bg-amber-950 p-3 text-sm">Следующий: <b>#{queueHead.queueNumber}</b> {queueHead.displayName} · позиция {queueHead.position}</p> : <p className="mt-2 text-sm text-zinc-400">Очередь пуста</p>}
+            {queueHead && <div className="mt-2 flex flex-wrap gap-2"><select aria-label="Стол и место для следующего игрока" id="next-seat" disabled={mutationBlocked} value={nextSeat} onChange={e => setNextSeat(e.target.value)} className="min-h-10 rounded bg-zinc-800 p-2">{snapshot.tables.flatMap(t => t.state === "open" ? t.seats.filter(s => s.enabled && !s.participant).map(s => <option key={`${t.id}:${s.number}`} value={`${t.id}:${s.number}`}>Стол {t.tableNumber} · место {s.number}</option>) : [])}</select><button disabled={mutationBlocked || !nextSeat} onClick={() => { const [tableId, seatNumber] = nextSeat.split(":"); if (tableId) void command("seat_next", { tableId, seatNumber: Number(seatNumber) }); }} className="min-h-10 rounded bg-emerald-700 px-3 font-semibold">Посадить следующего из очереди</button></div>}
+            <ol className="mt-3 space-y-2">{snapshot.queue.map(q => <li key={q.participantId} className={`rounded p-2 text-sm ${q.position === 1 ? "bg-amber-950" : "bg-zinc-800"}`}>Ticket #{q.queueNumber} · позиция {q.position} · {q.displayName}</li>)}</ol>
+          </section>
+          <section className="rounded-xl border border-white/10 bg-zinc-900 p-3"><h2 className="font-bold">Тестовые участники</h2>{snapshot.participants.length === 0 && <p className="mt-2 text-sm text-zinc-400">Добавьте synthetic participant.</p>}<ul className="mt-2 max-h-[34vh] space-y-2 overflow-y-auto">{snapshot.participants.map(p => <li key={p.id} data-testid={`shadow-participant-${p.number}`} className={`rounded-lg border p-2 ${selectedParticipant === p.id ? "border-amber-400 bg-zinc-800" : "border-white/10 bg-zinc-950"}`}>
+              <button disabled={mutationBlocked} onClick={() => setSelectedParticipant(selectedParticipant === p.id ? "" : p.id)} className="min-h-10 w-full text-left"><b>{p.name}</b><span className="block text-xs text-zinc-400">{p.arrivedAt ? "Приход отмечен" : "Ещё не пришёл"} · {p.state === "queued" ? `Ticket #${p.queueNumber} · очередь` : p.state === "seated" ? `Стол ${snapshot.tables.find(t => t.id === p.tableId)?.tableNumber ?? "?"} · место ${p.seatNumber}` : "Без места"}</span></button>
+              <div className="mt-2 flex flex-wrap gap-2">{!p.arrivedAt && <button disabled={mutationBlocked} onClick={() => void command("simulate_arrival", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">Симулировать приход</button>}{p.arrivedAt && p.state === "unseated" && <button disabled={mutationBlocked} onClick={() => void command("queue_participant", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">В физическую очередь</button>}{p.state === "seated" && <button disabled={mutationBlocked} onClick={() => void command("release_seat", { participantId: p.id })} className="min-h-9 rounded bg-zinc-800 px-2 text-xs">Освободить место</button>}</div>
+            </li>)}</ul><p className="mt-2 text-xs text-zinc-500">Выберите игрока, затем свободное место для посадки/пересадки или занятого игрока для swap. Очередь можно посадить только кнопкой «Предложить посадку следующего».</p></section>
+          <section className="rounded-xl border border-white/10 bg-zinc-900 p-3"><h2 className="font-bold">История shadow-команд</h2><ol className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs text-zinc-300">{snapshot.events.slice().reverse().map(e => <li key={e.sequence} className="border-b border-white/5 py-1">#{e.sequence} · {e.command} · {new Date(e.createdAt).toLocaleTimeString("ru-RU")}</li>)}</ol></section>
+        </aside>
+      </section>
+      <footer className="text-xs text-zinc-500">Только тестовые данные · онлайн-режим · при потере связи действие не ставится в очередь · игрокам эта сессия не публикуется</footer>
+    </>}
+  </main>;
+}
