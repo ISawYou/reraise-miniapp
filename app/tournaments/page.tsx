@@ -22,7 +22,6 @@ import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
 import type { Player, RegistrationStatus, Tournament } from "@/types/domain";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
-import { WinterGarland } from "@/components/winter-edition/winter-atmosphere";
 
 function CalendarIcon() {
   return (
@@ -531,7 +530,6 @@ export default function TournamentsPage() {
 
       <div className="relative mx-auto max-w-md">
         <BackButton href="/" className="mb-4" />
-        {winterAppearance.garlands ? <WinterGarland /> : null}
 
         <h1 className="text-3xl font-bold tracking-tight text-white">Турниры</h1>
 

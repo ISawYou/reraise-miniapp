@@ -43,7 +43,7 @@ import { Podium } from "@/components/leaderboard/podium";
 import { Avatar as TeamAvatar, TeamIdentity } from "@/components/teams/team-ui";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
-import { WinterDivider, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
+import { WinterDivider, WinterEvergreenCorners, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
 
 type HomeTeamStandingRow = {
   team_id: string;
@@ -1527,7 +1527,7 @@ export default function HomePage() {
     <main className={`relative min-h-screen bg-[#080808] px-4 py-6 pb-28 text-white ${winterAppearance.enabled ? "winter-premium-home" : ""}`}>
       <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 h-72 bg-[radial-gradient(ellipse_90%_50%_at_50%_-5%,#c9a84c0a,transparent)]" />
       <div className="relative mx-auto max-w-md">
-        {winterAppearance.garlands ? <WinterGarland /> : null}
+        {winterAppearance.garlands ? <><WinterGarland /><WinterEvergreenCorners /></> : null}
         <WinterDivider />
         <Link
           href={`/players/${player.id}`}

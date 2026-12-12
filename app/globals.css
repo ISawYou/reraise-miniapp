@@ -37,34 +37,36 @@ a {
 }
 
 .winter-avatar-decoration { position: relative; display: inline-block; flex: none; line-height: 0; overflow: visible; isolation: isolate; }
-.winter-avatar-hat { position: absolute; z-index: 2; top: -39%; left: -10%; width: 122%; height: 86%; overflow: visible; pointer-events: none; }
+.winter-avatar-hat { position: absolute; z-index: 2; top: -43%; left: -5%; width: 110%; height: 70%; overflow: visible; pointer-events: none; }
 
 .winter-snow { position: fixed; z-index: 3; inset: 0; overflow: hidden; pointer-events: none; contain: strict; }
-.winter-snowflake { position: absolute; top: -2rem; display: block; color: rgba(229,239,231,.5); opacity: .52; filter: drop-shadow(0 0 2px rgba(221,238,226,.18)); animation-name: winter-fall, winter-drift; animation-timing-function: linear, ease-in-out; animation-iteration-count: infinite, infinite; animation-play-state: paused, paused; will-change: transform; }
-.winter-snowflake-0 { color: rgba(235,241,232,.42); opacity: .44; }
-.winter-snowflake-1 { color: rgba(226,237,235,.6); opacity: .6; }
-.winter-snowflake-2 { color: rgba(255,249,230,.38); opacity: .4; }
+.winter-snowflake { position: absolute; top: -2rem; display: block; color: rgba(222,239,241,.68); opacity: .62; filter: drop-shadow(0 0 3px rgba(188,226,231,.28)); animation-name: winter-fall, winter-drift; animation-timing-function: linear, ease-in-out; animation-iteration-count: infinite, infinite; animation-play-state: paused, paused; will-change: transform; }
+.winter-snowflake-0 { color: rgba(226,241,244,.62); opacity: .56; }
+.winter-snowflake-1 { color: rgba(236,246,247,.76); opacity: .7; }
+.winter-snowflake-2 { color: rgba(215,232,238,.56); opacity: .52; }
 .winter-snow.is-visible .winter-snowflake { animation-play-state: running, running; }
 @keyframes winter-fall { from { transform: translate3d(0,-4vh,0) rotate(0); } to { transform: translate3d(var(--fall-x, 20px),108vh,0) rotate(250deg); } }
 @keyframes winter-drift { 0%,100% { margin-left: -10px; } 50% { margin-left: 14px; } }
 
-.winter-garland { position: absolute; z-index: 1; pointer-events: none; top: -1.35rem; left: -1rem; right: -1rem; height: 66px; overflow: visible; opacity: .96; }
+.winter-garland { position: absolute; z-index: 1; pointer-events: none; top: -24px; left: -1rem; right: -1rem; height: 48px; overflow: visible; opacity: .98; }
 .winter-garland svg { width: 100%; height: 100%; overflow: visible; }
 .winter-bulb { color: #e8c97e; transform-box: fill-box; transform-origin: center; animation: winter-bulb-breathe 5.2s ease-in-out infinite alternate; animation-play-state: paused; }
 .winter-garland.is-visible .winter-bulb { animation-play-state: running; }
 .winter-bulb-ivory { color: #f0dfb0; }
 .winter-bulb-champagne { color: #c9a66a; }
-.winter-bulb-halo { opacity: .14; transition: opacity 1s ease; }
-.winter-bulb-glass { filter: drop-shadow(0 0 2px rgba(238,207,139,.55)); }
-.winter-garland.is-visible .winter-bulb:nth-of-type(3n) .winter-bulb-halo { opacity: .29; }
+.winter-bulb-halo { opacity: .21; transition: opacity 1.2s ease; }
+.winter-bulb-glass { filter: drop-shadow(0 0 4px rgba(255,204,112,.7)); }
+.winter-garland.is-visible .winter-bulb:nth-of-type(3n) .winter-bulb-halo { opacity: .38; }
 @keyframes winter-bulb-breathe { from { opacity: .78; } to { opacity: 1; } }
+.winter-evergreen-corners { position: absolute; z-index: 1; top: -18px; left: -8px; right: -8px; height: 48px; overflow: visible; pointer-events: none; opacity: .72; }
+.winter-evergreen-corners svg { width: 100%; height: 100%; overflow: visible; }
 .winter-divider { display: flex; height: 18px; align-items: center; justify-content: center; gap: 9px; margin: -8px 12px 10px; opacity: .64; pointer-events: none; }
 .winter-divider span { width: 30%; height: 1px; background: linear-gradient(90deg, transparent, rgba(197,163,98,.38)); }
 .winter-divider span:last-child { transform: scaleX(-1); }
 .winter-divider svg { width: 13px; height: 13px; stroke: #d3b472; stroke-width: 1; }
 
-.winter-featured-card { isolation: isolate; border-color: rgba(192,168,113,.38) !important; box-shadow: 0 18px 50px rgba(0,0,0,.34), 0 0 30px rgba(53,91,67,.12), inset 0 1px rgba(244,224,175,.12) !important; }
-.winter-featured-card::after { position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(226,208,162,.13); background: radial-gradient(ellipse at 82% 0%,rgba(210,172,99,.09),transparent 42%), linear-gradient(125deg,rgba(190,223,202,.035),transparent 35%); content: ""; pointer-events: none; }
+.winter-featured-card { isolation: isolate; border-color: rgba(211,177,103,.62) !important; box-shadow: 0 18px 50px rgba(0,0,0,.34), 0 0 34px rgba(53,91,67,.17), 0 0 20px rgba(205,166,83,.12), inset 0 1px rgba(255,229,169,.2) !important; }
+.winter-featured-card::after { position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(241,215,157,.26); outline: 1px solid rgba(226,208,162,.2); outline-offset: -5px; background: radial-gradient(ellipse at 82% 0%,rgba(226,184,99,.17),transparent 43%),linear-gradient(125deg,rgba(202,226,201,.07),transparent 36%,transparent 77%,rgba(225,193,118,.075)); content: ""; pointer-events: none; }
 .winter-premium-home { background-image: radial-gradient(ellipse 75% 34% at 50% 0%,rgba(67,112,78,.18),transparent 70%),linear-gradient(180deg,#09110d 0%,#080b09 38%,#070707 100%) !important; }
 .winter-premium-profile,.winter-premium-list { background-image: radial-gradient(ellipse 80% 32% at 50% -5%,rgba(91,127,99,.17),transparent 58%),linear-gradient(180deg,#0b100d 0%,#090b0a 38%,#070707 100%) !important; }
 .winter-profile-hero { position: relative; overflow: hidden; border-color: rgba(196,174,120,.27) !important; box-shadow: 0 18px 44px rgba(0,0,0,.26), inset 0 1px rgba(226,210,166,.12); }
