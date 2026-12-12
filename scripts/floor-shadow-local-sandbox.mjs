@@ -50,6 +50,11 @@ try {
     NODE_ENV: "development",
     DATABASE_URL: databaseUrl,
     DATABASE_PROVIDER: "postgres",
+    // Some legacy modules initialize a Supabase client at import time. These
+    // inert reserved-domain values satisfy that initialization; sandbox routes
+    // are forced to PostgreSQL and must never use a real Supabase project.
+    NEXT_PUBLIC_SUPABASE_URL: "https://sandbox.invalid",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-placeholder-not-a-credential",
     SESSION_SECRET: sessionSecret,
     RERAISE_SHADOW_FLOOR_ENABLED: "true",
     NEXT_TELEMETRY_DISABLED: "1",
