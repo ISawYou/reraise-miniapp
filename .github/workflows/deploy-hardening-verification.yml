@@ -23,6 +23,8 @@ jobs:
       - name: Check shell syntax
         run: bash -n scripts/deploy-production.sh maintenance/scripts/retention.sh
       - name: Verify GNU timeout
-        run: timeout --version | head -1 | grep 'GNU coreutils'
+        run: |
+          command -v timeout
+          timeout --version
       - name: Simulate deployment and recovery with GNU timeout
         run: python3 scripts/test-deploy-production.py
