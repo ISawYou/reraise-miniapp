@@ -20,6 +20,9 @@ describe("Floor Shadow middleware authorization", () => {
     expect((await middleware(request("GET"))).status).toBe(403);
     expect((await middleware(request("GET", "/api/admin/floor-control/shadow/staff/sessions"))).headers.get("x-middleware-next")).toBe("1");
     expect((await middleware(request("POST", "/api/admin/floor-control/shadow/staff/sessions/00000000-0000-4000-8000-000000000001/commands"))).headers.get("x-middleware-next")).toBe("1");
+    expect((await middleware(request("GET", "/api/admin/floor-control/shadow/staff/sessions/00000000-0000-4000-8000-000000000001/pko"))).headers.get("x-middleware-next")).toBe("1");
+    expect((await middleware(request("POST", "/api/admin/floor-control/shadow/staff/sessions/00000000-0000-4000-8000-000000000001/pko"))).headers.get("x-middleware-next")).toBe("1");
+    expect((await middleware(request("POST", "/api/admin/floor-control/shadow/staff/sessions/00000000-0000-4000-8000-000000000001/pko/extra"))).status).toBe(403);
     expect((await middleware(request("POST", "/api/admin/floor-control/shadow/staff-grants"))).status).toBe(403);
   });
 

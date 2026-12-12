@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { parsePkoEvent, replayPkoEvents, PkoAccountingError, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
 import {
   floorShadowEvents,
   floorShadowIdempotencyReceipts,
@@ -116,6 +117,39 @@ export class PostgresShadowFloorRepository {
   }
 
   async listStaffGrants(sessionId: string) { return this.activeStaffGrants(sessionId); }
+
+  async readPkoLedger(sessionId: string, actorId: string) {
+    return db.transaction(async tx => {
+      const grants = await this.activeStaffGrants(sessionId, tx);
+      if (!grants.some(grant => grant.actorId === actorId && grant.capability === "pit_boss" && grant.tableId === null)) {
+        throw new ShadowFloorError("Для PKO-сценария нужен действующий доступ Pit Boss", 403, "SHADOW_PIT_BOSS_GRANT_REQUIRED");
+      }
+      const [session] = await tx.select({ revision: floorShadowSessions.revision, status: floorShadowSessions.status }).from(floorShadowSessions).where(eq(floorShadowSessions.id, sessionId)).limit(1);
+      if (!session) throw new ShadowFloorError("Тестовая сессия не найдена", 404);
+      const events = await tx.select({ sequence: floorShadowEvents.sequence, actorId: floorShadowEvents.actorId, createdAt: floorShadowEvents.createdAt, payload: floorShadowEvents.payload })
+        .from(floorShadowEvents).where(and(eq(floorShadowEvents.sessionId, sessionId), eq(floorShadowEvents.command, "pko_event"))).orderBy(asc(floorShadowEvents.sequence));
+      const ledgerEvents = events.map(row => ({ ...row, event: parsePkoEvent(row.payload.event) }));
+      return { revision: session.revision, sessionStatus: session.status, events: ledgerEvents.map(({ sequence, actorId: actor, createdAt, event }) => ({ sequence, actorId: actor, createdAt: createdAt.toISOString(), event })), snapshot: replayPkoEvents(ledgerEvents.map(row => row.event)) };
+    }, { isolationLevel: "repeatable read" });
+  }
+
+  async recordPkoEvent(input: MutationInput & { event: unknown }) {
+    let event: PkoEvent;
+    try { event = parsePkoEvent(input.event); }
+    catch (error) { if (error instanceof PkoAccountingError) throw new ShadowFloorError(error.message, 400, "PKO_VALIDATION"); throw error; }
+    return this.mutate(input, "pko_event", { event }, async ({ tx, session }) => {
+      const grant = await this.activeStaffGrants(session.id, tx);
+      if (!grant.some(item => item.actorId === input.actorId && item.capability === "pit_boss" && item.tableId === null)) {
+        throw new ShadowFloorError("Для PKO-операций нужен действующий доступ Pit Boss", 403, "SHADOW_PIT_BOSS_GRANT_REQUIRED");
+      }
+      const rows = await tx.select({ payload: floorShadowEvents.payload }).from(floorShadowEvents)
+        .where(and(eq(floorShadowEvents.sessionId, session.id), eq(floorShadowEvents.command, "pko_event"))).orderBy(asc(floorShadowEvents.sequence));
+      let snapshot: PkoSnapshot;
+      try { snapshot = replayPkoEvents([...rows.map(row => parsePkoEvent(row.payload.event)), event]); }
+      catch (error) { if (error instanceof PkoAccountingError) throw new ShadowFloorError(error.message, 400, "PKO_VALIDATION"); throw error; }
+      return { event, snapshot };
+    });
+  }
 
   async grantStaffAccess(input: MutationInput & { targetActorId: string; capability: StaffCapability; tableId: string | null; expiresAt: string; grantId: string }) {
     return this.mutate(input, "staff_access_granted", { grantId: input.grantId, targetActorId: input.targetActorId, capability: input.capability, tableId: input.tableId, expiresAt: input.expiresAt }, async ({ tx, session }) => {
