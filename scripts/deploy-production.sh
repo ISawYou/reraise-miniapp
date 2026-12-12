@@ -160,8 +160,8 @@ timeout --signal=TERM --kill-after=5s "$PULL_SECONDS" docker pull "$NEW_IMAGE_RE
 NEW_IMAGE_ID="$(docker_bounded image inspect "$NEW_IMAGE_REF" --format '{{.Id}}')"
 echo "Pulled $NEW_IMAGE_REF as $NEW_IMAGE_ID"
 
-NEEDS_ROLLBACK=1
 verify_candidate
+NEEDS_ROLLBACK=1
 compose_bounded "$COMPOSE_SECONDS" "$DEPLOY_COMPOSE" "$NEW_IMAGE_REF" up -d --no-deps app
 verify_image_and_health "$NEW_IMAGE_ID"
 curl --fail --silent --show-error --connect-timeout 4 --max-time 10 "$PUBLIC_URL/api/settings" >/dev/null

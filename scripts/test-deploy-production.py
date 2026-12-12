@@ -80,6 +80,7 @@ if args[0] == "inspect":
 if args[0] == "compose":
     if "config" in args: sys.exit(0)
     if "up" in args:
+        with (base / "compose_up_calls").open("a") as calls: calls.write(os.environ["RERAISE_IMAGE"] + "\n")
         image = os.environ["RERAISE_IMAGE"]
         is_new = image.endswith(":" + "a" * 40)
         if not is_new and os.environ["DEPLOY_TEST_MODE"] == "runtime_unavailable": sys.exit(1)
@@ -157,6 +158,7 @@ def run_case(mode):
             assert json.loads(state.read_text())["Image"] == OLD, output
             assert canonical.read_text() == "old compose\n", output
             assert not (base / ".deploy-recovery-image").exists(), output
+            assert not (base / "compose_up_calls").exists(), output
         elif mode == "restore_interrupted":
             assert process.returncode != 0, output
             assert canonical.read_text() == "old compose\n", output
