@@ -31,7 +31,7 @@ export function isSeasonalAppearanceActive(settings: SeasonalAppearance, now = n
   return now.getTime() <= new Date(`${settings.expiresOn}T23:59:59+03:00`).getTime();
 }
 
-export function isSeasonalAppearanceForcedOff(value = process.env.RERAISE_WINTER_EDITION) {
+export function isSeasonalAppearanceForcedOff(value: string | undefined) {
   const normalized = value?.trim().toLowerCase();
   return normalized === "0" || normalized === "false" || normalized === "off";
 }
