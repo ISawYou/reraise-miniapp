@@ -34,6 +34,7 @@ import {
   ProfileKpiCell,
 } from "@/components/profile/profile-primitives";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
+import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
 import {
   buildAchievementDisplayModel,
   getEarnedFeaturedOptions,
@@ -156,6 +157,7 @@ function ArrowRightIcon() {
 }
 
 export default function PlayerProfilePage() {
+  const winterAppearance = useWinterAppearance();
   const MAX_AVATAR_SIZE_BYTES = 20 * 1024 * 1024;
   const params = useParams<{ id: string }>();
   const playerId = params?.id;
@@ -563,7 +565,7 @@ export default function PlayerProfilePage() {
   }
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(ellipse_80%_32%_at_50%_-5%,rgba(76,116,95,0.2),transparent_58%),linear-gradient(180deg,#09100d_0%,#090b0a_38%,#070707_100%)] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+128px)] text-white">
+    <main className={`min-h-screen bg-[radial-gradient(ellipse_80%_32%_at_50%_-5%,rgba(76,116,95,0.2),transparent_58%),linear-gradient(180deg,#09100d_0%,#090b0a_38%,#070707_100%)] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+128px)] text-white ${winterAppearance.enabled ? "winter-premium-profile" : ""}`}>
       <div className="mx-auto max-w-3xl">
         <div className="mb-4">
           <BackButton href="/" />
@@ -576,7 +578,7 @@ export default function PlayerProfilePage() {
           </div>
         </div>
 
-        <div data-testid="profile-hero" className="rounded-[28px] border border-[#7f9b8c]/15 bg-[linear-gradient(160deg,#15231b_0%,#0d1512_55%,#0a0f0c_100%)] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.25)]">
+        <div data-testid="profile-hero" className={`rounded-[28px] border border-[#7f9b8c]/15 bg-[linear-gradient(160deg,#15231b_0%,#0d1512_55%,#0a0f0c_100%)] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.25)] ${winterAppearance.enabled ? "winter-profile-hero" : ""}`}>
           <div className="flex items-center gap-4">
             <div className="relative shrink-0">
               <WinterAvatarDecoration className="h-[72px] w-[72px]" testId="winter-profile-avatar">
@@ -622,7 +624,7 @@ export default function PlayerProfilePage() {
             ) : null}
           </div>
 
-          <div data-testid="profile-kpis" className="mt-2 grid w-full grid-cols-4 divide-x divide-white/10 border-t border-white/10 pt-2">
+          <div data-testid="profile-kpis" className={`mt-2 grid w-full grid-cols-4 divide-x divide-white/10 border-t border-white/10 pt-2 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
             <ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : "Место"} value={ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} />
             <ProfileKpiCell label="Очки" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" />
             <ProfileKpiCell label="Турниры" value={playedCount} />
