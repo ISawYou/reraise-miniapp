@@ -26,6 +26,10 @@ The local route run authenticated through the application's signed `reraise_sess
 
 The four corners of Home receive restrained evergreen sprigs and small gold ornaments. The eight larger warm bulbs hang on a curved wire, with soft pulsing glow. The active tournament card gets a clearer double frost/gold edge treatment while its existing format artwork remains untouched. The greeting banner stays removed.
 
+The profile hero now lets the complete avatar hat extend past the card's top edge; the hero's decorative glow remains clipped to the rounded card. The authenticated 390px profile capture shows the full pompom, crown, and fur brim while leaving the player's face clear. Winter OFF still renders without the hat or other seasonal decorations.
+
+The separate [tournament trophy visual inventory](WINTER_TROPHY_VISUAL_INVENTORY.md) records the current format art, achievement visuals, profile entry points, and open product checks. It is an inventory/proposal only.
+
 ## Earlier concept comparison
 
 Two visual directions were prepared for owner review. Both use the same synthetic screen content and actual shared RERAISE components, including tournament artwork/cards, profile avatar and profile metrics. The concept screenshots below were captured locally in Chromium at 390 × 844 and 1440 × 1000; their fixture contains no production player data.
