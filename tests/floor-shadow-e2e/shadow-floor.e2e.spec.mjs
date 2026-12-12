@@ -51,7 +51,7 @@ test("signed admin runs isolated session end-to-end through Next.js and PostgreS
     await page.goto("/admin/floor-control/shadow");
     await expect(page.getByRole("heading", { name: "Тестовый контроль зала" })).toBeVisible();
     await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
-    await expect(page.getByRole("heading", { name: "Столы · 5" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
 
     for (let i = 1; i <= 3; i += 1) {
       const name = `TEST Player ${String(i).padStart(3, "0")}`;

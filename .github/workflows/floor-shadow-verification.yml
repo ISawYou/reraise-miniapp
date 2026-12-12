@@ -2,10 +2,13 @@ name: Floor Shadow Verification
 
 on:
   push:
-    branches: [feature/floor-control-phase-1-shadow]
+    branches:
+      - feature/floor-control-phase-1-shadow
+      - feature/floor-control-phase-2-shadow
   pull_request:
     branches:
       - docs/tournament-floor-control-phase-0
+      - feature/floor-control-phase-1-shadow
       - main
     paths:
       - "app/admin/floor-control/shadow/**"
@@ -21,6 +24,7 @@ on:
       - "features/__tests__/floor-shadow.test.ts"
       - "tests/floor-shadow-browser/**"
       - "tests/floor-shadow-e2e/**"
+      - "scripts/floor-shadow-local-sandbox.mjs"
       - "docs/floor-control/**"
       - "docker-compose.yml"
       - ".github/workflows/floor-shadow-verification.yml"
