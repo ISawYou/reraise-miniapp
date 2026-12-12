@@ -4,8 +4,11 @@ import { DEFAULT_SEASONAL_APPEARANCE, isSeasonalAppearanceActive, isSeasonalAppe
 describe("seasonal appearance settings", () => {
   it("fails closed for missing, malformed, invalid-date, and enabled-without-expiry settings", () => {
     expect(validateSeasonalAppearance(null)).toBeNull();
-    expect(validateSeasonalAppearance({ ...DEFAULT_SEASONAL_APPEARANCE, enabled: true })).toBeNull();
+    expect(validateSeasonalAppearance({ ...DEFAULT_SEASONAL_APPEARANCE, enabled: true, expiresOn: "" })).toBeNull();
     expect(validateSeasonalAppearance({ ...DEFAULT_SEASONAL_APPEARANCE, expiresOn: "2027-02-30" })).toBeNull();
+  });
+  it("starts with the master switch off and all four effects selected", () => {
+    expect(DEFAULT_SEASONAL_APPEARANCE).toEqual({ enabled: false, avatarHats: true, animatedSnow: true, garlands: true, holidayBanner: true, expiresOn: "2027-01-15" });
   });
   it("validates dates and expires at Moscow end-of-day", () => {
     expect(isValidMoscowDate("2028-02-29")).toBe(true);
