@@ -67,6 +67,27 @@ describe("POST /api/auth/logout", () => {
     expect(response.cookies.get(COOKIE_NAME)).toBeUndefined();
   });
 
+  it.each(["", "not a URL", "http://re-raise.ru/"])(
+    "fails closed in production when the canonical application URL is invalid: %s",
+    async (canonicalUrl) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", canonicalUrl);
+      const response = await POST(
+        new NextRequest("https://re-raise.ru/api/auth/logout", {
+          method: "POST",
+          headers: {
+            origin: "https://re-raise.ru",
+            "sec-fetch-site": "same-origin",
+            cookie: `${COOKIE_NAME}=signed-session`,
+          },
+        }),
+      );
+
+      expect(response.status).toBe(403);
+      expect(response.cookies.get(COOKIE_NAME)).toBeUndefined();
+    },
+  );
+
   it("is idempotent when there is no current cookie", async () => {
     const response = await POST(
       new NextRequest("https://reraise.test/api/auth/logout", {
