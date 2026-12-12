@@ -1,9 +1,9 @@
 "use client";
 
-import { useWinterEdition } from "./winter-edition-provider";
+import { useWinterAppearance } from "./winter-edition-provider";
 
 export function WinterAvatarDecoration({ children, className = "", testId }: Readonly<{ children: React.ReactNode; className?: string; testId?: string }>) {
-  const enabled = useWinterEdition();
+  const { avatarHats: enabled } = useWinterAppearance();
   return (
     <div className={`winter-avatar-decoration ${className}`} data-testid={testId} data-winter-enabled={enabled ? "true" : "false"}>
       {children}

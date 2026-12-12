@@ -87,9 +87,9 @@ services:
       # host's own .env, set by hand. Empty/unset means this endpoint stays
       # permanently disabled (401 on every request), not open.
       - FINANCE_SYNC_TOKEN=${FINANCE_SYNC_TOKEN}
-      # Server-only seasonal presentation switch; unset/false is OFF.
-      - RERAISE_WINTER_EDITION=${RERAISE_WINTER_EDITION:-false}
-      - RERAISE_WINTER_EDITION_EXPIRES_AT=${RERAISE_WINTER_EDITION_EXPIRES_AT:-2027-01-31T23:59:59Z}
+      # Explicit false/off is an emergency force-OFF override. Empty/unset
+      # delegates seasonal appearance to app_settings, editable by admins.
+      - RERAISE_WINTER_EDITION=${RERAISE_WINTER_EDITION:-}
     healthcheck:
       test:
         ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
