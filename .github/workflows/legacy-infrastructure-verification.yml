@@ -1,0 +1,243 @@
+name: Legacy Infrastructure Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "docker-compose*.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "app/**"
+      - "components/**"
+      - "features/**"
+      - "lib/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "README.md"
+      - "CLAUDE.md"
+      - "PROJECT_CONTEXT.md"
+      - "docs/architecture.md"
+      - "docs/ARCHITECTURE_RULES.md"
+      - "docs/REPOSITORY_LAYER_ARCHITECTURE.md"
+      - "docs/LEGACY_INFRASTRUCTURE_CLEANUP.md"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-postgres-build-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: cleanup-test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise
+      SESSION_SECRET: legacy-cleanup-test-session-secret
+
+    steps:
+      - name: Checkout complete history for immutable migration comparison
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify retired providers are absent and canonical config remains
+        run: npm run verify:legacy-infrastructure
+
+      - name: Verify published migration bytes and SHA256 against main
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -Eeuo pipefail
+          git fetch origin main
+          git diff --exit-code origin/main...HEAD -- lib/db/migrations
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { execFileSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+          const base = process.env.PR_BASE_SHA || "origin/main";
+          const files = execFileSync("git", ["ls-tree", "-r", "--name-only", base, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+          if (!files.length) throw new Error("No published migration artifacts were found on main");
+          for (const file of files) {
+            const published = execFileSync("git", ["show", `${base}:${file}`]);
+            const current = readFileSync(file);
+            const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+            if (hash(current) !== hash(published)) throw new Error(`Published migration bytes changed: ${file}`);
+            console.log(`${hash(current)}  ${file}`);
+          }
+          NODE
+
+      - name: Apply the complete migration chain to disposable PostgreSQL
+        run: npm run db:migrate
+
+      - name: Verify database migration prefix and hashes
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync } from "node:fs";
+          import postgres from "postgres";
+          const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          const expected = journal.entries.map(entry => {
+            const sql = readFileSync(`lib/db/migrations/${entry.tag}.sql`);
+            return `${entry.when}|${createHash("sha256").update(sql).digest("hex")}`;
+          });
+          const client = postgres(process.env.DATABASE_URL, { max: 1 });
+          try {
+            const actual = await client`SELECT created_at::bigint::text || '|' || hash AS entry FROM drizzle.__drizzle_migrations ORDER BY created_at, id`;
+            const chain = actual.map(row => row.entry);
+            if (JSON.stringify(chain) !== JSON.stringify(expected)) throw new Error(`Database migration chain mismatch: applied=${chain.length} expected=${expected.length}`);
+            console.log(`PASS: full migration chain applied (${chain.length}/${expected.length}) with exact SHA256 prefix`);
+          } finally {
+            await client.end();
+          }
+          NODE
+
+      - name: Lint and typecheck PostgreSQL-only runtime
+        run: |
+          npm run lint
+          npx tsc --noEmit
+
+      - name: Verify authentication, avatar/profile, registration, rating, season, and polling routes
+        run: >-
+          npx vitest run
+          app/api/auth/email/__tests__/verify-code.test.ts
+          app/api/auth/email/__tests__/merge.test.ts
+          app/api/auth/telegram/__tests__/web-login.test.ts
+          app/api/auth/me/__tests__/route.test.ts
+          app/api/auth/logout/__tests__/route.test.ts
+          app/api/players/[id]/avatar/__tests__/route.test.ts
+          features/__tests__/auth-server.test.ts
+          features/__tests__/profile-v2.test.ts
+          features/__tests__/registration-invariants.test.ts
+          features/__tests__/tournament-results-completion.test.ts
+          features/__tests__/rating-v2.test.ts
+          features/__tests__/rating-v2-pko-placement.test.ts
+          features/__tests__/bounty-rating-rebalance.test.ts
+          features/__tests__/seasons.test.ts
+          features/__tests__/season-transition-preview.test.ts
+          config/__tests__/seasonal-appearance.test.ts
+          app/tournaments/__tests__/tournaments-list-loading.test.tsx
+          lib/repositories/tournament/__tests__/tournament-row-mapping.test.ts
+
+      - name: Verify real email OTP persistence on disposable PostgreSQL
+        env:
+          EMAIL_OTP_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_email_otp_test
+          DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_email_otp_test
+          PGPASSWORD: cleanup-test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise_email_otp_test
+          npm run db:migrate
+          npx vitest run lib/repositories/email-otp/__tests__/postgres-email-otp.integration.test.ts
+
+      - name: Verify synthetic Telegram Mini App login preserves the PostgreSQL player identity
+        env:
+          TELEGRAM_AUTH_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_telegram_auth_test
+          DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_telegram_auth_test
+          PGPASSWORD: cleanup-test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise_telegram_auth_test
+          npm run db:migrate
+          npx vitest run app/api/auth/telegram/mini-app-session/__tests__/postgres-auth.integration.test.ts
+
+      - name: Verify account linking and existing player identities on disposable PostgreSQL
+        env:
+          PLAYER_MERGE_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_player_merge_test
+          DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_player_merge_test
+          PGPASSWORD: cleanup-test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise_player_merge_test
+          npm run db:migrate
+          npx vitest run --no-file-parallelism \
+            lib/__tests__/admin-account-merge.postgres.integration.test.ts \
+            lib/__tests__/player-merge.integration.test.ts \
+            lib/__tests__/merge-engine-v2.postgres.integration.test.ts
+
+      - name: Verify registration and completion transactions on disposable PostgreSQL
+        env:
+          REGISTRATION_INVARIANTS_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_registration_test
+          DATABASE_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise_registration_test
+          PGPASSWORD: cleanup-test-only-password
+        run: |
+          createdb -h localhost -U reraise reraise_registration_test
+          npm run db:migrate
+          npx vitest run \
+            features/__tests__/registration-invariants.postgres.integration.test.ts \
+            features/__tests__/postgres-tournament-completion.test.ts
+
+      - name: Verify real Floor Control repository isolation on disposable PostgreSQL
+        env:
+          FLOOR_SHADOW_POSTGRES_TEST_URL: postgres://reraise:cleanup-test-only-password@localhost:5432/reraise
+          FLOOR_SHADOW_DISPOSABLE_DATABASE: "true"
+          SESSION_SECRET: legacy-cleanup-test-session-secret
+        run: >-
+          npx vitest run
+          features/__tests__/floor-shadow.test.ts
+          lib/repositories/floor-shadow/__tests__/PostgresShadowFloorRepository.postgres.test.ts
+          lib/__tests__/floor-shadow-authorization.test.ts
+
+      - name: Verify production image build with no retired variables or database URL
+        run: |
+          env -u NEXT_PUBLIC_SUPABASE_URL \
+              -u NEXT_PUBLIC_SUPABASE_ANON_KEY \
+              -u SUPABASE_SERVICE_ROLE_KEY \
+              -u VERCEL \
+              -u VERCEL_URL \
+              -u DATABASE_URL \
+              -u DATABASE_PROVIDER \
+              npm run build
+
+      - name: Validate production Compose health, image, network, and avatar storage
+        env:
+          RERAISE_IMAGE: ghcr.io/isawyou/re-raise:test-sha
+          NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+          NEXT_PUBLIC_APP_URL: https://example.invalid
+          TELEGRAM_BOT_TOKEN: synthetic-ci-token
+          SUPPORT_ADMIN_CHAT_ID: "123456"
+          SESSION_SECRET: synthetic-ci-session-secret
+          RESEND_API_KEY: synthetic-ci-resend-key
+          EMAIL_FROM: ReRaise <test@example.invalid>
+          GOOGLE_CLIENT_EMAIL: test@example.invalid
+          GOOGLE_PRIVATE_KEY: synthetic-ci-private-key
+          GOOGLE_SHEETS_SPREADSHEET_ID: synthetic-ci-sheet
+          DATABASE_PROVIDER: postgres
+          DATABASE_URL: postgres://reraise:cleanup-test-only-password@poker-clock-db:5432/reraise
+          POKER_CLOCK_INTEGRATION_TOKEN: synthetic-ci-token
+          POKER_CLOCK_BASE_URL: http://poker-clock.invalid
+          POKER_CLOCK_LIVE_STATE_TOKEN: synthetic-ci-token
+          FINANCE_SYNC_TOKEN: synthetic-ci-token
+        run: |
+          docker compose -f docker-compose.yml config --format json | python3 -c '
+          import json, sys
+          c=json.load(sys.stdin); app=c["services"]["app"]
+          assert app["image"] == "ghcr.io/isawyou/re-raise:test-sha"
+          assert "api/health" in json.dumps(app["healthcheck"])
+          assert any(v.startswith("./storage:/app/public/storage") for v in app["volumes"])
+          assert c["networks"]["default"]["external"] is True
+          env=app["environment"]
+          assert env["DATABASE_PROVIDER"] == "postgres"
+          assert env["RERAISE_SHADOW_FLOOR_ENABLED"] == "false"
+          assert "NEXT_PUBLIC_SUPABASE_URL" not in env
+          assert "SUPABASE_SERVICE_ROLE_KEY" not in env
+          print("PASS: canonical production Compose health, image, PostgreSQL network, and persistent avatar mount")
+          '

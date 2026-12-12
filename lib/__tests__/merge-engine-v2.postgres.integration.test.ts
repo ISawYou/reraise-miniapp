@@ -232,8 +232,6 @@ describePostgres("Merge engine v2 -- collision-aware tournament reconciliation (
     process.env.DATABASE_PROVIDER = "postgres";
     process.env.DATABASE_URL = TEST_DATABASE_URL!;
     process.env.SESSION_SECRET = "merge-v2-integration-session-secret";
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "integration-test-dummy";
     client = postgres(TEST_DATABASE_URL!, { max: 5, onnotice: () => undefined });
     merge = await import("@/lib/player-merge");
     await resetRows();

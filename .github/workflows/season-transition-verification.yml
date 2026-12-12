@@ -36,8 +36,6 @@ jobs:
     env:
       DATABASE_PROVIDER: postgres
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
       NEXT_PUBLIC_APP_URL: https://preview.invalid
       NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
     steps:

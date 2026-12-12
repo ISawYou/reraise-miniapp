@@ -6,7 +6,7 @@ import { tournaments, tournamentLateRegistration } from "@/lib/db/schema";
 import type { Tournament, TournamentStatus, TournamentType } from "@/types/domain";
 import type { TournamentRepository, TournamentInsert, TournamentPatch } from "./TournamentRepository";
 
-function mapRowToTournament(row: typeof tournaments.$inferSelect): Tournament {
+export function mapRowToTournament(row: typeof tournaments.$inferSelect): Tournament {
   return {
     id: row.id,
     title: row.title,
@@ -17,10 +17,8 @@ function mapRowToTournament(row: typeof tournaments.$inferSelect): Tournament {
     max_players: row.maxPlayers,
     starting_stack: row.startingStack,
     late_registration_ends_at: row.lateRegistrationEndsAt?.toISOString() ?? null,
-    // Hardcoded, not row.kind -- matches SupabaseTournamentRepository's own
-    // mapTournamentRow exactly: every tournament created through the app is
-    // "free" today, the stored kind column isn't trusted as the source of
-    // truth for this field.
+    // Every tournament created through the app is "free" today, so the
+    // stored kind column is not trusted as the source of truth for this field.
     kind: "free",
     tournament_type: (row.tournamentType ?? "classic") as TournamentType,
     season_id: row.seasonId,
@@ -30,15 +28,13 @@ function mapRowToTournament(row: typeof tournaments.$inferSelect): Tournament {
     scoring_rules_version: (row.scoringRulesVersion ?? "current") as Tournament["scoring_rules_version"],
     rating_guarantee: row.ratingGuarantee,
     placement_points_multiplier: row.placementPointsMultiplier,
-    is_final: row.isFinal,
+    is_final: row.isFinal ?? false,
   };
 }
 
 // TournamentInsert/TournamentPatch are both Partial<TournamentRow>
-// (snake_case) -- only present keys are mapped, so create()'s omitted
-// columns keep their table defaults and patch()/update()'s partial-update
-// semantics match the Supabase implementation's plain `.insert(data)` /
-// `.update(patch)` passthrough.
+// (snake_case); only present keys are mapped, preserving create defaults and
+// partial update semantics.
 export function tournamentColumnValues(data: TournamentInsert | TournamentPatch): Partial<typeof tournaments.$inferInsert> {
   const values: Partial<typeof tournaments.$inferInsert> = {};
   if (data.id !== undefined) values.id = data.id;

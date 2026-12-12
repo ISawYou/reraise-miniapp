@@ -1,36 +1,36 @@
-# Project Context
+# Project Instructions
 
-`reraise-miniapp` (Don't Worry Club) — Telegram Mini App для покерного клуба. Стек: Next.js + TypeScript + PostgreSQL + Telegram Bot API.
+ReRaise is the Don't Worry Club website and Telegram Mini App. The current
+production architecture is a Next.js application container on the VPS,
+PostgreSQL on the shared Docker network, GitHub Actions, GHCR, Docker Compose,
+Nginx, and local persistent avatar storage. Vercel and Supabase are retired.
 
-## Продакшн-архитектура (источник истины)
+## Production invariants
 
-**Продакшн:**
-- ReRaise работает на собственном VPS
-- приложение — Docker-контейнер `re-raise`
-- продовая БД — PostgreSQL, `DATABASE_PROVIDER=postgres`
-- деплой: GitHub Actions → immutable-образ в GHCR (по SHA) → VPS
-- продакшн никогда не собирается (build) на самом VPS
-- health-эндпоинт продакшна — `/api/health`
-- это единственный живой деплой: и сайт `re-raise.ru`, и точка входа Telegram
-  Mini App обслуживаются этим же контейнером
+- `re-raise.ru` and the Telegram Mini App use the same application container.
+- PostgreSQL is the only runtime database. Repository factories instantiate
+  PostgreSQL implementations directly; there is no provider fallback.
+- `DATABASE_PROVIDER=postgres` is an operational deployment invariant, not a
+  selector. `DATABASE_URL` is only required at runtime, never during image build.
+- GitHub Actions builds images on runners, publishes immutable SHA tags to
+  GHCR, and promotes through the canonical Compose configuration under the
+  shared production lock. Health is exposed at `/api/health`.
+- Email OTP, Telegram `initData`, session signing, account linking, and player
+  IDs must remain unchanged by infrastructure maintenance.
+- Uploaded and synchronized avatars use local persistent storage. Do not remove
+  the host bind mount or alter avatar URLs/storage behavior.
+- Published files in `lib/db/migrations/` are immutable. Never rewrite, reorder,
+  or delete an applied migration.
+- Database tests must target explicitly disposable PostgreSQL only. Do not point
+  tests or local commands at production.
+- External services (Telegram, Resend, Google Sheets, Poker Clock, Finance) are
+  independent integrations. Do not change their credentials or behavior during
+  database-provider cleanup.
+- Historical cutover reports are audit evidence. They are not instructions to
+  restore or contact a retired Vercel/Supabase deployment.
 
-**Legacy:**
-- Supabase-код (`Supabase<Domain>Repository` и т.п.) в репозитории может
-  оставаться — это legacy/compatibility technical debt, а не текущий продовый
-  провайдер
-- по нему нельзя делать выводы о топологии продакшна
-- он не должен блокировать разработку продуктовых фич из-за гипотетической
-  необходимости синхронизировать Supabase-схему — Supabase не является живой
-  целью
-
-**Нет текущего Vercel-деплоя:**
-- живого/текущего продового деплоя ReRaise на Vercel не существует
-- нет отдельного живого Vercel/Supabase-деплоя, обслуживающего Telegram
-  пользователей отдельно от VPS
-
-Подробности и историческая эволюция — `docs/architecture.md`.
-`PROJECT_CONTEXT.md` описывает исходный (устаревший) bootstrap проекта на
-Vercel/Supabase — не текущую топологию.
+See `docs/architecture.md`, `docs/REPOSITORY_LAYER_ARCHITECTURE.md`, and
+`docs/LEGACY_INFRASTRUCTURE_CLEANUP.md` for current details.
 
 ## Graphify
 

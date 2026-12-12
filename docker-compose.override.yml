@@ -10,12 +10,8 @@ services:
   app:
     build:
       context: .
-      # NEXT_PUBLIC_* vars are baked into the client JS bundle at build
-      # time. Changing them here requires a full rebuild
-      # (docker compose build).
+      # Public Telegram/application settings are baked into the client bundle.
       args:
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
         NEXT_PUBLIC_TELEGRAM_BOT_ID: ${NEXT_PUBLIC_TELEGRAM_BOT_ID}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
     image: re-raise:local

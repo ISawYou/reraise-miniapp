@@ -5,9 +5,8 @@ import { getOfficialSeasonLeaderboardWithMovement } from "@/features/leaderboard
 // Always run at request time -- never statically generated. `revalidate`
 // used to make Next.js execute this handler during `next build` itself (to
 // produce the initial cached snapshot), which meant every Docker build
-// needed a live, reachable database and a real SUPABASE_SERVICE_ROLE_KEY
-// just to compile the image -- the same fix already applied to spb-poker's
-// identical route. A route this cheap doesn't need build-time caching to
+// needed a live database connection just to compile the image. A route this
+// cheap doesn't need build-time caching to
 // justify that cost.
 export const dynamic = "force-dynamic";
 

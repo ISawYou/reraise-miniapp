@@ -94,8 +94,6 @@ describePostgres("Notify broadcast idempotency (PostgreSQL)", () => {
     assertSafeTestDatabaseUrl(TEST_DATABASE_URL!);
     process.env.DATABASE_PROVIDER = "postgres";
     process.env.DATABASE_URL = TEST_DATABASE_URL!;
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "integration-test-dummy";
     process.env.TELEGRAM_BOT_TOKEN = TOKEN;
     client = postgres(TEST_DATABASE_URL!, { max: 5, onnotice: () => {} });
     route = await import("@/app/api/admin/tournaments/notify/route");

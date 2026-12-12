@@ -7,6 +7,8 @@
 // with no change to ordering, mounting, or completed-tournament rendering.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Player, Tournament } from "@/types/domain";
 
@@ -75,15 +77,6 @@ vi.mock("@/lib/activity-client", () => ({
   logEvent: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase", () => ({
-  supabase: {
-    channel: () => ({
-      on: () => ({ subscribe: () => ({}) }),
-    }),
-    removeChannel: vi.fn(),
-  },
-}));
-
 vi.mock("@/lib/tournament-visuals-client", () => ({
   fetchTournamentVisualConfigs: vi.fn().mockResolvedValue({
     classic: {
@@ -130,6 +123,14 @@ async function renderTournamentsList() {
 }
 
 describe("/tournaments open-list loading policy (Phase 2B.2)", () => {
+  it("refreshes the list without a hosted Realtime client and cleans up its polling interval", () => {
+    const source = readFileSync(join(process.cwd(), "app/tournaments/page.tsx"), "utf8");
+    expect(source).not.toContain("@/lib/supabase");
+    expect(source).toContain("window.setInterval(() => void refresh(true), 10_000)");
+    expect(source).toContain('window.addEventListener("focus", refreshWhenVisible)');
+    expect(source).toContain("window.clearInterval(interval)");
+  });
+
   it("mounts all open tournament cards simultaneously, first eager, rest lazy", async () => {
     await renderTournamentsList();
 

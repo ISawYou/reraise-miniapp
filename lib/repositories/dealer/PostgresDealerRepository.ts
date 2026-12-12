@@ -43,14 +43,8 @@ function mapShiftRow(row: typeof dealerShifts.$inferSelect): DealerShiftRow {
   };
 }
 
-// Drizzle/Postgres implementation. Postgres-only for now -- Dealer Payroll
-// V1 has no Supabase counterpart (see the task's own scoping decision):
-// unlike every other domain in this repository layer, dealer_profiles/
-// dealer_shifts never existed in Supabase, and creating them there is out
-// of scope for this migration (which is entirely Drizzle/Postgres-driven).
-// The separate Vercel/Supabase-backed Telegram Mini App deployment
-// (docker-compose.yml's own doc comment) does not get Dealer Payroll until
-// a SupabaseDealerRepository is deliberately added later.
+// PostgreSQL implementation of Dealer Payroll. The dealer_profiles and
+// dealer_shifts tables belong to this current application domain.
 export class PostgresDealerRepository implements DealerRepository {
   async findProfileByPlayerId(playerId: string): Promise<DealerProfileRow | null> {
     const rows = await db

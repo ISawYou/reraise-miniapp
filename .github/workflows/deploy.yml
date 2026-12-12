@@ -49,9 +49,8 @@ jobs:
   # every other app on it offline for the duration of the build). Tagged
   # immutably by commit SHA -- `latest` is also pushed for
   # convenience/manual pulls, but the deploy job below always pulls the SHA
-  # tag specifically, never `latest`. No SUPABASE_SERVICE_ROLE_KEY build
-  # arg: app/api/leaderboard/route.ts is force-dynamic, so nothing in the
-  # app touches a database during `next build`.
+  # tag specifically, never `latest`. Production data access happens at
+  # runtime; no database secret is required to build the image.
   build:
     needs: checks
     runs-on: ubuntu-latest
@@ -73,8 +72,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           missing=""
-          [ -z "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" ] && missing="$missing NEXT_PUBLIC_SUPABASE_URL"
-          [ -z "${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}" ] && missing="$missing NEXT_PUBLIC_SUPABASE_ANON_KEY"
           [ -z "${{ secrets.NEXT_PUBLIC_TELEGRAM_BOT_ID }}" ] && missing="$missing NEXT_PUBLIC_TELEGRAM_BOT_ID"
           [ -z "${{ secrets.NEXT_PUBLIC_APP_URL }}" ] && missing="$missing NEXT_PUBLIC_APP_URL"
           if [ -n "$missing" ]; then
@@ -103,8 +100,6 @@ jobs:
           context: .
           push: true
           build-args: |
-            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
             NEXT_PUBLIC_TELEGRAM_BOT_ID=${{ secrets.NEXT_PUBLIC_TELEGRAM_BOT_ID }}
             NEXT_PUBLIC_APP_URL=${{ secrets.NEXT_PUBLIC_APP_URL }}
           tags: |

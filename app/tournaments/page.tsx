@@ -14,7 +14,6 @@ import {
   getPlayerRegistrations,
   getTournamentRegistrationCounts,
 } from "@/features/tournaments";
-import { supabase } from "@/lib/supabase";
 import { getExpectedPrizePlaces } from "@/lib/tournament-helpers";
 import { FINAL_BADGE_LABEL, getFinalRegistrationLabel } from "@/lib/tournament-final-policy";
 import { LIST_ARTWORK_SIZE_CLASSNAME, TournamentVisual } from "@/components/tournaments/tournament-visual";
@@ -238,47 +237,31 @@ export default function TournamentsPage() {
   useEffect(() => {
     if (!playerId || !player) return;
 
-    const registrationsChannel = supabase
-      .channel(`registrations-realtime-${playerId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "registrations",
-        },
-        async () => {
-          try {
-            await refreshPageData(player, { showPromotionToast: true });
-          } catch (err) {
-            console.error("Registrations realtime refresh error:", err);
-          }
-        }
-      )
-      .subscribe();
-
-    const tournamentsChannel = supabase
-      .channel(`tournaments-realtime-${playerId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "tournaments",
-        },
-        async () => {
-          try {
-            await refreshPageData(player, { showPromotionToast: false });
-          } catch (err) {
-            console.error("Tournaments realtime refresh error:", err);
-          }
-        }
-      )
-      .subscribe();
+    let active = true;
+    let refreshInProgress = false;
+    const refresh = async (showPromotionToast: boolean) => {
+      if (!active || refreshInProgress) return;
+      refreshInProgress = true;
+      try {
+        await refreshPageData(player, { showPromotionToast });
+      } catch (err) {
+        console.error("Tournament list refresh error:", err);
+      } finally {
+        refreshInProgress = false;
+      }
+    };
+    const interval = window.setInterval(() => void refresh(true), 10_000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refresh(true);
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
 
     return () => {
-      supabase.removeChannel(registrationsChannel);
-      supabase.removeChannel(tournamentsChannel);
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [player, playerId]);
 

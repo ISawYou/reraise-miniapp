@@ -85,8 +85,6 @@ jobs:
           RERAISE_PKO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
           PKO_DISPOSABLE_DATABASE: "true"
           PGPASSWORD: test-only-password
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
         run: |
           createdb -h localhost -U reraise reraise
           npm run db:migrate
@@ -95,8 +93,6 @@ jobs:
         env:
           RERAISE_KO_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_ko_test_ci
           PGPASSWORD: test-only-password
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
         run: |
           createdb -h localhost -U reraise reraise_ko_test_ci
           npx vitest run features/__tests__/completed-tournament-knockout-correction.postgres.test.ts
@@ -229,8 +225,6 @@ jobs:
       - name: Production build
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
           NEXT_PUBLIC_APP_URL: https://preview.invalid
           NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
         run: npm run build
