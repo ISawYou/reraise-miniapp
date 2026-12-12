@@ -16,7 +16,8 @@ SCRIPT = ROOT / "deploy-production.sh"
 SHA = "a" * 40
 OLD = "sha256:" + "1" * 64
 NEW = "sha256:" + "2" * 64
-GNU_TIMEOUT = sys.platform == "linux" and shutil.which("timeout") is not None
+GNU_TIMEOUT = bool(shutil.which("timeout") and "GNU coreutils" in subprocess.run(
+    ["timeout", "--version"], capture_output=True, text=True).stdout)
 if sys.platform == "linux":
     assert GNU_TIMEOUT, "Linux CI must exercise real GNU timeout"
 print("Timeout backend:", "real GNU coreutils" if GNU_TIMEOUT else "isolated compatibility shim")
