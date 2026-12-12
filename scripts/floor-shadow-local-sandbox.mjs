@@ -8,13 +8,21 @@ function readLocalEnv() {
   try {
     for (const raw of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
       const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const assignment = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/);
+      if (assignment && assignment[1] !== "DATABASE_URL") {
+        throw new Error("Safety stop: .env.local contains other settings. Run this in a clean sandbox checkout with only a local DATABASE_URL.");
+      }
       const match = line.match(/^(?:export\s+)?DATABASE_URL=(.*)$/);
       if (!match || process.env.DATABASE_URL !== undefined) continue;
       let value = match[1].trim();
       if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
       process.env.DATABASE_URL = value;
     }
-  } catch { /* Environment may be provided by the shell instead. */ }
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return;
+    throw error;
+  }
 }
 
 readLocalEnv();

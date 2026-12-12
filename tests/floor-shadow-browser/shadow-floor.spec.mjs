@@ -223,9 +223,13 @@ test("delayed stale GET cannot overwrite a newer mutation snapshot", async ({ pa
   await page.goto("/");
   await page.locator("#shadow-session").selectOption(sessionId);
   holdNextGet = true;
+  await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: true }));
+  const addPlayer = page.getByRole("button", { name: "＋ Тестовый игрок" });
+  await expect(addPlayer).toBeEnabled();
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => Boolean(release)).toBe(true);
-  await page.getByRole("button", { name: "＋ Тестовый игрок" }).click();
+  await expect(addPlayer).toBeEnabled();
+  await addPlayer.click();
   await expect(page.getByText(/Revision 2/)).toBeVisible();
   await release();
   await expect(page.getByText(/Revision 2/)).toBeVisible();
