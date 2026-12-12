@@ -300,10 +300,13 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     let revision = c.revision;
     const frontGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: revision, targetActorId: operatorId, capability: "front_desk", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
     revision = frontGrant.revision;
+    h.cookie = signSession(operatorId);
+    await expect(readStaffShadowPkoLedger(session.sessionId)).rejects.toMatchObject({ status: 403 });
+    h.cookie = signSession(actorId);
     const grant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: revision, targetActorId: operatorId, capability: "pit_boss", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
     revision = grant.revision;
     h.cookie = signSession(operatorId);
-    await expect(readStaffShadowPkoLedger(session.sessionId)).rejects.toMatchObject({ status: 403 });
+    expect(await readStaffShadowPkoLedger(session.sessionId)).toMatchObject({ events: [], snapshot: { finished: false } });
     const record = async (event: unknown, eventKey = key()) => {
       const saved = await executeStaffShadowPkoEvent(session.sessionId, eventKey, { expectedRevision: revision, event });
       revision = saved.revision;
