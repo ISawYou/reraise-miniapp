@@ -80,6 +80,8 @@ jobs:
       - name: Verify published migration prefix and new Shadow migration
         run: |
           git fetch origin main --depth=1
+          BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"
+          git fetch origin "$BASE_SHA" --depth=1
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           import { createHash } from "node:crypto";
@@ -113,7 +115,8 @@ jobs:
             const publishedSql = execFileSync("git", ["show", `origin/main:lib/db/migrations/${shadowTag}.sql`]);
             const candidateSql = readFileSync(`lib/db/migrations/${shadowTag}.sql`);
             if (createHash("sha256").update(candidateSql).digest("hex") !== createHash("sha256").update(publishedSql).digest("hex")) throw new Error("Runtime migration 0051 differs from the schema-only release");
-            const diff = execFileSync("git", ["diff", "--name-only", "origin/main...HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+            const diffBase = process.env.FLOOR_SHADOW_DIFF_BASE;
+            const diff = execFileSync("git", ["diff", "--name-only", diffBase, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
             if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
             const publishedSnapshot = execFileSync("git", ["show", `origin/main:lib/db/migrations/meta/0051_snapshot.json`]);
             const candidateSnapshot = readFileSync("lib/db/migrations/meta/0051_snapshot.json");
@@ -123,6 +126,8 @@ jobs:
             console.log("PASS: published migration hashes preserved; exactly additive 0051 follows main");
           }
           NODE
+        env:
+          FLOOR_SHADOW_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - name: Verify server-only compose flag defaults OFF
         run: |
           node --input-type=module <<'NODE'
