@@ -166,6 +166,10 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     expect(afterFlush.some(item => item.id === racePending.id)).toBeTruthy();
     await page.evaluate(({ key, id }) => { const outbox = JSON.parse(localStorage.getItem(key) || JSON.stringify({ cursors: {}, pending: [] })); outbox.pending = outbox.pending.filter(item => item.id !== id); localStorage.setItem(key, JSON.stringify(outbox)); }, { key: "reraise.floor.print.agent.outbox.v1", id: racePending.id });
 
+    // Refresh the canonical session revision before issuing the next serialized staff command.
+    await page.reload();
+    await page.locator("#shadow-session").selectOption(sessionId);
+    await expect(page.getByTestId("shadow-participant-2")).toBeVisible();
     const second = page.getByTestId("shadow-participant-2");
     await second.getByRole("button", { name: "В физическую очередь" }).click();
     const queuedSnapshot = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
