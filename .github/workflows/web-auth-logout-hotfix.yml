@@ -1,0 +1,69 @@
+name: Web Auth Logout Hotfix
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/api/auth/**"
+      - "app/login/**"
+      - "app/players/**"
+      - "components/access-gate.tsx"
+      - "components/__tests__/access-gate.test.tsx"
+      - "components/profile/**"
+      - "lib/page-lifecycle.ts"
+      - "lib/telegram.ts"
+      - ".github/workflows/web-auth-logout-hotfix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      SESSION_SECRET: synthetic-auth-ci-session-secret
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-ci-public-anon-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Focused auth, session, logout, profile, and access-gate tests
+        run: >-
+          npx vitest run
+          app/login/__tests__/page.test.tsx
+          app/api/auth/logout/__tests__/route.test.ts
+          'app/players/[id]/__tests__/logout-visibility.test.tsx'
+          components/profile/__tests__/profile-logout.test.tsx
+          components/__tests__/access-gate.test.tsx
+          app/api/auth/me/__tests__/route.test.ts
+          app/api/auth/email/__tests__/verify-code.test.ts
+          app/api/auth/telegram/__tests__/web-login.test.ts
+          'app/api/players/[id]/profile-v2/__tests__/authorization.test.ts'
+          lib/__tests__/telegram-context.test.ts
+          lib/__tests__/request-origin.test.ts
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Lint
+        run: >-
+          npx eslint
+          app/api/auth/logout/route.ts
+          app/api/auth/logout/__tests__/route.test.ts
+          app/login/page.tsx
+          app/login/__tests__/page.test.tsx
+          'app/players/[id]/page.tsx'
+          'app/players/[id]/__tests__/logout-visibility.test.tsx'
+          components/access-gate.tsx
+          components/__tests__/access-gate.test.tsx
+          components/profile/profile-logout.tsx
+          components/profile/__tests__/profile-logout.test.tsx
+          lib/page-lifecycle.ts
+      - name: Diff whitespace
+        run: git diff --check
+      - name: Production build
+        run: npm run build

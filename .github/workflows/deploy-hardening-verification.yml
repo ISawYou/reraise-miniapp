@@ -1,0 +1,28 @@
+name: Deploy hardening verification
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/deploy.yml
+      - .github/workflows/deploy-hardening-verification.yml
+      - scripts/deploy-production.sh
+      - scripts/test-deploy-production.py
+      - maintenance/scripts/retention.sh
+  push:
+    branches: [ops/deploy-runtime-hardening]
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-deploy-scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: bash -n scripts/deploy-production.sh maintenance/scripts/retention.sh
+      - name: Simulate deployment and recovery with GNU timeout
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src python:3.12-bookworm \
+            bash -euc 'timeout --version | head -1 | grep "GNU coreutils"; python3 scripts/test-deploy-production.py'
