@@ -231,6 +231,10 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     await page.getByRole("combobox", { name: "Свободное место для очереди" }).selectOption({ index: 1 });
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Посадить следующего" }).click();
+    await expect.poll(async () => {
+      const state = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
+      return state.participants.find(current => current.id === participant.participantId)?.tableId ?? null;
+    }).toBeTruthy();
     await expect(page.getByTestId("staff-participant-1")).toContainText(/стол\/место 1/i);
     await page.getByRole("button", { name: "Добавить стол" }).click();
     const table6 = page.locator("article").filter({ hasText: "Стол 6" });
