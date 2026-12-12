@@ -12,7 +12,7 @@ type Snapshot = {
   participants: Array<{ id: string; number: number; name: string; state: string; tableId: string | null; seatNumber: number | null; queueNumber: number | null }>;
   events: Array<{ sequence: number; command: string; payload: Record<string, unknown> }>;
 };
-type AgentState = { available: boolean; paired: boolean; mode?: string; instanceId?: string; error?: string; printers: Array<{ name: string; status: string }>; jobs: PrintJob[]; template: { widthMm: number; heightMm: number } };
+type AgentState = { available: boolean; paired: boolean; mode?: string; instanceId?: string | null; error?: string; printers: Array<{ name: string; status: string }>; jobs: PrintJob[]; template: { widthMm: number; heightMm: number } };
 type AutoCandidate = { generation: number; printer: string; instanceId: string };
 
 const AGENT = "http://127.0.0.1:3917";
@@ -83,13 +83,13 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
   const api = useCallback(async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
     headers.set("content-type", "application/json");
-    if (token) headers.set("authorization", `Bearer ${token}`);
+    if (tokenRef.current) headers.set("authorization", `Bearer ${tokenRef.current}`);
     const response = await fetch(`${AGENT}${path}`, { ...init, headers, cache: "no-store" });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { clearAutomaticCandidates(); tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); const next = { ...initialAgent, available: true, error: "Подключение устарело. Введите новый код локального агента." }; agentRef.current = next; setAgent(next); }
     if (!response.ok) throw new Error(data.error || `Локальный агент: HTTP ${response.status}`);
     return data;
-  }, [token]);
+  }, []);
   const poll = useCallback(async () => {
     const pollId = ++pollSequence.current;
     try {
@@ -97,13 +97,14 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
       if (!healthResponse.ok) throw new Error("Агент недоступен");
       const health = await healthResponse.json();
       if (pollId !== pollSequence.current) return;
+      const currentToken = tokenRef.current;
       const nextInstanceId = typeof health.instanceId === "string" ? health.instanceId : null;
       if (agentInstanceRef.current && agentInstanceRef.current !== nextInstanceId) clearAutomaticCandidates();
-      if (!health.available || !health.paired || !token || !nextInstanceId) clearAutomaticCandidates();
+      if (!health.available || !health.paired || !currentToken || !nextInstanceId) clearAutomaticCandidates();
       agentInstanceRef.current = nextInstanceId;
 
-      if (!health.paired || !token || !nextInstanceId) {
-        if (token) { tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); setNotice("Подключение устарело или агент перезапущен. Введите новый код агента."); }
+      if (!health.paired || !currentToken || !nextInstanceId) {
+        if (currentToken) { tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); setNotice("Подключение устарело или агент перезапущен. Введите новый код агента."); }
         const next = { ...initialAgent, available: true, mode: health.mode, instanceId: nextInstanceId };
         agentRef.current = next;
         setAgent(next);
@@ -265,8 +266,9 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
     catch (error) { setNotice(error instanceof Error ? error.message : "Тестовый билет не создан"); }
   }
   async function unpair() {
+    const activeToken = tokenRef.current;
     clearAutomaticCandidates(); tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken("");
-    try { await api("/api/unpair", { method: "POST" }); setNotice("Браузер отключён. Новый одноразовый код показан в окне агента."); await poll(); }
+    try { await api("/api/unpair", { method: "POST", headers: activeToken ? { authorization: `Bearer ${activeToken}` } : {} }); setNotice("Браузер отключён. Новый одноразовый код показан в окне агента."); await poll(); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Не удалось отключить браузер"); }
   }
   const previewWidth = selected?.template?.widthMm ?? widthMm;
