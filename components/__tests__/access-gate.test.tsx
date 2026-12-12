@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessGate } from "@/components/access-gate";
+import { reloadAfterBackForwardCacheRestore } from "@/lib/page-lifecycle";
 
 vi.mock("next/navigation",()=>({usePathname:()=>mocks.pathname}));
 const mocks = vi.hoisted(() => ({
@@ -78,6 +79,14 @@ describe("AccessGate", () => {
     expect(container.querySelector('[data-testid="app"]')?.textContent).toBe(
       "App content",
     );
+  });
+
+  it("reloads only a back/forward cache restore", () => {
+    const reload = vi.fn();
+    reloadAfterBackForwardCacheRestore({ persisted: false }, reload);
+    expect(reload).not.toHaveBeenCalled();
+    reloadAfterBackForwardCacheRestore({ persisted: true }, reload);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
