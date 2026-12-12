@@ -12,7 +12,8 @@ type Snapshot = {
   participants: Array<{ id: string; number: number; name: string; state: string; tableId: string | null; seatNumber: number | null; queueNumber: number | null }>;
   events: Array<{ sequence: number; command: string; payload: Record<string, unknown> }>;
 };
-type AgentState = { available: boolean; paired: boolean; mode?: string; error?: string; printers: Array<{ name: string; status: string }>; jobs: PrintJob[]; template: { widthMm: number; heightMm: number } };
+type AgentState = { available: boolean; paired: boolean; mode?: string; instanceId?: string; error?: string; printers: Array<{ name: string; status: string }>; jobs: PrintJob[]; template: { widthMm: number; heightMm: number } };
+type AutoCandidate = { generation: number; printer: string; instanceId: string };
 
 const AGENT = "http://127.0.0.1:3917";
 const TOKEN_KEY = "reraise.floor.print.agent.token.v1";
@@ -40,11 +41,39 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
   const [outboxVersion, setOutboxVersion] = useState(0);
   const [token, setToken] = useState("");
   const [autoPrint, setAutoPrint] = useState(false);
-  const autoCandidates = useRef(new Set<string>());
+  const autoCandidates = useRef(new Map<string, AutoCandidate>());
   const scanKey = useRef("");
   const flushing = useRef(false);
   const printerRef = useRef("");
+  const tokenRef = useRef("");
+  const agentRef = useRef<AgentState>(agent);
+  const agentInstanceRef = useRef<string | null>(null);
+  const autoPrintRef = useRef(false);
+  const autoGeneration = useRef(0);
+  const pollSequence = useRef(0);
   const dimensionsRef = useRef("80x112");
+  agentRef.current = agent;
+  autoPrintRef.current = autoPrint;
+  tokenRef.current = token;
+
+  const clearAutomaticCandidates = useCallback(() => { autoGeneration.current += 1; autoCandidates.current.clear(); }, []);
+  const isCandidateCurrent = useCallback((candidate: AutoCandidate) => {
+    const currentAgent = agentRef.current;
+    return autoPrintRef.current && Boolean(tokenRef.current) && candidate.generation === autoGeneration.current &&
+      candidate.printer === printerRef.current && candidate.instanceId === agentInstanceRef.current &&
+      currentAgent.available && currentAgent.paired && currentAgent.mode === "spooler" &&
+      currentAgent.instanceId === candidate.instanceId && currentAgent.printers.some(item => item.name === candidate.printer && item.status === "ready");
+  }, []);
+  const updateAutoPrint = useCallback((enabled: boolean) => {
+    autoPrintRef.current = enabled;
+    if (!enabled) clearAutomaticCandidates();
+    setAutoPrint(enabled);
+  }, [clearAutomaticCandidates]);
+  const selectPrinter = useCallback((name: string) => {
+    if (printerRef.current !== name) clearAutomaticCandidates();
+    printerRef.current = name;
+    setPrinter(name);
+  }, [clearAutomaticCandidates]);
   useEffect(() => { setToken(window.localStorage.getItem(TOKEN_KEY) || ""); }, []);
   const latest = useMemo(() => agent.jobs.slice().reverse(), [agent.jobs]);
 
@@ -57,35 +86,61 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
     if (token) headers.set("authorization", `Bearer ${token}`);
     const response = await fetch(`${AGENT}${path}`, { ...init, headers, cache: "no-store" });
     const data = await response.json().catch(() => ({}));
-    if (response.status === 401) { localStorage.removeItem(TOKEN_KEY); setToken(""); setAgent({ ...initialAgent, available: true, error: "Подключение устарело. Введите новый код локального агента." }); }
+    if (response.status === 401) { clearAutomaticCandidates(); tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); const next = { ...initialAgent, available: true, error: "Подключение устарело. Введите новый код локального агента." }; agentRef.current = next; setAgent(next); }
     if (!response.ok) throw new Error(data.error || `Локальный агент: HTTP ${response.status}`);
     return data;
   }, [token]);
   const poll = useCallback(async () => {
+    const pollId = ++pollSequence.current;
     try {
-      const health = await fetch(`${AGENT}/health`, { cache: "no-store" });
-      if (!health.ok) throw new Error("Агент недоступен");
-      const h = await health.json();
-      if (!h.paired || !token) {
-        if (token && !h.paired) { localStorage.removeItem(TOKEN_KEY); setToken(""); setNotice("Локальный агент перезапущен без действующего подключения. Введите новый код агента."); }
-        setAgent({ ...initialAgent, available: true, mode: h.mode });
+      const healthResponse = await fetch(`${AGENT}/health`, { cache: "no-store" });
+      if (!healthResponse.ok) throw new Error("Агент недоступен");
+      const health = await healthResponse.json();
+      if (pollId !== pollSequence.current) return;
+      const nextInstanceId = typeof health.instanceId === "string" ? health.instanceId : null;
+      if (agentInstanceRef.current && agentInstanceRef.current !== nextInstanceId) clearAutomaticCandidates();
+      if (!health.available || !health.paired || !token || !nextInstanceId) clearAutomaticCandidates();
+      agentInstanceRef.current = nextInstanceId;
+
+      if (!health.paired || !token || !nextInstanceId) {
+        if (token) { tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); setNotice("Подключение устарело или агент перезапущен. Введите новый код агента."); }
+        const next = { ...initialAgent, available: true, mode: health.mode, instanceId: nextInstanceId };
+        agentRef.current = next;
+        setAgent(next);
         return;
       }
-      setAgent(current => ({ ...current, available: true, paired: true, mode: h.mode, error: undefined }));
+
+      const interim = { ...agentRef.current, available: true, paired: true, mode: health.mode, instanceId: nextInstanceId, error: undefined };
+      agentRef.current = interim;
+      setAgent(interim);
       try {
         const [printers, jobs] = await Promise.all([api("/api/printers"), api("/api/jobs")]);
-        setAgent({ available: true, paired: true, mode: jobs.mode, printers: printers.printers, jobs: jobs.jobs, template: jobs.template });
+        if (pollId !== pollSequence.current || agentInstanceRef.current !== nextInstanceId) return;
+        const selected = printerRef.current || printers.printers[0]?.name || "";
+        if (printerRef.current && !printers.printers.some(item => item.name === printerRef.current && item.status === "ready")) clearAutomaticCandidates();
+        if (!printerRef.current && selected) { printerRef.current = selected; setPrinter(selected); }
+        const next = { available: true, paired: true, mode: jobs.mode, instanceId: nextInstanceId, printers: printers.printers, jobs: jobs.jobs, template: jobs.template };
+        agentRef.current = next;
+        setAgent(next);
         const dimensionKey = `${jobs.template.widthMm}x${jobs.template.heightMm}`;
         if (dimensionsRef.current !== dimensionKey) { dimensionsRef.current = dimensionKey; setWidthMm(jobs.template.widthMm); setHeightMm(jobs.template.heightMm); }
-        if (!printerRef.current && printers.printers[0]) { printerRef.current = printers.printers[0].name; setPrinter(printers.printers[0].name); }
       } catch (error) {
-        setAgent(current => ({ ...current, available: true, paired: true, error: `Не удалось получить состояние принтера: ${error instanceof Error ? error.message : "ошибка"}` }));
+        if (pollId !== pollSequence.current) return;
+        clearAutomaticCandidates();
+        const next = { ...agentRef.current, available: true, paired: true, mode: health.mode, instanceId: nextInstanceId, error: `Не удалось получить состояние принтера: ${error instanceof Error ? error.message : "ошибка"}` };
+        agentRef.current = next;
+        setAgent(next);
       }
     } catch (error) {
+      if (pollId !== pollSequence.current) return;
+      clearAutomaticCandidates();
+      agentInstanceRef.current = null;
       const message = error instanceof Error ? error.message : "Агент недоступен";
-      setAgent(current => ({ ...current, available: false, error: message }));
+      const next = { ...agentRef.current, available: false, paired: false, error: message };
+      agentRef.current = next;
+      setAgent(next);
     }
-  }, [api, token]);
+  }, [api, clearAutomaticCandidates]);
 
   useEffect(() => {
     const current = outbox();
@@ -118,7 +173,11 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
         if (!ticket) { invalidEvent = event.sequence; break; }
         const id = idFor(snapshot.session.id, event.sequence, kind);
         additions.push({ id, kind, ticket });
-        if (autoPrint && agent.available && agent.paired && agent.mode === "spooler" && agent.printers.find(entry => entry.name === printer)?.status === "ready") autoCandidates.current.add(id);
+        const currentAgent = agentRef.current;
+        const selectedPrinter = printerRef.current;
+        if (autoPrintRef.current && currentAgent.available && currentAgent.paired && currentAgent.mode === "spooler" && currentAgent.instanceId && currentAgent.printers.some(entry => entry.name === selectedPrinter && entry.status === "ready")) {
+          autoCandidates.current.set(id, { generation: autoGeneration.current, printer: selectedPrinter, instanceId: currentAgent.instanceId });
+        }
       }
       nextCursor = event.sequence;
     }
@@ -128,7 +187,7 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
     localStorage.setItem(STORE_KEY, JSON.stringify(next));
     setOutboxVersion(value => value + 1);
     if (additions.length) setNotice(`${additions.length} билет(а) созданы из событий; автоматическая печать ${autoPrint ? "разрешена только для новых событий" : "выключена"}.`);
-  }, [snapshot, autoPrint, agent.available, agent.paired, agent.mode, agent.printers, printer]);
+  }, [snapshot, agent.available, agent.paired, agent.mode, agent.instanceId, agent.printers, printer]);
 
   useEffect(() => {
     void poll();
@@ -136,8 +195,28 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
     return () => window.clearInterval(timer);
   }, [poll]);
 
+  const verifyAutoPrintCandidate = useCallback(async (candidate: AutoCandidate) => {
+    if (!isCandidateCurrent(candidate)) return false;
+    try {
+      const checkHealth = async () => {
+        const response = await fetch(`${AGENT}/health`, { cache: "no-store" });
+        if (!response.ok) return null;
+        return response.json();
+      };
+      const firstHealth = await checkHealth();
+      if (!firstHealth?.paired || firstHealth.mode !== "spooler" || firstHealth.instanceId !== candidate.instanceId || !isCandidateCurrent(candidate)) return false;
+      const printers = await api("/api/printers");
+      if (!isCandidateCurrent(candidate) || !printers.printers?.some((item: { name: string; status: string }) => item.name === candidate.printer && item.status === "ready")) return false;
+      const finalHealth = await checkHealth();
+      return Boolean(finalHealth?.paired && finalHealth.mode === "spooler" && finalHealth.instanceId === candidate.instanceId && isCandidateCurrent(candidate));
+    } catch {
+      clearAutomaticCandidates();
+      return false;
+    }
+  }, [api, clearAutomaticCandidates, isCandidateCurrent]);
+
   useEffect(() => {
-    if (!agent.paired || !agent.available) { autoCandidates.current.clear(); return; }
+    if (!agent.paired || !agent.available) { clearAutomaticCandidates(); return; }
     if (flushing.current) return;
     const pending = outbox().pending;
     if (!pending.length) return;
@@ -148,20 +227,24 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
           await api("/api/jobs", { method: "POST", body: JSON.stringify(item) });
           const stored = outbox();
           localStorage.setItem(STORE_KEY, JSON.stringify({ ...stored, pending: stored.pending.filter(entry => entry.id !== item.id) }));
-          if (autoCandidates.current.delete(item.id) && agent.mode === "spooler") {
-            const status = agent.printers.find(entry => entry.name === printer)?.status;
-            if (status === "ready") await api(`/api/jobs/${encodeURIComponent(item.id)}/print?printer=${encodeURIComponent(printer)}`, { method: "POST" });
+          const candidate = autoCandidates.current.get(item.id);
+          if (candidate) {
+            autoCandidates.current.delete(item.id);
+            if (await verifyAutoPrintCandidate(candidate) && isCandidateCurrent(candidate)) {
+              const printPath = `/api/jobs/${encodeURIComponent(item.id)}/print?printer=${encodeURIComponent(candidate.printer)}&expectedInstanceId=${encodeURIComponent(candidate.instanceId)}`;
+              await api(printPath, { method: "POST" });
+            }
           }
-        } catch { autoCandidates.current.clear(); break; }
+        } catch { autoCandidates.current.delete(item.id); break; }
       }
       await poll(); flushing.current = false;
-    })().catch(() => { autoCandidates.current.clear(); flushing.current = false; });
-  }, [agent.available, agent.paired, agent.jobs.length, agent.mode, agent.printers, printer, api, poll, outboxVersion]);
+    })().catch(() => { clearAutomaticCandidates(); flushing.current = false; });
+  }, [agent.available, agent.paired, agent.jobs.length, agent.mode, agent.printers, printer, api, poll, outboxVersion, clearAutomaticCandidates, verifyAutoPrintCandidate, isCandidateCurrent]);
 
   async function pair() {
     try {
       const data = await api("/api/pair", { method: "POST", body: JSON.stringify({ code: pairCode.trim() }) });
-      localStorage.setItem(TOKEN_KEY, data.token); setToken(data.token); setPairCode(""); setNotice("Локальный агент подключён на этом браузере."); await poll();
+      tokenRef.current = data.token; localStorage.setItem(TOKEN_KEY, data.token); setToken(data.token); setPairCode(""); setNotice("Локальный агент подключён на этом браузере."); await poll();
     } catch (error) { setNotice(error instanceof Error ? error.message : "Не удалось подключить агента"); }
   }
   async function submitJob(job: PrintJob) {
@@ -182,7 +265,8 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
     catch (error) { setNotice(error instanceof Error ? error.message : "Тестовый билет не создан"); }
   }
   async function unpair() {
-    try { await api("/api/unpair", { method: "POST" }); localStorage.removeItem(TOKEN_KEY); setNotice("Браузер отключён. Новый одноразовый код показан в окне агента."); await poll(); }
+    clearAutomaticCandidates(); tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken("");
+    try { await api("/api/unpair", { method: "POST" }); setNotice("Браузер отключён. Новый одноразовый код показан в окне агента."); await poll(); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Не удалось отключить браузер"); }
   }
   const previewWidth = selected?.template?.widthMm ?? widthMm;
@@ -192,8 +276,8 @@ export function ShadowPrintAgentPanel({ snapshot }: { snapshot: Snapshot }) {
   return <section aria-label="Тестовая печать билетов" className="space-y-3 rounded-xl border border-amber-500/30 bg-zinc-950 p-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">Билеты · локальный агент</h2><p className="text-xs text-zinc-400">Только синтетические данные · печать не влияет на посадку</p></div><div className={`rounded px-2 py-1 text-xs ${agent.available ? "bg-emerald-950 text-emerald-200" : "bg-red-950 text-red-200"}`}>{agent.available ? `Агент доступен · ${agent.mode === "spooler" ? "системная печать" : "симуляция"}` : "Агент не подключён"}</div></header>
     {!agent.paired ? <div style={{ display: "flex", flexWrap: "wrap", minWidth: 0 }} className="flex flex-wrap gap-2"><label className="sr-only" htmlFor="floor-print-pair-code">Код подключения агента</label><input id="floor-print-pair-code" value={pairCode} onChange={event => setPairCode(event.target.value)} placeholder="Код с экрана локального агента" style={{ minWidth: 0, flex: "1 1 200px" }} className="min-h-10 min-w-0 flex-1 rounded bg-zinc-800 px-3"/><button disabled={!agent.available || !pairCode.trim()} onClick={() => void pair()} className="min-h-10 rounded bg-amber-400 px-3 font-semibold text-black disabled:opacity-40">Подключить</button></div> : <>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_100px_100px_auto]"><label className="text-xs text-zinc-300">Принтер<select aria-label="Принтер" value={printer} onChange={event => { printerRef.current = event.target.value; setPrinter(event.target.value); }} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2">{agent.printers.map(item => <option key={item.name} value={item.name}>{item.name} · {item.status === "ready" ? "готов" : item.status === "paper_out" ? "нет бумаги" : "не подключён"}</option>)}</select></label><label className="text-xs text-zinc-300">Ширина, мм<input type="number" min="30" max="120" value={widthMm} onChange={event => setWidthMm(Number(event.target.value))} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"/></label><label className="text-xs text-zinc-300">Высота, мм<input type="number" min="40" max="300" value={heightMm} onChange={event => setHeightMm(Number(event.target.value))} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"/></label><button onClick={() => void saveTemplate()} className="mt-5 min-h-10 rounded border border-white/20 px-3">Размер</button></div>
-      <div className="flex flex-wrap items-end gap-2"><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={autoPrint} onChange={event => setAutoPrint(event.target.checked)} /> Автоматически печатать только новые билеты</label><button disabled={!agent.paired} onClick={() => void createTestTicket()} className="min-h-10 rounded border border-amber-500/60 px-3">Создать тестовый билет</button><button disabled={!agent.paired} onClick={() => void unpair()} className="min-h-10 rounded border border-white/20 px-3">Отключить браузер</button><span className="text-xs text-zinc-400">Готовность spooler: {agent.printers.find(item => item.name === printer)?.status ?? "принтер не выбран"}. «Передано spooler» не означает подтверждённую физическую печать.</span></div>
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_100px_100px_auto]"><label className="text-xs text-zinc-300">Принтер<select aria-label="Принтер" value={printer} onChange={event => selectPrinter(event.target.value)} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2">{agent.printers.map(item => <option key={item.name} value={item.name}>{item.name} · {item.status === "ready" ? "готов" : item.status === "paper_out" ? "нет бумаги" : "не подключён"}</option>)}</select></label><label className="text-xs text-zinc-300">Ширина, мм<input type="number" min="30" max="120" value={widthMm} onChange={event => setWidthMm(Number(event.target.value))} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"/></label><label className="text-xs text-zinc-300">Высота, мм<input type="number" min="40" max="300" value={heightMm} onChange={event => setHeightMm(Number(event.target.value))} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"/></label><button onClick={() => void saveTemplate()} className="mt-5 min-h-10 rounded border border-white/20 px-3">Размер</button></div>
+      <div className="flex flex-wrap items-end gap-2"><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={autoPrint} onChange={event => updateAutoPrint(event.target.checked)} /> Автоматически печатать только новые билеты</label><button disabled={!agent.paired} onClick={() => void createTestTicket()} className="min-h-10 rounded border border-amber-500/60 px-3">Создать тестовый билет</button><button disabled={!agent.paired} onClick={() => void unpair()} className="min-h-10 rounded border border-white/20 px-3">Отключить браузер</button><span className="text-xs text-zinc-400">Готовность spooler: {agent.printers.find(item => item.name === printer)?.status ?? "принтер не выбран"}. «Передано spooler» не означает подтверждённую физическую печать.</span></div>
     </>}
     {notice && <p role="status" className="rounded border border-white/10 bg-zinc-900 p-2 text-sm">{notice}</p>}
     {agent.error && <p role="status" className="text-sm text-red-200">{agent.error}; созданные билеты остаются в браузерной очереди до подключения агента.</p>}
