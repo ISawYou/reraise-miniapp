@@ -129,6 +129,7 @@ jobs:
           app/api/players/[id]/avatar/__tests__/route.test.ts
           features/__tests__/auth-server.test.ts
           features/__tests__/profile-v2.test.ts
+          app/players/[id]/__tests__/team-card.test.tsx
           features/__tests__/registration-invariants.test.ts
           features/__tests__/tournament-results-completion.test.ts
           features/__tests__/rating-v2.test.ts
