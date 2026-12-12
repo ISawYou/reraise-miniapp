@@ -22,18 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check shell syntax
         run: bash -n scripts/deploy-production.sh maintenance/scripts/retention.sh
-      - name: Install isolated GNU timeout
-        run: |
-          mkdir -p "$RUNNER_TEMP/gnu-coreutils" "$RUNNER_TEMP/gnu-bin"
-          cd "$RUNNER_TEMP/gnu-coreutils"
-          apt-get download coreutils
-          dpkg-deb -x coreutils_*.deb extracted
-          cp "$(find extracted -type f -path '*/bin/timeout' -print -quit)" "$RUNNER_TEMP/gnu-bin/timeout"
-          "$RUNNER_TEMP/gnu-bin/timeout" --version | head -1 | grep 'GNU coreutils'
-          echo "$RUNNER_TEMP/gnu-bin" >> "$GITHUB_PATH"
-      - name: Verify active timeout
-        run: |
-          command -v timeout
-          timeout --version
       - name: Simulate deployment and recovery with GNU timeout
-        run: python3 scripts/test-deploy-production.py
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src python:3.12-bookworm \
+            bash -euc 'timeout --version | head -1 | grep "GNU coreutils"; python3 scripts/test-deploy-production.py'
