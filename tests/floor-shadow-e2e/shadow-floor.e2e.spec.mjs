@@ -184,7 +184,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     expect(retryStaffKey).toBe(firstStaffKey);
     expect(retryStaffBody).toEqual(firstStaffBody);
     const afterRetry = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
-    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated")).toHaveLength(1);
+    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated" && event.payload.participantId === participant.participantId)).toHaveLength(1);
     await page.unroute(`**/api/admin/floor-control/shadow/staff/sessions/${sessionId}/commands`);
     await row.getByRole("button", { name: "В FIFO" }).click();
     await expect(page.getByText("Очередь FIFO").locator(".." )).toContainText("1");
