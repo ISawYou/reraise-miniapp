@@ -135,7 +135,9 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
 
     const sessionId = await page.locator("#shadow-session").inputValue();
     await page.getByRole("button", { name: "＋ Тестовый игрок" }).click();
+    await expect(page.getByTestId("shadow-participant-1")).toBeVisible();
     await page.getByRole("button", { name: "＋ Тестовый игрок" }).click();
+    await expect(page.getByTestId("shadow-participant-2")).toBeVisible();
     const loaded = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(response => response.json());
     const expectedRevision = loaded.session.revision;
     const arrivalResponses = await Promise.all(loaded.participants.map((participant, index) => page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {

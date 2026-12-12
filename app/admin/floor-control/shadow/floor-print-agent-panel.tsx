@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatFloorTicket, ticketFromShadowEvent } from "@/lib/floor-print-ticket.mjs";
+import { formatFloorTicket, ticketFromShadowEvent } from "../../../../lib/floor-print-ticket.mjs";
 
 type TicketKind = "seat" | "waitlist";
 type Ticket = { tournamentName: string; nickname: string; ticketNumber: string; startingStack: number; kind: TicketKind; tableNumber?: number; seatNumber?: number; queueNumber?: number };
