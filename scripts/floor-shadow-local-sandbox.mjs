@@ -106,21 +106,23 @@ try {
     printAgentStateDir = await mkdtemp(path.join(tmpdir(), "reraise-floor-print-agent-demo-"));
     printAgent = spawn(process.execPath, [path.join(process.cwd(), "scripts/floor-print-agent.mjs")], {
       cwd: process.cwd(),
-      env: { ...process.env, FLOOR_PRINT_MODE: "simulation", FLOOR_PRINT_AGENT_PORT: "3917", FLOOR_PRINT_STATE_DIR: printAgentStateDir },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, FLOOR_PRINT_MODE: "simulation", FLOOR_PRINT_AGENT_PORT: "3917", FLOOR_PRINT_STATE_DIR: printAgentStateDir },
       stdio: ["ignore", "pipe", "inherit"],
     });
     let output = "";
     let pairingCode = "";
+    let childAgentReady = false;
     printAgent.stdout.setEncoding("utf8");
     printAgent.stdout.on("data", chunk => {
       output = `${output}${chunk}`.slice(-4000);
       pairingCode = output.match(/Код подключения локального агента: ([A-F0-9]{8})/)?.[1] ?? pairingCode;
+      childAgentReady ||= output.includes("Локальный агент печати слушает только 127.0.0.1:3917 (simulation)");
     });
-    for (let attempt = 0; attempt < 100 && !pairingCode; attempt += 1) {
+    for (let attempt = 0; attempt < 100 && (!pairingCode || !childAgentReady); attempt += 1) {
       if (printAgent.exitCode !== null) throw new Error(`Simulation print agent failed to start: ${output.trim()}`);
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    if (!pairingCode || printAgent.exitCode !== null) throw new Error("Не удалось запустить локального агента в безопасном simulation-режиме.");
+    if (!pairingCode || !childAgentReady || printAgent.exitCode !== null) throw new Error("Не удалось запустить локального агента в безопасном simulation-режиме.");
     const health = await fetch(`${printAgentUrl}/health`).then(response => response.json());
     if (health.mode !== "simulation" || !health.available || printAgent.exitCode !== null) throw new Error("Локальный агент не подтвердил simulation-режим; pairing отменён.");
     const pairing = await fetch(`${printAgentUrl}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: pairingCode }) });
