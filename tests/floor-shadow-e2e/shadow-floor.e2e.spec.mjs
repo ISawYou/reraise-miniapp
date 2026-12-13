@@ -134,14 +134,27 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     });
     expect(added.status()).toBe(200);
     const participant = await added.json();
+    const secondAddedResponse = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-add-pko-victim" },
+      data: { command: "add_participant", expectedRevision: participant.revision },
+    });
+    expect(secondAddedResponse.status()).toBe(200);
+    const secondParticipant = await secondAddedResponse.json();
+    const secondArrivedResponse = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-arrive-pko-victim" },
+      data: { command: "simulate_arrival", expectedRevision: secondParticipant.revision, participantId: secondParticipant.participantId },
+    });
+    expect(secondArrivedResponse.status()).toBe(200);
+    const afterSecondArrival = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(r => r.json());
     const frontGrant = await page.request.post("/api/admin/floor-control/shadow/staff-grants", {
       headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-front-grant" },
-      data: { sessionId, expectedRevision: participant.revision, targetActorId: operatorId, capability: "front_desk", grantId: "00000000-0000-4000-8000-000000000951", expiresAt: new Date(Date.now() + 3600000).toISOString() },
+      data: { sessionId, expectedRevision: afterSecondArrival.session.revision, targetActorId: operatorId, capability: "front_desk", grantId: "00000000-0000-4000-8000-000000000951", expiresAt: new Date(Date.now() + 3600000).toISOString() },
     });
     expect(frontGrant.status()).toBe(200);
 
     await addSessionCookie(page, operatorId);
     expect((await page.request.get("/api/admin/floor-control/shadow/staff/sessions")).status()).toBe(200);
+    expect((await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`)).status()).toBe(403);
     expect((await page.request.post("/api/admin/floor-control/shadow/staff-grants", { headers: { "content-type": "application/json", "idempotency-key": "operator-cannot-grant" }, data: {} })).status()).toBe(403);
     await page.goto("/admin/floor-control/shadow/staff");
     await expect(page.getByRole("heading", { name: "Front Desk / Pit Boss" })).toBeVisible();
@@ -171,7 +184,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     expect(retryStaffKey).toBe(firstStaffKey);
     expect(retryStaffBody).toEqual(firstStaffBody);
     const afterRetry = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
-    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated")).toHaveLength(1);
+    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated" && event.payload.participantId === participant.participantId)).toHaveLength(1);
     await page.unroute(`**/api/admin/floor-control/shadow/staff/sessions/${sessionId}/commands`);
     await row.getByRole("button", { name: "В FIFO" }).click();
     await expect(page.getByText("Очередь FIFO").locator(".." )).toContainText("1");
@@ -186,9 +199,42 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     await addSessionCookie(page, operatorId);
     await page.goto("/admin/floor-control/shadow/staff");
     await expect(page.getByRole("button", { name: "Добавить стол" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Синтетический журнал PKO" })).toBeVisible();
+    const pkoUrl = `/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`;
+    const pkoPlayerOne = page.getByTestId(`synthetic-pko-player-${participant.participantId}`);
+    const pkoPlayerTwo = page.getByTestId(`synthetic-pko-player-${secondParticipant.participantId}`);
+    await pkoPlayerOne.getByRole("button", { name: "Первый вход" }).click();
+    await expect.poll(async () => (await page.request.get(pkoUrl).then(response => response.json())).snapshot.entries.length).toBe(1);
+    await pkoPlayerTwo.getByRole("button", { name: "Первый вход" }).click();
+    await expect.poll(async () => (await page.request.get(pkoUrl).then(response => response.json())).snapshot.entries.length).toBe(2);
+    await expect(page.getByText(/Синтетическое событие записано/).last()).toBeVisible();
+    const ledgerAfterEntries = await page.request.get(pkoUrl).then(r => r.json());
+    expect(ledgerAfterEntries.snapshot.entries).toHaveLength(2);
+    const victim = ledgerAfterEntries.snapshot.entries.find(entry => entry.playerId === secondParticipant.participantId);
+    const recipient = ledgerAfterEntries.snapshot.entries.find(entry => entry.playerId === participant.participantId);
+    await page.getByLabel("Выбывший вход").selectOption(victim.entryId);
+    await page.getByLabel("Получатель нокаута").selectOption(recipient.entryId);
+    await page.getByRole("button", { name: /Зафиксировать обычный KO/ }).click();
+    await expect(page.getByText(/Синтетическое событие записано/).last()).toBeVisible();
+    const ledgerAfterKo = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`).then(r => r.json());
+    expect(ledgerAfterKo.snapshot.entries.find(entry => entry.entryId === victim.entryId).status).toBe("eliminated");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Завершить и выплатить остаток победителю" }).click();
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`);
+      if (!response.ok()) return null;
+      const { snapshot } = await response.json();
+      return snapshot.finished && snapshot.outstandingBounty === 0;
+    }).toBe(true);
+    const finishedLedger = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`).then(r => r.json());
+    expect(finishedLedger.snapshot).toMatchObject({ finished: true, outstandingBounty: 0 });
     await page.getByRole("combobox", { name: "Свободное место для очереди" }).selectOption({ index: 1 });
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Посадить следующего" }).click();
+    await expect.poll(async () => {
+      const state = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
+      return state.participants.find(current => current.id === participant.participantId)?.tableId ?? null;
+    }).toBeTruthy();
     await expect(page.getByTestId("staff-participant-1")).toContainText(/стол\/место 1/i);
     await page.getByRole("button", { name: "Добавить стол" }).click();
     const table6 = page.locator("article").filter({ hasText: "Стол 6" });

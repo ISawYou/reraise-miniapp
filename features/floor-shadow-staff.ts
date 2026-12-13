@@ -34,6 +34,18 @@ export async function executeStaffShadowCommand(sessionId: string, key: string, 
   return postgresShadowFloorRepository.executeStaffMutation({ ...input, sessionId, actorId: actor.id, key, requiredStaffCapability: capability });
 }
 
+export async function readStaffShadowPkoLedger(sessionId: string) {
+  const actor = await assertServerActorRole(["operator"]);
+  enabled();
+  return postgresShadowFloorRepository.readPkoLedger(sessionId, actor.id);
+}
+
+export async function executeStaffShadowPkoEvent(sessionId: string, key: string, input: { expectedRevision: number; event: unknown }) {
+  const actor = await assertServerActorRole(["operator"]);
+  enabled();
+  return postgresShadowFloorRepository.recordPkoEvent({ sessionId, actorId: actor.id, key, expectedRevision: input.expectedRevision, requiredStaffCapability: "pit_boss", event: input.event });
+}
+
 export async function listAdminShadowStaffGrants(sessionId: string) {
   await assertServerActorRole(["admin"]);
   enabled();

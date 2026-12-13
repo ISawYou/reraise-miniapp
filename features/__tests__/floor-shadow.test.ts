@@ -46,7 +46,7 @@ describe("Floor Shadow server feature gates", () => {
   it("allows enabled Super Admin only through SHADOW actions", async () => {
     vi.stubEnv("RERAISE_SHADOW_FLOOR_ENABLED", "true");
     await expect(floor.createShadowSession({ idempotencyKey: "create" })).resolves.toMatchObject({ replayed: false });
-    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ scoringRulesVersion: "bounty_rebalance_v1" }));
     expect(mocks.assert).toHaveBeenCalledWith(["admin"]);
   });
 });
