@@ -426,7 +426,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "unseated", tableId: null, seatNumber: null });
     const requeue = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "front_desk", command: "queue_participant", participantId: people[1].participantId });
     revision = requeue.revision;
-    const reseat = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "front_desk", command: "seat_participant", participantId: people[1].participantId, tableId: eliminatedPlacement.tableId!, seatNumber: eliminatedPlacement.seatNumber! });
+    const reseat = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "front_desk", command: "seat_next", tableId: eliminatedPlacement.tableId!, seatNumber: eliminatedPlacement.seatNumber! });
     revision = reseat.revision;
     expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "seated", tableId: eliminatedPlacement.tableId, seatNumber: eliminatedPlacement.seatNumber });
 
