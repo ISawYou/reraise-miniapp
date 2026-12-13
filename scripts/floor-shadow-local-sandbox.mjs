@@ -1,5 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { chromium } from "@playwright/test";
@@ -49,6 +52,9 @@ const staffActors = integratedStaffMode ? [
 const sessionSecret = randomBytes(32).toString("hex");
 let server;
 let browser;
+let printAgent;
+let printAgentStateDir;
+let printAgentToken;
 try {
   const [schema] = await sql`SELECT to_regclass('public.floor_shadow_sessions') AS sessions`;
   if (!schema?.sessions) throw new Error("Shadow schema is missing. Apply the repository migrations to this disposable local DB first.");
@@ -88,8 +94,45 @@ try {
   }
   if (!ready) throw new Error(`Next.js sandbox did not become ready at ${baseUrl}`);
 
+  if (integratedStaffMode) {
+    const printAgentUrl = "http://127.0.0.1:3917";
+    try {
+      const existing = await fetch(`${printAgentUrl}/health`);
+      if (existing.ok) throw new Error("На 127.0.0.1:3917 уже работает агент печати. Для безопасной демо-симуляции остановите его вручную; текущий процесс не будет затронут.");
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("На 127.0.0.1:3917")) throw error;
+      // No agent answers on the loopback port; start a dedicated simulation instance.
+    }
+    printAgentStateDir = await mkdtemp(path.join(tmpdir(), "reraise-floor-print-agent-demo-"));
+    printAgent = spawn(process.execPath, [path.join(process.cwd(), "scripts/floor-print-agent.mjs")], {
+      cwd: process.cwd(),
+      env: { ...process.env, FLOOR_PRINT_MODE: "simulation", FLOOR_PRINT_AGENT_PORT: "3917", FLOOR_PRINT_STATE_DIR: printAgentStateDir },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let output = "";
+    let pairingCode = "";
+    printAgent.stdout.setEncoding("utf8");
+    printAgent.stdout.on("data", chunk => {
+      output = `${output}${chunk}`.slice(-4000);
+      pairingCode = output.match(/Код подключения локального агента: ([A-F0-9]{8})/)?.[1] ?? pairingCode;
+    });
+    for (let attempt = 0; attempt < 100 && !pairingCode; attempt += 1) {
+      if (printAgent.exitCode !== null) throw new Error(`Simulation print agent failed to start: ${output.trim()}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!pairingCode || printAgent.exitCode !== null) throw new Error("Не удалось запустить локального агента в безопасном simulation-режиме.");
+    const health = await fetch(`${printAgentUrl}/health`).then(response => response.json());
+    if (health.mode !== "simulation" || !health.available || printAgent.exitCode !== null) throw new Error("Локальный агент не подтвердил simulation-режим; pairing отменён.");
+    const pairing = await fetch(`${printAgentUrl}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: pairingCode }) });
+    const pairingResult = await pairing.json();
+    if (!pairing.ok || typeof pairingResult.token !== "string") throw new Error(`Не удалось безопасно подключить simulation-агента: ${pairingResult.error ?? pairing.status}`);
+    printAgentToken = pairingResult.token;
+    console.log("Локальная тестовая печать подключена в Simulation; физическая печать отключена.");
+  }
+
   browser = await chromium.launch({ headless: false });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  if (printAgentToken) await context.addInitScript(token => localStorage.setItem("reraise.floor.print.agent.token.v1", token), printAgentToken);
   async function addActorCookie(browserContext, id) {
     const signature = createHmac("sha256", sessionSecret).update(id).digest("hex");
     await browserContext.addCookies([{ name: "reraise_session", value: `${id}.${signature}`, url: baseUrl, httpOnly: true, secure: false, sameSite: "Lax" }]);
@@ -186,6 +229,15 @@ try {
   await page.goto(`${baseUrl}/admin/floor-control/shadow`);
   await page.locator("#shadow-session").selectOption(session.sessionId);
   await page.getByRole("heading", { name: /Карта зала · 5 столов/ }).waitFor({ state: "visible", timeout: 30_000 });
+  if (printAgentToken) {
+    await page.getByText("Агент доступен · симуляция", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: "Создать тестовый билет" }).click();
+    const testTicket = page.locator("li").filter({ hasText: "СИНТЕТИЧЕСКИЙ ИГРОК" }).first();
+    await testTicket.getByRole("button", { name: "Просмотр" }).waitFor({ state: "visible", timeout: 10_000 });
+    await testTicket.getByRole("button", { name: "Просмотр" }).click();
+    await page.getByRole("button", { name: "Отправить в симуляцию" }).click();
+    await page.getByText("Симуляция · не печатался", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  }
   const screenshotDirectory = `${process.cwd()}/artifacts/floor-shadow-sandbox`;
   await (await import("node:fs/promises")).mkdir(screenshotDirectory, { recursive: true });
   await page.screenshot({ path: `${screenshotDirectory}/floor-shadow-1440x1000.png`, fullPage: true });
@@ -233,5 +285,11 @@ try {
 } finally {
   if (browser) await browser.close().catch(() => undefined);
   if (server && server.exitCode === null) server.kill("SIGTERM");
+  if (printAgent && printAgent.exitCode === null) {
+    printAgent.kill("SIGTERM");
+    await Promise.race([new Promise(resolve => printAgent.once("exit", resolve)), new Promise(resolve => setTimeout(resolve, 2000))]);
+    if (printAgent.exitCode === null) printAgent.kill("SIGKILL");
+  }
+  if (printAgentStateDir) await rm(printAgentStateDir, { recursive: true, force: true });
   await sql.end();
 }
