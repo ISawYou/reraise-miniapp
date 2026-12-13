@@ -23,9 +23,9 @@ Checked read-only on 13 December 2026. The effective source list comes from the 
 
 ## Medal references
 
-The three first-pass medal sketches in `assets/medal-classic.svg`, `assets/medal-bounty.svg`, and `assets/medal-phoenix.svg` are original SVG concepts. They translate tournament identity into new collectible geometry and enamel motifs; none is a crop, mask, or direct reuse of tournament card art. The actual artwork above is referenced separately in the concept board for visual traceability.
+The current art direction consists of three generated transparent PNG concepts: `assets/premium-classic.png`, `assets/premium-bounty.png`, and `assets/premium-phoenix.png`. The tournament art above is used only as an identity reference; it is not copied, cropped, or used as finished medal artwork. The concepts use different silhouettes and materials while retaining a shared premium collectible finish. Classic is an emerald-and-gold embossed spade; Bounty is a dark-metal hunter's crest with a restrained ruby detail; Phoenix is a sculpted gold bird with garnet enamel.
 
-The championship concept is kept in `assets/medal-championship.svg`, with a shield and laurel treatment distinct from format medals. In the prototype, the synthetic Main Event / Final Month trophy is displayed as a separate distinction and is included in the synthetic Classic count rather than double-counted.
+The separate generated championship concept is `assets/premium-championship.png`, a large gold cup with emerald and laurel details. It is intentionally more prestigious and visually separate from ordinary format medals and the existing achievement system. In the prototype, the synthetic Final Month title is shown separately and included in the synthetic Classic count rather than double-counted. Concept previews include earned and locked states without implementing award rules.
 
 ## Recheck command
 

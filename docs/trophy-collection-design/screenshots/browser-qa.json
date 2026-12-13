@@ -5,19 +5,20 @@
       "filename": "profile-placement-390.png",
       "viewport": 390,
       "document": 390,
+      "pageHeight": 844,
       "height": 844,
       "scrollY": 0,
       "images": [
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         }
       ]
@@ -26,35 +27,36 @@
       "filename": "collection-overview-390.png",
       "viewport": 390,
       "document": 390,
+      "pageHeight": 1337,
       "height": 844,
       "scrollY": 0,
       "images": [
         {
-          "src": "/assets/medal-championship.svg",
+          "src": "/assets/premium-championship.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         }
       ]
@@ -63,35 +65,36 @@
       "filename": "collection-formats-390.png",
       "viewport": 390,
       "document": 390,
+      "pageHeight": 1337,
       "height": 844,
-      "scrollY": 488,
+      "scrollY": 493,
       "images": [
         {
-          "src": "/assets/medal-championship.svg",
+          "src": "/assets/premium-championship.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         }
       ]
@@ -100,11 +103,12 @@
       "filename": "bounty-history-390.png",
       "viewport": 390,
       "document": 390,
+      "pageHeight": 876,
       "height": 844,
       "scrollY": 0,
       "images": [
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         }
       ]
@@ -113,11 +117,20 @@
       "filename": "medal-concepts-390.png",
       "viewport": 390,
       "document": 390,
+      "pageHeight": 1461,
       "height": 844,
       "scrollY": 0,
       "images": [
         {
-          "src": "/assets/medal-classic.svg",
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
           "loaded": true
         },
         {
@@ -125,7 +138,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/medal-bounty.svg",
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
           "loaded": true
         },
         {
@@ -133,11 +154,159 @@
           "loaded": true
         },
         {
-          "src": "/assets/medal-phoenix.svg",
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
           "loaded": true
         },
         {
           "src": "https://re-raise.ru/storage/tournament-assets/phoenix-1787704741851-cf3e77da-3440-4e9e-9746-564da1390968.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-championship.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/classic-1787704524584-a03f01a9-6e21-47cb-8fc4-9edba34bf21c.png",
+          "loaded": true
+        }
+      ]
+    },
+    {
+      "filename": "concept-states-390.png",
+      "viewport": 390,
+      "document": 390,
+      "pageHeight": 1461,
+      "height": 844,
+      "scrollY": 500,
+      "images": [
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/classic-1787704524584-a03f01a9-6e21-47cb-8fc4-9edba34bf21c.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/bounty-1787704710640-0c8c6d6d-cc50-4eeb-8da1-ca163cb77590.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/phoenix-1787704741851-cf3e77da-3440-4e9e-9746-564da1390968.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-championship.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/classic-1787704524584-a03f01a9-6e21-47cb-8fc4-9edba34bf21c.png",
+          "loaded": true
+        }
+      ]
+    },
+    {
+      "filename": "championship-concept-390.png",
+      "viewport": 390,
+      "document": 390,
+      "pageHeight": 1461,
+      "height": 844,
+      "scrollY": 617,
+      "images": [
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-classic.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/classic-1787704524584-a03f01a9-6e21-47cb-8fc4-9edba34bf21c.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/bounty-1787704710640-0c8c6d6d-cc50-4eeb-8da1-ca163cb77590.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-phoenix.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/phoenix-1787704741851-cf3e77da-3440-4e9e-9746-564da1390968.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/premium-championship.png",
+          "loaded": true
+        },
+        {
+          "src": "https://re-raise.ru/storage/tournament-assets/classic-1787704524584-a03f01a9-6e21-47cb-8fc4-9edba34bf21c.png",
           "loaded": true
         }
       ]
