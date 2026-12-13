@@ -25,10 +25,25 @@ describe("winter avatar decoration", () => {
   it("adds a decorative hat without changing the avatar node", () => {
     const node = render(true);
     expect(node.querySelector("img")?.getAttribute("src")).toBe("/synthetic-avatar.webp");
-    expect(node.querySelector(".winter-avatar-hat-cone")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat-trim")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat-pompom")).not.toBeNull();
-    expect(node.querySelector(".winter-avatar-hat")?.getAttribute("aria-hidden")).toBe("true");
+    const hat = node.querySelector(".winter-avatar-hat");
+    expect(hat?.tagName).toBe("svg");
+    expect(hat?.querySelector('[id^="winter-velvet-"]')).not.toBeNull();
+    expect(hat?.querySelector('[id^="winter-pom-"]')).not.toBeNull();
+    expect(hat?.querySelectorAll("path").length).toBeGreaterThanOrEqual(7);
+    expect(hat?.getAttribute("aria-hidden")).toBe("true");
+  });
+  it("uses unique SVG resources for repeated avatar hats", () => {
+    const node = document.createElement("div"); document.body.append(node);
+    const root = createRoot(node);
+    act(() => root.render(<WinterEditionProvider initialEnabled><><WinterAvatarDecoration><div>Игрок 1</div></WinterAvatarDecoration><WinterAvatarDecoration><div>Игрок 2</div></WinterAvatarDecoration></></WinterEditionProvider>));
+    roots.push({ root, node });
+    const ids = [...node.querySelectorAll(".winter-avatar-hat [id]")].map((element) => element.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const hat of node.querySelectorAll(".winter-avatar-hat")) {
+      const fill = hat.querySelector("path")?.getAttribute("fill") ?? "";
+      expect(hat.querySelector(`[id="${fill.match(/winter-velvet-[^)]+/)?.[0]}"]`)).not.toBeNull();
+    }
   });
   it("supports the div fallback child with valid block markup", () => {
     const node = document.createElement("div"); document.body.append(node);
