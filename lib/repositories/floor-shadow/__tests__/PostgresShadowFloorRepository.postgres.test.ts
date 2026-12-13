@@ -350,9 +350,28 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     expect(await canonicalCounts()).toEqual(canonicalBefore);
   });
 
+  it("requires arrived membership in the same Shadow session and preserves legacy six-point sessions", async () => {
+    const { grantAdminShadowStaffAccess, executeStaffShadowPkoEvent, readStaffShadowPkoLedger } = await import("@/features/floor-shadow-staff");
+    const session = await newSession();
+    const otherSession = await newSession();
+    const arrived = await participant(session.sessionId, session.revision);
+    const notArrived = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: arrived.revision });
+    const foreign = await participant(otherSession.sessionId, otherSession.revision);
+    h.cookie = signSession(actorId);
+    await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: notArrived.revision, targetActorId: operatorId, capability: "pit_boss", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    h.cookie = signSession(operatorId);
+    expect(await readStaffShadowPkoLedger(session.sessionId)).toMatchObject({ scoringRulesVersion: "current", startingBounty: 6 });
+    const send = (playerId: string) => executeStaffShadowPkoEvent(session.sessionId, key(), { expectedRevision: notArrived.revision + 1, event: { eventId: randomUUID(), kind: "entry", entryId: randomUUID(), playerId, startingBounty: 6 } });
+    await expect(send(randomUUID())).rejects.toMatchObject({ code: "PKO_PARTICIPANT_NOT_IN_SESSION" });
+    await expect(send(foreign.participantId)).rejects.toMatchObject({ code: "PKO_PARTICIPANT_NOT_IN_SESSION" });
+    await expect(send(notArrived.participantId)).rejects.toMatchObject({ code: "PKO_PARTICIPANT_NOT_ARRIVED" });
+    const accepted = await send(arrived.participantId);
+    expect(accepted.event).toMatchObject({ kind: "entry", playerId: arrived.participantId, startingBounty: 6 });
+  });
+
   it("simulates 45 synthetic arrivals, FIFO seats, dealer scope and a conserved PKO finish", async () => {
     const { grantAdminShadowStaffAccess, readStaffShadowPkoLedger } = await import("@/features/floor-shadow-staff");
-    const session = await newSession();
+    const session = await repo.createSession({ actorId, idempotencyKey: key(), scoringRulesVersion: "bounty_rebalance_v1" });
     const people: Array<{ participantId: string; revision: number }> = [];
     let revision = session.revision;
     for (let index = 0; index < 45; index += 1) {
@@ -384,20 +403,45 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     const pkoGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: tableGrant.revision, targetActorId: operatorId, capability: "pit_boss", tableId: null, grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
     revision = pkoGrant.revision;
     const entries = people.map(() => randomUUID());
+    expect(await readStaffShadowPkoLedger(session.sessionId)).toMatchObject({ scoringRulesVersion: "bounty_rebalance_v1", startingBounty: 10 });
+    await expect(repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: randomUUID(), playerId: people[0].participantId, startingBounty: 6 } })).rejects.toMatchObject({ code: "PKO_SCORING_RULE_MISMATCH" });
     for (let index = 0; index < people.length; index += 1) {
-      const result = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: entries[index], playerId: people[index].participantId, startingBounty: 6 } });
+      const result = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: entries[index], playerId: people[index].participantId, startingBounty: 10 } });
       revision = result.revision;
     }
+    const seatingBeforeElimination = await repo.readSession(session.sessionId);
+    const eliminatedPlacement = seatingBeforeElimination.participants.find(person => person.id === people[1].participantId)!;
+    const firstElimination = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entries[1], shares: [{ recipientEntryId: entries[0], points: 10 }] } });
+    revision = firstElimination.revision;
+    expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "seated", tableId: eliminatedPlacement.tableId, seatNumber: eliminatedPlacement.seatNumber });
+
+    const release = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", command: "release_seat", participantId: people[1].participantId });
+    revision = release.revision;
+    expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "unseated", tableId: null, seatNumber: null });
+    const reentryId = randomUUID();
+    const reentry = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: reentryId, playerId: people[1].participantId, startingBounty: 10 } });
+    revision = reentry.revision;
+    expect(reentry.event).toMatchObject({ kind: "entry", startingBounty: 10 });
+    expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "unseated", tableId: null, seatNumber: null });
+    const requeue = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "front_desk", command: "queue_participant", participantId: people[1].participantId });
+    revision = requeue.revision;
+    const reseat = await repo.executeStaffMutation({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "front_desk", command: "seat_participant", participantId: people[1].participantId, tableId: eliminatedPlacement.tableId!, seatNumber: eliminatedPlacement.seatNumber! });
+    revision = reseat.revision;
+    expect((await repo.readSession(session.sessionId)).participants.find(person => person.id === people[1].participantId)).toMatchObject({ state: "seated", tableId: eliminatedPlacement.tableId, seatNumber: eliminatedPlacement.seatNumber });
+
     for (let index = 1; index < entries.length; index += 1) {
-      const result = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entries[index], shares: [{ recipientEntryId: entries[0], points: 6 }] } });
+      if (index === 1) continue; // This original entry was eliminated before explicit re-entry.
+      const result = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entries[index], shares: [{ recipientEntryId: entries[0], points: 10 }] } });
       revision = result.revision;
     }
+    const reentryElimination = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: reentryId, shares: [{ recipientEntryId: entries[0], points: 10 }] } });
+    revision = reentryElimination.revision;
     const settled = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "finish", winnerEntryId: entries[0] } });
-    expect(settled.snapshot).toMatchObject({ finished: true, totalBountyCreated: 270, distributedRatingPoints: 270, outstandingBounty: 0 });
-    expect(settled.snapshot.entries[0]).toMatchObject({ status: "winner", winnerBountyPoints: 138, earnedKoPoints: 132 });
+    expect(settled.snapshot).toMatchObject({ finished: true, totalBountyCreated: 460, distributedRatingPoints: 460, outstandingBounty: 0 });
+    expect(settled.snapshot.entries[0]).toMatchObject({ status: "winner", winnerBountyPoints: 235, earnedKoPoints: 225 });
     h.cookie = signSession(operatorId);
     const ledger = await readStaffShadowPkoLedger(session.sessionId);
-    expect(ledger.events).toHaveLength(90);
+    expect(ledger.events).toHaveLength(92);
     expect(ledger.snapshot).toEqual(settled.snapshot);
     expect(await canonicalCounts()).toEqual(canonicalBefore);
   });
@@ -420,6 +464,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     const createdResponse = await createSessionRoute(request("http://localhost/api/admin/floor-control/shadow/sessions", "POST", { permanentTenTableNumber: 2 }, { "idempotency-key": key() }));
     expect(createdResponse.status).toBe(201);
     const created = await createdResponse.json() as { sessionId: string; revision: number };
+    expect((await repo.readSession(created.sessionId)).events.find(event => event.command === "create_session")?.payload).toMatchObject({ pkoScoringRulesVersion: "bounty_rebalance_v1" });
     const commandResponse = await commandRoute(request(`http://localhost/api/admin/floor-control/shadow/sessions/${created.sessionId}/commands`, "POST", { command: "add_participant", expectedRevision: created.revision }, { "idempotency-key": key() }), { params: Promise.resolve({ sessionId: created.sessionId }) });
     expect(commandResponse.status).toBe(200);
     expect((await commandResponse.json()).revision).toBe(2);

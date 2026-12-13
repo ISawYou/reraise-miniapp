@@ -2,6 +2,7 @@ import "server-only";
 
 import { assertServerActorRole } from "@/lib/admin-auth";
 import { ShadowFloorError, postgresShadowFloorRepository } from "@/lib/repositories/floor-shadow/PostgresShadowFloorRepository";
+import { getDefaultNewTournamentScoringRulesVersion } from "@/lib/rating-scoring-rules";
 
 export { ShadowFloorError };
 
@@ -29,7 +30,11 @@ export async function listShadowSessions() {
 export async function createShadowSession(input: { idempotencyKey: string; permanentTenTableNumber?: number }) {
   const actor = await requireSuperAdmin();
   requireShadowEnabled();
-  return postgresShadowFloorRepository.createSession({ ...input, actorId: actor.id });
+  return postgresShadowFloorRepository.createSession({
+    ...input,
+    actorId: actor.id,
+    scoringRulesVersion: getDefaultNewTournamentScoringRulesVersion("progressive_knockout"),
+  });
 }
 
 export async function readShadowSession(sessionId: string) {

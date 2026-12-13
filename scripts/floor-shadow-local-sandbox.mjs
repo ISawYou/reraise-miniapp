@@ -5,6 +5,9 @@ import postgres from "postgres";
 import { chromium } from "@playwright/test";
 
 function readLocalEnv() {
+  // The one-click demo supplies its own disposable DATABASE_URL; do not inspect
+  // an unrelated .env.local (which may contain private or production settings).
+  if (process.env.DATABASE_URL !== undefined) return;
   try {
     for (const raw of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
       const line = raw.trim();
@@ -140,6 +143,45 @@ try {
       if (!response.ok()) throw new Error(`Unable to create local ${grant.capability} access: ${result.error ?? response.status()}`);
       revision = result.revision;
     }
+
+    // Build an audited 45-player, current-rules PKO history through the real
+    // authenticated route. It is isolated to this disposable Shadow session.
+    const pitBossContext = await browser.newContext();
+    await addActorCookie(pitBossContext, staffActors[1].id);
+    const pitBossPage = await pitBossContext.newPage();
+    const pkoUrl = `${baseUrl}/api/admin/floor-control/shadow/staff/sessions/${session.sessionId}/pko`;
+    const pkoRead = await pitBossPage.request.get(pkoUrl);
+    if (!pkoRead.ok()) throw new Error(`Unable to load synthetic PKO demo ledger: ${pkoRead.status()}`);
+    const pkoLedger = await pkoRead.json();
+    const arrivedPeople = current.participants.filter(person => person.arrivedAt);
+    if (arrivedPeople.length !== 45) throw new Error(`Expected 45 arrived synthetic players, found ${arrivedPeople.length}.`);
+    let pkoRevision = pkoLedger.revision;
+    const entries = [];
+    async function recordPko(event, key) {
+      const response = await pitBossPage.request.post(pkoUrl, {
+        headers: { "content-type": "application/json", "idempotency-key": key },
+        data: { expectedRevision: pkoRevision, event },
+      });
+      const data = await response.json();
+      if (!response.ok()) throw new Error(`Synthetic PKO event rejected (${response.status()}): ${data.error ?? "unknown error"}`);
+      pkoRevision = data.revision;
+      return data;
+    }
+    const startingBounty = pkoLedger.startingBounty;
+    for (const [index, person] of arrivedPeople.entries()) {
+      const entryId = randomUUID();
+      entries.push(entryId);
+      await recordPko({ eventId: randomUUID(), kind: "entry", entryId, playerId: person.id, startingBounty }, `local-pko-demo-entry-${index + 1}-${Date.now()}`);
+    }
+    for (let index = 1; index < entries.length; index += 1) {
+      await recordPko({ eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entries[index], shares: [{ recipientEntryId: entries[0], points: startingBounty }] }, `local-pko-demo-ko-${index}-${Date.now()}`);
+    }
+    const settlement = await recordPko({ eventId: randomUUID(), kind: "finish", winnerEntryId: entries[0] }, `local-pko-demo-finish-${Date.now()}`);
+    if (!settlement.snapshot.finished || settlement.snapshot.outstandingBounty !== 0 || settlement.snapshot.totalBountyCreated !== 45 * startingBounty) {
+      throw new Error("Synthetic PKO demo failed its conservation check.");
+    }
+    await pitBossContext.close();
+    console.log(`Synthetic PKO demo: 45 entries × ${startingBounty}; winner settled ${settlement.snapshot.distributedRatingPoints} points.`);
   }
   await page.goto(`${baseUrl}/admin/floor-control/shadow`);
   await page.locator("#shadow-session").selectOption(session.sessionId);

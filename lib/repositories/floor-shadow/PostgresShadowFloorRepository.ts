@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { parsePkoEvent, replayPkoEvents, PkoAccountingError, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
+import { getPkoStartingBounty, SCORING_RULES_VERSIONS, type ScoringRulesVersion } from "@/lib/rating-scoring-rules";
 import {
   floorShadowEvents,
   floorShadowIdempotencyReceipts,
@@ -56,6 +57,12 @@ function postgresCode(error: unknown): string {
   if (!error || typeof error !== "object") return "";
   if ("code" in error && typeof (error as { code: unknown }).code === "string") return String((error as { code: unknown }).code);
   return "cause" in error ? postgresCode((error as { cause?: unknown }).cause) : "";
+}
+
+function shadowPkoRulesVersion(payload: Record<string, unknown> | undefined): ScoringRulesVersion {
+  const version = payload?.pkoScoringRulesVersion;
+  // Sessions created before version stamping retain the original six-point rule.
+  return version === "bounty_rebalance_v1" || version === "current" ? version : "current";
 }
 
 export class PostgresShadowFloorRepository {
@@ -126,10 +133,13 @@ export class PostgresShadowFloorRepository {
       }
       const [session] = await tx.select({ revision: floorShadowSessions.revision, status: floorShadowSessions.status }).from(floorShadowSessions).where(eq(floorShadowSessions.id, sessionId)).limit(1);
       if (!session) throw new ShadowFloorError("Тестовая сессия не найдена", 404);
+      const [creation] = await tx.select({ payload: floorShadowEvents.payload }).from(floorShadowEvents)
+        .where(and(eq(floorShadowEvents.sessionId, sessionId), eq(floorShadowEvents.command, "create_session"))).limit(1);
       const events = await tx.select({ sequence: floorShadowEvents.sequence, actorId: floorShadowEvents.actorId, createdAt: floorShadowEvents.createdAt, payload: floorShadowEvents.payload })
         .from(floorShadowEvents).where(and(eq(floorShadowEvents.sessionId, sessionId), eq(floorShadowEvents.command, "pko_event"))).orderBy(asc(floorShadowEvents.sequence));
       const ledgerEvents = events.map(row => ({ ...row, event: parsePkoEvent(row.payload.event) }));
-      return { revision: session.revision, sessionStatus: session.status, events: ledgerEvents.map(({ sequence, actorId: actor, createdAt, event }) => ({ sequence, actorId: actor, createdAt: createdAt.toISOString(), event })), snapshot: replayPkoEvents(ledgerEvents.map(row => row.event)) };
+      const scoringRulesVersion = shadowPkoRulesVersion(creation?.payload);
+      return { revision: session.revision, sessionStatus: session.status, scoringRulesVersion, startingBounty: getPkoStartingBounty(scoringRulesVersion), events: ledgerEvents.map(({ sequence, actorId: actor, createdAt, event }) => ({ sequence, actorId: actor, createdAt: createdAt.toISOString(), event })), snapshot: replayPkoEvents(ledgerEvents.map(row => row.event)) };
     }, { isolationLevel: "repeatable read" });
   }
 
@@ -137,10 +147,26 @@ export class PostgresShadowFloorRepository {
     let event: PkoEvent;
     try { event = parsePkoEvent(input.event); }
     catch (error) { if (error instanceof PkoAccountingError) throw new ShadowFloorError(error.message, 400, "PKO_VALIDATION"); throw error; }
-    return this.mutate(input, "pko_event", { event }, async ({ tx, session }) => {
+    const commandPayload: { event: PkoEvent } = { event };
+    return this.mutate(input, "pko_event", commandPayload, async ({ tx, session }) => {
       const grant = await this.activeStaffGrants(session.id, tx);
       if (!grant.some(item => item.actorId === input.actorId && item.capability === "pit_boss" && item.tableId === null)) {
         throw new ShadowFloorError("Для PKO-операций нужен действующий доступ Pit Boss", 403, "SHADOW_PIT_BOSS_GRANT_REQUIRED");
+      }
+      if (event.kind === "entry") {
+        const [participant] = await tx.select({ id: floorShadowParticipants.id, arrivedAt: floorShadowParticipants.arrivedAt })
+          .from(floorShadowParticipants).where(and(eq(floorShadowParticipants.sessionId, session.id), eq(floorShadowParticipants.id, event.playerId))).for("update");
+        if (!participant) throw new ShadowFloorError("Участник не входит в эту синтетическую сессию", 404, "PKO_PARTICIPANT_NOT_IN_SESSION");
+        if (!participant.arrivedAt) throw new ShadowFloorError("Первый или повторный вход доступен только после отметки прихода", 409, "PKO_PARTICIPANT_NOT_ARRIVED");
+        const [creation] = await tx.select({ payload: floorShadowEvents.payload }).from(floorShadowEvents)
+          .where(and(eq(floorShadowEvents.sessionId, session.id), eq(floorShadowEvents.command, "create_session"))).limit(1);
+        const startingBounty = getPkoStartingBounty(shadowPkoRulesVersion(creation?.payload));
+        if (event.startingBounty !== undefined && event.startingBounty !== startingBounty) {
+          throw new ShadowFloorError(`Для этой сессии стартовый баунти равен ${startingBounty}`, 400, "PKO_SCORING_RULE_MISMATCH");
+        }
+        event = { ...event, startingBounty };
+        // Persist and replay the server-selected amount, never an arbitrary client value.
+        commandPayload.event = event;
       }
       const rows = await tx.select({ payload: floorShadowEvents.payload }).from(floorShadowEvents)
         .where(and(eq(floorShadowEvents.sessionId, session.id), eq(floorShadowEvents.command, "pko_event"))).orderBy(asc(floorShadowEvents.sequence));
@@ -189,14 +215,18 @@ export class PostgresShadowFloorRepository {
     return rows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() }));
   }
 
-  async createSession(input: { actorId: string; idempotencyKey: string; permanentTenTableNumber?: number }, retry = 0): Promise<{ sessionId: string; revision: number; replayed: boolean }> {
+  async createSession(input: { actorId: string; idempotencyKey: string; permanentTenTableNumber?: number; scoringRulesVersion?: ScoringRulesVersion }, retry = 0): Promise<{ sessionId: string; revision: number; replayed: boolean }> {
     assertKey(input.idempotencyKey);
     const permanentTenTableNumber = input.permanentTenTableNumber ?? 1;
     if (!Number.isSafeInteger(permanentTenTableNumber) || permanentTenTableNumber < 1 || permanentTenTableNumber > 5) {
       throw new ShadowFloorError("Постоянный стол на 10 мест выберите из первоначальных столов 1–5", 400);
     }
-    const commandPayload = { initialTables: 5, permanentTenTableNumber, otherTableSeats: 9, maximumCurrentCapacity: 50 };
-    const payloadHash = hash(commandPayload);
+    const scoringRulesVersion = input.scoringRulesVersion ?? "current";
+    if (!SCORING_RULES_VERSIONS.includes(scoringRulesVersion)) throw new ShadowFloorError("Неизвестная версия правил synthetic PKO", 400, "PKO_SCORING_RULE_VERSION_INVALID");
+    const creationSettings = { initialTables: 5, permanentTenTableNumber, otherTableSeats: 9, maximumCurrentCapacity: 50 };
+    const commandPayload = { ...creationSettings, pkoScoringRulesVersion: scoringRulesVersion };
+    // Keep creation idempotency stable if the server default changes while a request is retried.
+    const payloadHash = hash(creationSettings);
     try { return await db.transaction(async tx => {
       const [session] = await tx.insert(floorShadowSessions).values({
         createdBy: input.actorId,

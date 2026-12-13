@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PKO_STARTING_BOUNTY, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
+import { type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
+import { REBALANCED_PKO_STARTING_BOUNTY, type ScoringRulesVersion } from "@/lib/rating-scoring-rules";
 
 type Participant = { id: string; number: number; name: string; arrivedAt: string | null };
 type LedgerEvent = { sequence: number; actorId: string; createdAt: string; event: PkoEvent };
-type Ledger = { revision: number; sessionStatus: string; events: LedgerEvent[]; snapshot: PkoSnapshot };
+type Ledger = { revision: number; sessionStatus: string; scoringRulesVersion: ScoringRulesVersion; startingBounty: number; events: LedgerEvent[]; snapshot: PkoSnapshot };
 type Pending = { key: string; body: { expectedRevision: number; event: PkoEvent } };
 
-function emptyLedger(): Ledger { return { revision: 0, sessionStatus: "active", events: [], snapshot: { entries: [], players: [], totalBountyCreated: 0, distributedRatingPoints: 0, outstandingBounty: 0, finished: false, voidedKnockoutIds: [], voidedFinishIds: [] } }; }
+function emptyLedger(): Ledger { return { revision: 0, sessionStatus: "active", scoringRulesVersion: "bounty_rebalance_v1", startingBounty: REBALANCED_PKO_STARTING_BOUNTY, events: [], snapshot: { entries: [], players: [], totalBountyCreated: 0, distributedRatingPoints: 0, outstandingBounty: 0, finished: false, voidedKnockoutIds: [], voidedFinishIds: [] } }; }
 
 export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, participants, enabled, onSessionChanged }: { sessionId: string; revision: number; sessionStatus: string; participants: Participant[]; enabled: boolean; onSessionChanged: (revision: number) => Promise<void> }) {
   const [ledger, setLedger] = useState<Ledger>(emptyLedger);
@@ -17,6 +18,7 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
   const [recipientEntryId, setRecipientEntryId] = useState("");
   const [splitShares, setSplitShares] = useState<Array<{ recipientEntryId: string; points: string }>>([]);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -31,6 +33,7 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Не удалось загрузить PKO-журнал");
     setLedger(data);
+    setLoaded(true);
     setCurrentRevision((current: number) => Math.max(current, data.revision));
     if (!data.snapshot.entries.some((entry: PkoSnapshot["entries"][number]) => entry.entryId === victimEntryId && entry.status === "active")) {
       setVictimEntryId(""); setRecipientEntryId(""); setSplitShares([]);
@@ -83,7 +86,7 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
   const voidedFinishes = new Set(ledger.snapshot.voidedFinishIds);
   const participantName = (id: string) => participantById.get(id)?.name ?? `Синтетический участник ${id.slice(0, 8)}`;
   const entryName = (id: string) => { const entry = ledger.snapshot.entries.find(item => item.entryId === id); return entry ? participantName(entry.playerId) : `Вход ${id.slice(0, 8)}`; };
-  const noMutation = !enabled || sessionStatus !== "active" || busy || uncertain;
+  const noMutation = !enabled || sessionStatus !== "active" || busy || uncertain || !loaded;
 
   return <section aria-label="Синтетический журнал PKO" className="space-y-3 rounded-xl border border-rose-500/30 bg-zinc-950 p-3 sm:p-4">
     <header className="flex flex-wrap items-center justify-between gap-2"><div><p className="inline-flex rounded bg-rose-950 px-2 py-1 text-[11px] font-black tracking-wide text-rose-200">ТОЛЬКО SHADOW · НЕ РЕАЛЬНЫЙ PKO</p><h2 className="mt-1 text-lg font-bold">Синтетический PKO-журнал</h2><p className="text-xs text-zinc-400">Канонический replay PKO, но отдельные события Shadow-сессии; физическая печать не связана с PKO.</p></div><button disabled={busy} onClick={() => void load().catch(e => setError(e.message))} className="min-h-10 rounded border border-white/20 px-3 text-sm">Обновить журнал</button></header>
@@ -95,7 +98,7 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
         const current = entries.find(entry => entry.status === "active");
         const action = entries.length ? "Повторный вход" : "Первый вход";
         const earned = entries.reduce((sum, entry) => sum + entry.earnedKoPoints + entry.winnerBountyPoints, 0);
- return <div key={person.id} data-testid={`synthetic-pko-player-${person.id}`} className="flex items-center justify-between gap-2 rounded bg-zinc-900 p-2 text-sm"><span className="min-w-0 truncate">{person.name}<small className="block text-xs text-zinc-400">{entries.length ? `${entries.length} физических вход(а) · ${current ? `баунти ${current.bounty}` : "выбыл"} · заработано KO ${earned}` : "не входил"}</small></span><button disabled={noMutation || Boolean(current) || ledger.snapshot.finished} onClick={() => void submit({ eventId: crypto.randomUUID(), kind: "entry", entryId: crypto.randomUUID(), playerId: person.id, startingBounty: PKO_STARTING_BOUNTY })} className="min-h-9 shrink-0 rounded bg-zinc-800 px-2 text-xs disabled:opacity-40">{action}</button></div>;
+ return <div key={person.id} data-testid={`synthetic-pko-player-${person.id}`} className="flex items-center justify-between gap-2 rounded bg-zinc-900 p-2 text-sm"><span className="min-w-0 truncate">{person.name}<small className="block text-xs text-zinc-400">{entries.length ? `${entries.length} физических вход(а) · ${current ? `баунти ${current.bounty}` : "выбыл"} · заработано KO ${earned}` : "не входил"}</small></span><button disabled={noMutation || Boolean(current) || ledger.snapshot.finished} onClick={() => void submit({ eventId: crypto.randomUUID(), kind: "entry", entryId: crypto.randomUUID(), playerId: person.id, startingBounty: ledger.startingBounty })} className="min-h-9 shrink-0 rounded bg-zinc-800 px-2 text-xs disabled:opacity-40">{action}</button></div>;
       })}</div></div>
       <div className="space-y-2 rounded-lg border border-white/10 p-3"><h3 className="font-semibold">Нокаут · явные доли</h3><label className="block text-xs">Выбывший вход<select aria-label="Выбывший вход" value={victimEntryId} onChange={event => setVictim(event.target.value)} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"><option value="">Выберите активный вход</option>{activeEntries.map(entry => <option key={entry.entryId} value={entry.entryId}>{participantName(entry.playerId)} · баунти {entry.bounty}</option>)}</select></label>
         {victim && <><label className="block text-xs">Получатель<select aria-label="Получатель нокаута" value={recipientEntryId} onChange={event => setRecipientEntryId(event.target.value)} className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2"><option value="">Выберите активный вход</option>{activeRecipientOptions.map(entry => <option key={entry.entryId} value={entry.entryId}>{participantName(entry.playerId)} · баунти {entry.bounty}</option>)}</select></label>
@@ -107,13 +110,14 @@ export function SyntheticPkoPanel({ sessionId, revision, sessionStatus, particip
         </>}
       </div>
       <div className="space-y-2 rounded-lg border border-white/10 p-3"><h3 className="font-semibold">Баланс synthetic-турнира</h3><dl className="grid grid-cols-2 gap-2 text-sm"><dt>Создано баунти</dt><dd className="text-right">{ledger.snapshot.totalBountyCreated}</dd><dt>Начислено KO</dt><dd className="text-right">{ledger.snapshot.distributedRatingPoints - ledger.snapshot.players.reduce((sum, player) => sum + player.winnerBountyPoints, 0)}</dd><dt>Выплата победителю</dt><dd className="text-right">{ledger.snapshot.players.reduce((sum, player) => sum + player.winnerBountyPoints, 0)}</dd><dt>Осталось баунти</dt><dd className="text-right">{ledger.snapshot.outstandingBounty}</dd></dl>
-        <p className="text-xs text-zinc-400">Участников с активным входом: {activeEntries.length}. Re-entry сбрасывает баунти до {PKO_STARTING_BOUNTY}, накопленные KO-очки сохраняются.</p>
+        <p className="text-xs text-zinc-400">Правила этой сессии: {ledger.scoringRulesVersion} · новый вход создаёт баунти {ledger.startingBounty}. Re-entry сбрасывает баунти до {ledger.startingBounty}, накопленные KO-очки сохраняются. Участников с активным входом: {activeEntries.length}.</p>
+        <p className="text-xs text-zinc-500">Нокаут не перемещает игрока автоматически. Освобождение места и повторная посадка выполняются отдельно.</p>
         {activeEntries.length === 1 && <button disabled={noMutation || ledger.snapshot.finished} onClick={() => { const entry = activeEntries[0]; if (window.confirm(`Завершить synthetic PKO? Остаток баунти ${entry.bounty} будет начислен победителю ${participantName(entry.playerId)}.`)) void submit({ eventId: crypto.randomUUID(), kind: "finish", winnerEntryId: entry.entryId }); }} className="min-h-10 w-full rounded bg-emerald-700 px-3 font-semibold disabled:opacity-40">Завершить и выплатить остаток победителю</button>}
       </div>
     </div>
     <section className="rounded-lg border border-white/10 p-3"><h3 className="font-semibold">История событий PKO · сохраняется при обновлении</h3><ol className="mt-2 max-h-64 space-y-1 overflow-y-auto text-xs">{ledger.events.slice().reverse().map(row => {
       const event = row.event; const voided = (event.kind === "knockout" && voidedKnockouts.has(event.eventId)) || (event.kind === "finish" && voidedFinishes.has(event.eventId)); let detail = "";
-      if (event.kind === "entry") detail = `${participantName(event.playerId)} · вход ${event.entryId.slice(0, 8)} · баунти ${event.startingBounty ?? PKO_STARTING_BOUNTY}`;
+      if (event.kind === "entry") detail = `${participantName(event.playerId)} · вход ${event.entryId.slice(0, 8)} · баунти ${event.startingBounty ?? ledger.startingBounty}`;
       if (event.kind === "knockout") detail = `${entryName(event.eliminatedEntryId)} выбыл · ${event.shares.map(share => `${entryName(share.recipientEntryId)} +${share.points}`).join(" / ")}`;
       if (event.kind === "finish") detail = `Победитель ${entryName(event.winnerEntryId)} · выплата остатка баунти`;
       if (event.kind === "void_knockout" || event.kind === "void_finish") detail = `Отмена события ${event.targetEventId.slice(0, 8)}`;
