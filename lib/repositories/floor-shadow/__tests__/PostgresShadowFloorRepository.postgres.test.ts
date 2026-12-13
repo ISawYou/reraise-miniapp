@@ -403,6 +403,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     const pkoGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: tableGrant.revision, targetActorId: operatorId, capability: "pit_boss", tableId: null, grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
     revision = pkoGrant.revision;
     const entries = people.map(() => randomUUID());
+    h.cookie = signSession(operatorId);
     expect(await readStaffShadowPkoLedger(session.sessionId)).toMatchObject({ scoringRulesVersion: "bounty_rebalance_v1", startingBounty: 10 });
     await expect(repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: randomUUID(), playerId: people[0].participantId, startingBounty: 6 } })).rejects.toMatchObject({ code: "PKO_SCORING_RULE_MISMATCH" });
     for (let index = 0; index < people.length; index += 1) {
