@@ -8,17 +8,18 @@
       "pageHeight": 844,
       "height": 844,
       "scrollY": 0,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         }
       ]
@@ -27,74 +28,140 @@
       "filename": "collection-overview-390.png",
       "viewport": 390,
       "document": 390,
-      "pageHeight": 1337,
+      "pageHeight": 1075,
       "height": 844,
       "scrollY": 0,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-championship.png",
+          "src": "/assets/trophies/mobile/championship.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/qualification-final.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/deep-stack.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/boss-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/win-the-button.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/mystery-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/crazy-pineapple.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/bomb-pot.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/boost-rating.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/free-roll.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/omaha-holdem-mix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/progressive-knockout.png",
           "loaded": true
         }
       ]
     },
     {
-      "filename": "collection-formats-390.png",
+      "filename": "collection-gallery-390.png",
       "viewport": 390,
       "document": 390,
-      "pageHeight": 1337,
+      "pageHeight": 1075,
       "height": 844,
-      "scrollY": 493,
+      "scrollY": 231,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-championship.png",
+          "src": "/assets/trophies/mobile/championship.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/qualification-final.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/deep-stack.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/boss-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/win-the-button.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/mystery-bounty.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/crazy-pineapple.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/bomb-pot.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/boost-rating.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/free-roll.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/omaha-holdem-mix.png",
+          "loaded": true
+        },
+        {
+          "src": "/assets/trophies/mobile/progressive-knockout.png",
           "loaded": true
         }
       ]
@@ -106,9 +173,25 @@
       "pageHeight": 876,
       "height": 844,
       "scrollY": 0,
+      "title": "Bounty",
       "images": [
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/original/bounty.png",
+          "loaded": true
+        }
+      ]
+    },
+    {
+      "filename": "locked-qualification-final-390.png",
+      "viewport": 390,
+      "document": 390,
+      "pageHeight": 844,
+      "height": 844,
+      "scrollY": 0,
+      "title": "Финал отбора",
+      "images": [
+        {
+          "src": "/assets/trophies/original/qualification-final.png",
           "loaded": true
         }
       ]
@@ -120,17 +203,18 @@
       "pageHeight": 1461,
       "height": 844,
       "scrollY": 0,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/original/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
@@ -138,15 +222,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/original/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
@@ -154,15 +238,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/original/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
@@ -170,7 +254,7 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-championship.png",
+          "src": "/assets/trophies/original/championship.png",
           "loaded": true
         },
         {
@@ -186,17 +270,18 @@
       "pageHeight": 1461,
       "height": 844,
       "scrollY": 500,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/original/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
@@ -204,15 +289,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/original/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
@@ -220,15 +305,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/original/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
@@ -236,7 +321,7 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-championship.png",
+          "src": "/assets/trophies/original/championship.png",
           "loaded": true
         },
         {
@@ -252,17 +337,18 @@
       "pageHeight": 1461,
       "height": 844,
       "scrollY": 617,
+      "title": null,
       "images": [
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/original/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-classic.png",
+          "src": "/assets/trophies/mobile/classic.png",
           "loaded": true
         },
         {
@@ -270,15 +356,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/original/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-bounty.png",
+          "src": "/assets/trophies/mobile/bounty.png",
           "loaded": true
         },
         {
@@ -286,15 +372,15 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/original/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
-          "src": "/assets/premium-phoenix.png",
+          "src": "/assets/trophies/mobile/phoenix.png",
           "loaded": true
         },
         {
@@ -302,7 +388,7 @@
           "loaded": true
         },
         {
-          "src": "/assets/premium-championship.png",
+          "src": "/assets/trophies/original/championship.png",
           "loaded": true
         },
         {
@@ -310,6 +396,120 @@
           "loaded": true
         }
       ]
+    }
+  ],
+  "detailRoutes": [
+    {
+      "format": "classic",
+      "title": "Classic",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/classic.png",
+      "loaded": true
+    },
+    {
+      "format": "qualification_final",
+      "title": "Финал отбора",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/qualification-final.png",
+      "loaded": true
+    },
+    {
+      "format": "phoenix",
+      "title": "Phoenix",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/phoenix.png",
+      "loaded": true
+    },
+    {
+      "format": "deep_stack",
+      "title": "Deep Stack",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/deep-stack.png",
+      "loaded": true
+    },
+    {
+      "format": "bounty",
+      "title": "Bounty",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/bounty.png",
+      "loaded": true
+    },
+    {
+      "format": "boss_bounty",
+      "title": "Boss Bounty",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/boss-bounty.png",
+      "loaded": true
+    },
+    {
+      "format": "win_the_button",
+      "title": "Win The Button",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/win-the-button.png",
+      "loaded": true
+    },
+    {
+      "format": "mystery_bounty",
+      "title": "Mystery Bounty",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/mystery-bounty.png",
+      "loaded": true
+    },
+    {
+      "format": "crazy_pineapple",
+      "title": "Crazy Pineapple",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/crazy-pineapple.png",
+      "loaded": true
+    },
+    {
+      "format": "bomb_pot",
+      "title": "Bomb Pot",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/bomb-pot.png",
+      "loaded": true
+    },
+    {
+      "format": "boost_rating",
+      "title": "Boost Rating",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/boost-rating.png",
+      "loaded": true
+    },
+    {
+      "format": "free_roll",
+      "title": "Free-roll",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/free-roll.png",
+      "loaded": true
+    },
+    {
+      "format": "omaha_holdem_mix",
+      "title": "Omaha / Hold'em Mix",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/omaha-holdem-mix.png",
+      "loaded": true
+    },
+    {
+      "format": "progressive_knockout",
+      "title": "Progressive Knockout",
+      "viewport": 390,
+      "document": 390,
+      "medal": "/assets/trophies/original/progressive-knockout.png",
+      "loaded": true
     }
   ]
 }

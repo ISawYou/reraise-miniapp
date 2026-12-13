@@ -46,7 +46,7 @@ async function waitFor(condition, timeoutMs = 10000) {
   throw new Error('Timed out waiting for Chrome DevTools');
 }
 
-async function capture(url, filename, scrollY = 0) {
+async function capture(url, filename, scrollY = 0, saveScreenshot = true) {
   const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' });
   const target = await targetResponse.json();
   ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -70,13 +70,15 @@ async function capture(url, filename, scrollY = 0) {
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   const metrics = await send('Runtime.evaluate', {
-    expression: `JSON.stringify({viewport:innerWidth,document:document.documentElement.scrollWidth,pageHeight:document.documentElement.scrollHeight,height:innerHeight,scrollY,images:[...document.images].map(i=>{const src=i.currentSrc||i.src;const url=new URL(src);return{src:url.hostname==='127.0.0.1'?url.pathname:src,loaded:i.complete&&i.naturalWidth>0}})})`,
+    expression: `JSON.stringify({viewport:innerWidth,document:document.documentElement.scrollWidth,pageHeight:document.documentElement.scrollHeight,height:innerHeight,scrollY,title:document.querySelector('.detail-hero h2')?.textContent.trim()||null,images:[...document.images].map(i=>{const src=i.currentSrc||i.src;const url=new URL(src);return{src:url.hostname==='127.0.0.1'?url.pathname:src,loaded:i.complete&&i.naturalWidth>0}})})`,
     returnByValue: true,
   });
-  const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, fromSurface: true });
-  await writeFile(path.join(screenshots, filename), Buffer.from(screenshot.data, 'base64'));
+  if (saveScreenshot) {
+    const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, fromSurface: true });
+    await writeFile(path.join(screenshots, filename), Buffer.from(screenshot.data, 'base64'));
+  }
   ws.close();
-  return { filename, ...JSON.parse(metrics.result.value) };
+  return { ...(filename ? { filename } : {}), ...JSON.parse(metrics.result.value) };
 }
 
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -95,13 +97,28 @@ try {
   const base = `http://127.0.0.1:${httpPort}/index.html`;
   output.push(await capture(`${base}?screen=profile`, 'profile-placement-390.png'));
   output.push(await capture(`${base}?screen=collection`, 'collection-overview-390.png'));
-  output.push(await capture(`${base}?screen=collection`, 'collection-formats-390.png', 620));
+  output.push(await capture(`${base}?screen=collection`, 'collection-gallery-390.png', 300));
   output.push(await capture(`${base}?screen=detail&format=bounty`, 'bounty-history-390.png'));
+  output.push(await capture(`${base}?screen=detail&format=qualification_final`, 'locked-qualification-final-390.png'));
   output.push(await capture(`${base}?screen=concepts`, 'medal-concepts-390.png'));
   output.push(await capture(`${base}?screen=concepts`, 'concept-states-390.png', 500));
   output.push(await capture(`${base}?screen=concepts`, 'championship-concept-390.png', 1120));
-  await writeFile(path.join(screenshots, 'browser-qa.json'), JSON.stringify({ browser: version.Browser, screens: output }, null, 2));
-  console.log(JSON.stringify({ browser: version.Browser, screens: output }, null, 2));
+  const expectedFormats = [
+    ['Classic', 'classic'], ['Финал отбора', 'qualification_final'], ['Phoenix', 'phoenix'], ['Deep Stack', 'deep_stack'],
+    ['Bounty', 'bounty'], ['Boss Bounty', 'boss_bounty'], ['Win The Button', 'win_the_button'], ['Mystery Bounty', 'mystery_bounty'],
+    ['Crazy Pineapple', 'crazy_pineapple'], ['Bomb Pot', 'bomb_pot'], ['Boost Rating', 'boost_rating'], ['Free-roll', 'free_roll'],
+    ["Omaha / Hold'em Mix", 'omaha_holdem_mix'], ['Progressive Knockout', 'progressive_knockout'],
+  ];
+  const detailRoutes = [];
+  for (const [title, format] of expectedFormats) {
+    const result = await capture(`${base}?screen=detail&format=${format}`, null, 0, false);
+    if (result.title !== title || result.viewport !== 390 || result.document > 390 || result.images.length !== 1 || !result.images[0].loaded) {
+      throw new Error(`Detail route QA failed for ${format}: ${JSON.stringify(result)}`);
+    }
+    detailRoutes.push({ format, title: result.title, viewport: result.viewport, document: result.document, medal: result.images[0].src, loaded: result.images[0].loaded });
+  }
+  await writeFile(path.join(screenshots, 'browser-qa.json'), JSON.stringify({ browser: version.Browser, screens: output, detailRoutes }, null, 2));
+  console.log(JSON.stringify({ browser: version.Browser, screenCount: output.length, detailRoutes }, null, 2));
 } finally {
   ws?.close();
   const chromeExit = new Promise(resolve => chrome.once('exit', resolve));

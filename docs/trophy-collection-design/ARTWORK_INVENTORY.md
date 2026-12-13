@@ -23,9 +23,9 @@ Checked read-only on 13 December 2026. The effective source list comes from the 
 
 ## Medal references
 
-The current art direction consists of three generated transparent PNG concepts: `assets/premium-classic.png`, `assets/premium-bounty.png`, and `assets/premium-phoenix.png`. The tournament art above is used only as an identity reference; it is not copied, cropped, or used as finished medal artwork. The concepts use different silhouettes and materials while retaining a shared premium collectible finish. Classic is an emerald-and-gold embossed spade; Bounty is a dark-metal hunter's crest with a restrained ruby detail; Phoenix is a sculpted gold bird with garnet enamel.
+The accepted first concepts remain unchanged at `assets/premium-classic.png`, `assets/premium-bounty.png`, and `assets/premium-phoenix.png`, with the championship preview at `assets/premium-championship.png`. The completed 14-format collection now has separate generated PNG originals and mobile derivatives under `assets/trophies/`. Actual tournament art above is used only as an identity reference; it is not copied, cropped, or used as finished medal artwork. See [`ASSET_MANIFEST.md`](ASSET_MANIFEST.md) for all 15 assets, dimensions, sizes and format motifs.
 
-The separate generated championship concept is `assets/premium-championship.png`, a large gold cup with emerald and laurel details. It is intentionally more prestigious and visually separate from ordinary format medals and the existing achievement system. In the prototype, the synthetic Final Month title is shown separately and included in the synthetic Classic count rather than double-counted. Concept previews include earned and locked states without implementing award rules.
+The championship is a separate gold cup with emerald and laurel details. It is more prestigious and visually separate from ordinary format medals and the existing achievement system. In the prototype, the synthetic Final Month title is shown separately and included in the synthetic Classic count rather than double-counted. Concept previews include readable earned and locked states without implementing award rules. See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for profile placement, full collection and individual event history phases.
 
 ## Recheck command
 
