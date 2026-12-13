@@ -24,7 +24,8 @@ type CommandContext = {
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0];
   session: typeof floorShadowSessions.$inferSelect;
 };
-type MutationInput = { sessionId: string; actorId: string; key: string; expectedRevision: number };
+type StaffCapability = "front_desk" | "pit_boss" | "dealer_view";
+type MutationInput = { sessionId: string; actorId: string; key: string; expectedRevision: number; requiredStaffCapability?: "front_desk" | "pit_boss" };
 type SessionSnapshot = {
   session: { id: string; status: string; revision: number; permanentTenTableNumber: number; createdAt: string };
   tables: Array<{ id: string; tableNumber: number; state: string; isPermanentTen: boolean; seats: Array<{ number: number; enabled: boolean; participant: { id: string; number: number; name: string } | null }> }>;
@@ -57,6 +58,97 @@ function postgresCode(error: unknown): string {
 }
 
 export class PostgresShadowFloorRepository {
+  private async activeStaffGrants(sessionId: string, executor: CommandContext["tx"] | typeof db = db) {
+    const events = await executor.select({ command: floorShadowEvents.command, payload: floorShadowEvents.payload })
+      .from(floorShadowEvents).where(eq(floorShadowEvents.sessionId, sessionId)).orderBy(asc(floorShadowEvents.sequence));
+    const revoked = new Set(events.filter(event => event.command === "staff_access_revoked").map(event => String(event.payload.grantId ?? "")));
+    return events.filter(event => event.command === "staff_access_granted" && !revoked.has(String(event.payload.grantId ?? "")))
+      .map(event => event.payload).filter(payload => typeof payload.grantId === "string" && typeof payload.targetActorId === "string" && typeof payload.capability === "string" && typeof payload.expiresAt === "string" && Date.parse(String(payload.expiresAt)) > Date.now())
+      .map(payload => ({ grantId: String(payload.grantId), actorId: String(payload.targetActorId), capability: String(payload.capability) as StaffCapability, tableId: typeof payload.tableId === "string" ? payload.tableId : null, expiresAt: String(payload.expiresAt) }));
+  }
+
+  private async requireStaffGrant(tx: CommandContext["tx"], sessionId: string, actorId: string, capability: "front_desk" | "pit_boss") {
+    const grants = await this.activeStaffGrants(sessionId, tx);
+    const allowed = grants.some(grant => grant.actorId === actorId && (grant.capability === capability || (capability === "front_desk" && grant.capability === "pit_boss")) && grant.tableId === null);
+    if (!allowed) throw new ShadowFloorError("Для этой синтетической сессии нет действующего доступа персонала", 403, "SHADOW_STAFF_GRANT_REQUIRED");
+  }
+
+  async listStaffSessions(actorId: string) {
+    const sessions = await this.listSessions();
+    const visible = [];
+    for (const session of sessions.filter(item => item.status === "active")) {
+      const grants = await this.activeStaffGrants(session.id);
+      const mine = grants.filter(grant => grant.actorId === actorId && ["front_desk", "pit_boss"].includes(grant.capability));
+      if (mine.length) visible.push({ ...session, capabilities: [...new Set(mine.map(grant => grant.capability))] });
+    }
+    return visible;
+  }
+
+  async readStaffSession(sessionId: string, actorId: string) {
+    const grants = await this.activeStaffGrants(sessionId);
+    const mine = grants.filter(grant => grant.actorId === actorId && ["front_desk", "pit_boss"].includes(grant.capability));
+    if (!mine.length) throw new ShadowFloorError("Нет доступа к этой Shadow-сессии", 403, "SHADOW_STAFF_GRANT_REQUIRED");
+    return { ...(await this.readSession(sessionId)), capabilities: [...new Set(mine.map(grant => grant.capability))] };
+  }
+
+  async listDealerSessions(actorId: string) {
+    const sessions = await this.listSessions();
+    const visible = [];
+    for (const session of sessions.filter(item => item.status === "active")) {
+      const grants = await this.activeStaffGrants(session.id);
+      for (const grant of grants.filter(item => item.actorId === actorId && item.capability === "dealer_view" && item.tableId)) {
+        const snapshot = await this.readSession(session.id);
+        const table = snapshot.tables.find(item => item.id === grant.tableId);
+        if (table) visible.push({ id: session.id, createdAt: session.createdAt, revision: snapshot.session.revision, tableId: table.id, tableNumber: table.tableNumber });
+      }
+    }
+    return visible;
+  }
+
+  async readDealerTable(sessionId: string, actorId: string) {
+    const grants = await this.activeStaffGrants(sessionId);
+    const grant = grants.find(item => item.actorId === actorId && item.capability === "dealer_view" && item.tableId);
+    if (!grant?.tableId) throw new ShadowFloorError("Нет действующего назначения дилера на этот стол", 403, "SHADOW_DEALER_GRANT_REQUIRED");
+    const snapshot = await this.readSession(sessionId);
+    const table = snapshot.tables.find(item => item.id === grant.tableId);
+    if (!table) throw new ShadowFloorError("Назначенный стол отсутствует в сессии", 404);
+    return { session: snapshot.session, table, participants: snapshot.participants.filter(item => item.tableId === table.id), capability: "dealer_view" as const };
+  }
+
+  async listStaffGrants(sessionId: string) { return this.activeStaffGrants(sessionId); }
+
+  async grantStaffAccess(input: MutationInput & { targetActorId: string; capability: StaffCapability; tableId: string | null; expiresAt: string; grantId: string }) {
+    return this.mutate(input, "staff_access_granted", { grantId: input.grantId, targetActorId: input.targetActorId, capability: input.capability, tableId: input.tableId, expiresAt: input.expiresAt }, async ({ tx, session }) => {
+      if (input.tableId && !await tx.select({ id: floorShadowTables.id }).from(floorShadowTables).where(and(eq(floorShadowTables.sessionId, session.id), eq(floorShadowTables.id, input.tableId))).then(rows => rows.length)) throw new ShadowFloorError("Таблица не принадлежит этой сессии", 400);
+      return { grantId: input.grantId, targetActorId: input.targetActorId, capability: input.capability, tableId: input.tableId, expiresAt: input.expiresAt };
+    });
+  }
+
+  async revokeStaffAccess(input: MutationInput & { grantId: string }) {
+    return this.mutate(input, "staff_access_revoked", { grantId: input.grantId }, async ({ tx, session }) => {
+      const grants = await this.activeStaffGrants(session.id, tx);
+      if (!grants.some(grant => grant.grantId === input.grantId)) throw new ShadowFloorError("Действующее назначение не найдено", 404);
+      return { grantId: input.grantId, revoked: true };
+    });
+  }
+
+  async executeStaffMutation(input: MutationInput & { command: string; participantId?: string; participantA?: string; participantB?: string; tableId?: string; seatNumber?: number; state?: "open" | "closed"; enabled?: boolean }) {
+    const common = { sessionId: input.sessionId, actorId: input.actorId, key: input.key, expectedRevision: input.expectedRevision, requiredStaffCapability: input.requiredStaffCapability };
+    switch (input.command) {
+      case "simulate_arrival": return this.simulateArrival({ ...common, participantId: input.participantId! });
+      case "queue_participant": return this.queueParticipant({ ...common, participantId: input.participantId! });
+      case "seat_participant": return this.seatParticipant({ ...common, participantId: input.participantId!, tableId: input.tableId!, seatNumber: input.seatNumber! });
+      case "seat_next": return this.seatNext({ ...common, tableId: input.tableId!, seatNumber: input.seatNumber! });
+      case "move_participant": return this.moveParticipant({ ...common, participantId: input.participantId!, tableId: input.tableId!, seatNumber: input.seatNumber! });
+      case "swap_participants": return this.swapParticipants({ ...common, participantA: input.participantA!, participantB: input.participantB! });
+      case "release_seat": return this.releaseSeat({ ...common, participantId: input.participantId! });
+      case "add_table": return this.addTable(common);
+      case "set_table_state": return this.setTableState({ ...common, tableId: input.tableId!, state: input.state! });
+      case "set_tenth_seat": return this.setTenthSeat({ ...common, tableId: input.tableId!, enabled: Boolean(input.enabled) });
+      default: throw new ShadowFloorError("Команда недоступна персоналу Shadow-сессии", 403);
+    }
+  }
+
   async listSessions(): Promise<Array<{ id: string; status: string; revision: number; createdAt: string }>> {
     const rows = await db.select({ id: floorShadowSessions.id, status: floorShadowSessions.status, revision: floorShadowSessions.revision, createdAt: floorShadowSessions.createdAt })
       .from(floorShadowSessions).orderBy(sql`${floorShadowSessions.createdAt} desc`).limit(30);
@@ -160,6 +252,7 @@ export class PostgresShadowFloorRepository {
     try { return await db.transaction(async tx => {
       const [session] = await tx.select().from(floorShadowSessions).where(eq(floorShadowSessions.id, input.sessionId)).for("update");
       if (!session) throw new ShadowFloorError("Тестовая сессия не найдена", 404);
+      if (input.requiredStaffCapability) await this.requireStaffGrant(tx, session.id, input.actorId, input.requiredStaffCapability);
       const [receipt] = await tx.select().from(floorShadowIdempotencyReceipts).where(and(
         eq(floorShadowIdempotencyReceipts.sessionId, input.sessionId),
         eq(floorShadowIdempotencyReceipts.actorId, input.actorId),

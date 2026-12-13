@@ -4,6 +4,8 @@ import { expect, test } from "@playwright/test";
 
 const adminId = "00000000-0000-4000-8000-000000000901";
 const playerId = "00000000-0000-4000-8000-000000000902";
+const operatorId = "00000000-0000-4000-8000-000000000903";
+const dealerId = "00000000-0000-4000-8000-000000000904";
 const cookieValue = id => `${id}.${createHmac("sha256", process.env.SESSION_SECRET).update(id).digest("hex")}`;
 const canonicalTables = [
   "players", "tournaments", "registrations", "tournament_attendance", "tournament_live_entries",
@@ -11,6 +13,17 @@ const canonicalTables = [
   "tournament_late_registration", "tournament_pko_events", "results", "seasons", "season_rating_exclusions",
   "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
 ];
+
+function assertDisposableDatabase() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (process.env.FLOOR_SHADOW_DISPOSABLE_DATABASE !== "true" || process.env.CI !== "true" || !databaseUrl) {
+    throw new Error("E2E database access requires CI and FLOOR_SHADOW_DISPOSABLE_DATABASE=true");
+  }
+  const target = new URL(databaseUrl);
+  if (!["localhost", "127.0.0.1", "postgres"].includes(target.hostname) || target.pathname !== "/reraise" || target.username !== "reraise") {
+    throw new Error("E2E database access is limited to disposable local reraise");
+  }
+}
 
 async function addSessionCookie(page, id) {
   await page.context().addCookies([{
@@ -42,6 +55,7 @@ test("non-admin is denied by actual Shadow API routes", async ({ page }) => {
 });
 
 test("signed admin runs isolated session end-to-end through Next.js and PostgreSQL", async ({ page }) => {
+  assertDisposableDatabase();
   const sql = postgres(process.env.DATABASE_URL, { max: 1 });
   const before = await canonicalFingerprint(sql);
   for (const [table, value] of Object.entries(before)) expect(value.count, `${table} must have non-empty canonical fixture rows`).toBeGreaterThan(0);
@@ -104,7 +118,126 @@ test("signed admin runs isolated session end-to-end through Next.js and PostgreS
   }
 });
 
+
+test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and synthetic APIs only", async ({ page }) => {
+  const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+  const before = await canonicalFingerprint(sql);
+  try {
+    await addSessionCookie(page, adminId);
+    await page.goto("/admin/floor-control/shadow");
+    await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
+    await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
+    const sessionId = await page.locator("#shadow-session").inputValue();
+    const added = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-add-participant" },
+      data: { command: "add_participant", expectedRevision: 1 },
+    });
+    expect(added.status()).toBe(200);
+    const participant = await added.json();
+    const frontGrant = await page.request.post("/api/admin/floor-control/shadow/staff-grants", {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-front-grant" },
+      data: { sessionId, expectedRevision: participant.revision, targetActorId: operatorId, capability: "front_desk", grantId: "00000000-0000-4000-8000-000000000951", expiresAt: new Date(Date.now() + 3600000).toISOString() },
+    });
+    expect(frontGrant.status()).toBe(200);
+
+    await addSessionCookie(page, operatorId);
+    expect((await page.request.get("/api/admin/floor-control/shadow/staff/sessions")).status()).toBe(200);
+    expect((await page.request.post("/api/admin/floor-control/shadow/staff-grants", { headers: { "content-type": "application/json", "idempotency-key": "operator-cannot-grant" }, data: {} })).status()).toBe(403);
+    await page.goto("/admin/floor-control/shadow/staff");
+    await expect(page.getByRole("heading", { name: "Front Desk / Pit Boss" })).toBeVisible();
+    const row = page.getByTestId("staff-participant-1");
+    let firstStaffPost = true;
+    let firstStaffKey = "";
+    let firstStaffBody;
+    let retryStaffKey = "";
+    let retryStaffBody;
+    await page.route(`**/api/admin/floor-control/shadow/staff/sessions/${sessionId}/commands`, async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (firstStaffPost) {
+        firstStaffPost = false;
+        firstStaffKey = route.request().headers()["idempotency-key"];
+        firstStaffBody = route.request().postDataJSON();
+        await route.fetch();
+        return route.abort();
+      }
+      retryStaffKey = route.request().headers()["idempotency-key"];
+      retryStaffBody = route.request().postDataJSON();
+      return route.continue();
+    });
+    await row.getByRole("button", { name: "Отметить приход" }).click();
+    await expect(page.getByRole("button", { name: "Повторить ту же операцию" })).toBeVisible();
+    await page.getByRole("button", { name: "Повторить ту же операцию" }).click();
+    await expect(row).toContainText("Пришёл");
+    expect(retryStaffKey).toBe(firstStaffKey);
+    expect(retryStaffBody).toEqual(firstStaffBody);
+    const afterRetry = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
+    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated")).toHaveLength(1);
+    await page.unroute(`**/api/admin/floor-control/shadow/staff/sessions/${sessionId}/commands`);
+    await row.getByRole("button", { name: "В FIFO" }).click();
+    await expect(page.getByText("Очередь FIFO").locator(".." )).toContainText("1");
+
+    await addSessionCookie(page, adminId);
+    const afterFront = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(r => r.json());
+    const pitGrant = await page.request.post("/api/admin/floor-control/shadow/staff-grants", {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-pit-grant" },
+      data: { sessionId, expectedRevision: afterFront.session.revision, targetActorId: operatorId, capability: "pit_boss", grantId: "00000000-0000-4000-8000-000000000952", expiresAt: new Date(Date.now() + 3600000).toISOString() },
+    });
+    expect(pitGrant.status()).toBe(200);
+    await addSessionCookie(page, operatorId);
+    await page.goto("/admin/floor-control/shadow/staff");
+    await expect(page.getByRole("button", { name: "Добавить стол" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Свободное место для очереди" }).selectOption({ index: 1 });
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Посадить следующего" }).click();
+    await expect(page.getByTestId("staff-participant-1")).toContainText(/стол\/место 1/i);
+    await page.getByRole("button", { name: "Добавить стол" }).click();
+    const table6 = page.locator("article").filter({ hasText: "Стол 6" });
+    await expect(table6).toBeVisible();
+    page.once("dialog", dialog => dialog.accept());
+    await table6.getByRole("button", { name: "Растворить пустой стол" }).click();
+    await expect(page.getByText("Закрыт").first()).toBeVisible();
+    await expect(page.getByText("Добавлен синтетический стол")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("front-desk-pit-boss-synthetic.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("front-desk-pit-boss-synthetic-390.png"), fullPage: true });
+
+    await addSessionCookie(page, adminId);
+    const latest = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(r => r.json());
+    const tableId = latest.tables[0].id;
+    const dealerGrant = await page.request.post("/api/admin/floor-control/shadow/staff-grants", {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-dealer-grant" },
+      data: { sessionId, expectedRevision: latest.session.revision, targetActorId: dealerId, capability: "dealer_view", tableId, grantId: "00000000-0000-4000-8000-000000000953", expiresAt: new Date(Date.now() + 3600000).toISOString() },
+    });
+    expect(dealerGrant.status()).toBe(200);
+    await addSessionCookie(page, dealerId);
+    const dealerList = await page.request.get("/api/floor-control/shadow/dealer/sessions");
+    expect(dealerList.status()).toBe(200);
+    expect((await dealerList.json()).sessions).toHaveLength(1);
+    await page.goto("/dealer/shadow-floor");
+    await expect(page.getByRole("heading", { name: "Дилер · назначенный стол" })).toBeVisible();
+    await expect(page.getByText("Стол 1", { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("TEST Player 001")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("dealer-scoped-table.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("dealer-scoped-table-390.png"), fullPage: true });
+
+    await addSessionCookie(page, adminId);
+    const withDealer = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(r => r.json());
+    const revoked = await page.request.delete(`/api/admin/floor-control/shadow/staff-grants/${sessionId}/00000000-0000-4000-8000-000000000953`, {
+      headers: { "content-type": "application/json", "idempotency-key": "staff-e2e-revoke-dealer" },
+      data: { expectedRevision: withDealer.session.revision },
+    });
+    expect(revoked.status()).toBe(200);
+    await addSessionCookie(page, dealerId);
+    expect((await page.request.get(`/api/floor-control/shadow/dealer/sessions/${sessionId}`)).status()).toBe(403);
+    expect(await canonicalFingerprint(sql)).toEqual(before);
+  } finally { await sql.end(); }
+});
+
 test("real Next/PostgreSQL synthetic events sync to the local print agent without backlog duplication", async ({ page }) => {
+  assertDisposableDatabase();
   const { createPrintAgent } = await import("../../scripts/floor-print-agent.mjs");
   const dir = await (await import("node:fs/promises")).mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "reraise-print-e2e-"));
   let pairCode = "";
