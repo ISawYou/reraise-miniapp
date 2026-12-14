@@ -73,24 +73,40 @@ jobs:
         run: npm run db:migrate
       - name: Verify published migration prefix and new Shadow migration
         run: |
-          git fetch origin main
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          BASE_REF="${GITHUB_BASE_REF:-main}"
+          if [ "$BASE_REF" != "main" ]; then
+            git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          fi
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           import { execFileSync } from "node:child_process";
           const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
           const mainJournal = JSON.parse(execFileSync("git", ["show", "origin/main:lib/db/migrations/meta/_journal.json"], { encoding: "utf8" }));
+          const baseRef = process.env.GITHUB_BASE_REF || "main";
+          const baseJournal = JSON.parse(execFileSync("git", ["show", `origin/${baseRef}:lib/db/migrations/meta/_journal.json`], { encoding: "utf8" }));
           const shadowTag = "0051_floor_shadow_core";
           const mainHasShadow = mainJournal.entries.some(entry => entry.tag === shadowTag);
-          if (mainHasShadow) {
-            if (JSON.stringify(journal.entries) !== JSON.stringify(mainJournal.entries)) throw new Error("After schema release, runtime journal must exactly match main");
-          } else {
-            if (journal.entries.length !== mainJournal.entries.length + 1 || journal.entries.at(-1)?.tag !== shadowTag) throw new Error("Before schema release, expect exactly additive 0051 after main");
-            if (JSON.stringify(journal.entries.slice(0, -1)) !== JSON.stringify(mainJournal.entries)) throw new Error("Published migration journal prefix changed");
+          if (JSON.stringify(baseJournal.entries.slice(0, mainJournal.entries.length)) !== JSON.stringify(mainJournal.entries)) throw new Error("PR base does not preserve the published main migration prefix");
+          const prefix = journal.entries.slice(0, baseJournal.entries.length);
+          if (JSON.stringify(prefix) !== JSON.stringify(baseJournal.entries)) throw new Error("Published migration journal prefix changed relative to PR base");
+          const addedEntries = journal.entries.slice(baseJournal.entries.length);
+          const baseDiff = `origin/${baseRef}...HEAD`;
+          const migrationDiff = execFileSync("git", ["diff", "--name-only", baseDiff], { encoding: "utf8" }).split("\n").filter(file => file.startsWith("lib/db/migrations/"));
+          if (addedEntries.length > 0) {
+            const changed = execFileSync("git", ["diff", "--name-only", baseDiff], { encoding: "utf8" }).split("\n").filter(Boolean);
+            if (changed.some(file => !file.startsWith("lib/db/migrations/") && ![".github/workflows/floor-shadow-verification.yml", ".github/workflows/akis-closed-tournament-verification.yml"].includes(file))) throw new Error("An additional migration must be released without changing runtime schema declarations");
+            if (migrationDiff.length === 0) throw new Error("Schema-only migration artifacts are missing from the diff");
+            console.log(`PASS: additive schema-only migration prefix preserved (${addedEntries.map(entry => entry.tag).join(", ")})`);
+          } else if (JSON.stringify(journal.entries) !== JSON.stringify(baseJournal.entries)) {
+            throw new Error("Runtime migration journal must exactly match its reviewed PR base");
           }
-          const previousSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0050_snapshot.json", "utf8"));
-          const shadowSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0051_snapshot.json", "utf8"));
-          if (shadowSnapshot.prevId !== previousSnapshot.id) throw new Error("0051 snapshot does not chain from 0050");
+          if (journal.entries.some(entry => entry.tag === shadowTag)) {
+            const previousSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0050_snapshot.json", "utf8"));
+            const shadowSnapshot = JSON.parse(readFileSync("lib/db/migrations/meta/0051_snapshot.json", "utf8"));
+            if (shadowSnapshot.prevId !== previousSnapshot.id) throw new Error("0051 snapshot does not chain from 0050");
+          }
           for (const { tag } of mainJournal.entries) {
             const file = `lib/db/migrations/${tag}.sql`;
             let published;
@@ -107,14 +123,16 @@ jobs:
             const publishedSql = execFileSync("git", ["show", `origin/main:lib/db/migrations/${shadowTag}.sql`]);
             const candidateSql = readFileSync(`lib/db/migrations/${shadowTag}.sql`);
             if (createHash("sha256").update(candidateSql).digest("hex") !== createHash("sha256").update(publishedSql).digest("hex")) throw new Error("Runtime migration 0051 differs from the schema-only release");
-            const diff = execFileSync("git", ["diff", "--name-only", "origin/main...HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
-            if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
             const publishedSnapshot = execFileSync("git", ["show", `origin/main:lib/db/migrations/meta/0051_snapshot.json`]);
             const candidateSnapshot = readFileSync("lib/db/migrations/meta/0051_snapshot.json");
             if (createHash("sha256").update(candidateSnapshot).digest("hex") !== createHash("sha256").update(publishedSnapshot).digest("hex")) throw new Error("Runtime snapshot 0051 differs from the schema-only release");
-            console.log("PASS: main contains identical 0051; runtime diff contains no migration changes");
+            if (addedEntries.length === 0) {
+              const diff = execFileSync("git", ["diff", "--name-only", baseDiff], { encoding: "utf8" }).split("\n").filter(Boolean);
+              if (diff.some(file => file.startsWith("lib/db/migrations/"))) throw new Error("No migration files may remain in the runtime PR diff after schema release");
+              console.log("PASS: main contains identical 0051; runtime diff contains no migration changes");
+            }
           } else {
-            console.log("PASS: published migration hashes preserved; exactly additive 0051 follows main");
+            console.log("PASS: published migration hashes preserved; PR base journal is compatible with main");
           }
           NODE
       - name: Verify server-only compose flag defaults OFF
