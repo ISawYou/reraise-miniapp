@@ -912,6 +912,7 @@ const waitlistParticipants = participants.filter(
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-white/45">Условия турнира</h2>
                 <ul className="mt-2 space-y-1">
                   {tournament.registration_mode === "invite_only" ? <li>Допуск по персональным приглашениям</li> : null}
+                  {tournament.registration_mode === "invite_only" && tournament.reentry_fee_rub != null ? <li>Первый вход: бесплатно</li> : null}
                   {tournament.starting_stack != null ? <li>Стартовый стек: {new Intl.NumberFormat("ru-RU").format(tournament.starting_stack)}</li> : null}
                   {tournament.max_reentries != null ? <li>Re-entry: не более {tournament.max_reentries}{tournament.reentry_fee_rub != null ? ` · ${new Intl.NumberFormat("ru-RU").format(tournament.reentry_fee_rub)} ₽` : ""}</li> : null}
                   {!isRatingEligibleTournament(tournament) ? <li>Без начисления рейтинга клуба</li> : null}

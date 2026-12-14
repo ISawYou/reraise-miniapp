@@ -1,8 +1,12 @@
 import "server-only";
 
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, lte, notExists, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, notExists, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { players, registrations, tournamentInvitations, tournaments } from "@/lib/db/schema";
+import {
+  players, registrations, results, tournamentAttendance, tournamentInvitations,
+  tournamentLateRegistration, tournamentLiveEntries, tournamentOperations,
+  tournamentPlayerEliminations, tournamentPkoEvents, tournamentRebuyState, tournaments,
+} from "@/lib/db/schema";
 import { assertPlayerActive } from "@/features/auth-server";
 import { assertServerActorRole, resolveCurrentServerActor } from "@/lib/admin-auth";
 import { sendTournamentInvitationTelegramNotification } from "@/lib/telegram-bot-notify";
@@ -55,7 +59,7 @@ export async function getAdminTournamentInvitations(tournamentId: string, query 
   if (!tournament) throw new TournamentInvitationError("Турнир не найден", 404);
   if (tournament.registrationMode !== "invite_only") throw new TournamentInvitationError("Для турнира не включён закрытый допуск", 409);
 
-  const activeRegistrations = await db.select({ id: registrations.id }).from(registrations).where(and(
+  const activeRegistrations = await db.select({ id: registrations.id, playerId: registrations.playerId }).from(registrations).where(and(
     eq(registrations.tournamentId, tournamentId), inArray(registrations.status, [...ACTIVE_REGISTRATION]),
   ));
 
@@ -86,9 +90,19 @@ export async function getAdminTournamentInvitations(tournamentId: string, query 
     )).limit(1)),
   )).orderBy(asc(players.displayName)).limit(20);
 
-  const activeInvitations = rows.filter((row) => effectiveStatus(row, now) === "pending" || row.status === "confirmed").length;
+  const activeRegistrationPlayerIds = new Set(activeRegistrations.map((row) => row.playerId));
+  const reservedPendingInvitations = rows.filter((row) => effectiveStatus(row, now) === "pending").length;
+  // A confirmed invitation already owns an active registration. Count a
+  // confirmed invitation only if a legacy/manual edit broke that invariant.
+  const confirmedWithoutRegistration = rows.filter((row) =>
+    row.status === "confirmed" && !activeRegistrationPlayerIds.has(row.playerId),
+  ).length;
   return {
-    tournament: { ...tournament, activeSeats: activeRegistrations.length + activeInvitations, startAt: tournament.startAt.toISOString() },
+    tournament: {
+      ...tournament,
+      activeSeats: activeRegistrations.length + reservedPendingInvitations + confirmedWithoutRegistration,
+      startAt: tournament.startAt.toISOString(),
+    },
     invitations: rows.map((row) => ({
       ...row,
       status: effectiveStatus(row, now),
@@ -186,13 +200,50 @@ export async function cancelTournamentInvitation(tournamentId: string, invitatio
   requireId(tournamentId);
   requireId(invitationId);
   return db.transaction(async (tx) => {
-    await lockInviteOnlyTournament(tx, tournamentId);
+    const tournament = await lockInviteOnlyTournament(tx, tournamentId);
+    if (tournament.status !== "open" || tournament.startAt <= new Date()) {
+      throw new TournamentInvitationError("Отменить приглашение можно только до начала турнира");
+    }
     const [row] = await tx.select().from(tournamentInvitations).where(and(
       eq(tournamentInvitations.id, invitationId), eq(tournamentInvitations.tournamentId, tournamentId),
     )).for("update");
-    if (!row || row.status !== "pending") throw new TournamentInvitationError("Можно отменить только ожидающее приглашение");
+    if (!row || !["pending", "confirmed"].includes(row.status)) {
+      throw new TournamentInvitationError("Можно отменить только ожидающее или подтверждённое приглашение");
+    }
+    if (row.status === "confirmed") {
+      const [registration] = await tx.select({ id: registrations.id, status: registrations.status })
+        .from(registrations).where(and(
+          eq(registrations.tournamentId, tournamentId),
+          eq(registrations.playerId, row.playerId),
+          inArray(registrations.status, [...ACTIVE_REGISTRATION]),
+        )).for("update");
+      if (!registration || registration.status !== "registered") {
+        throw new TournamentInvitationError("Не найдена активная регистрация для подтверждённого приглашения");
+      }
+
+      // Once any roster, attendance, rebuy, elimination, operation, result,
+      // late-registration snapshot or PKO fact exists, removal needs the
+      // established gameplay correction process instead of seat cancellation.
+      const gameFacts = await Promise.all([
+        tx.select({ playerId: tournamentAttendance.playerId }).from(tournamentAttendance).where(and(
+          eq(tournamentAttendance.tournamentId, tournamentId), eq(tournamentAttendance.playerId, row.playerId),
+          or(eq(tournamentAttendance.arrived, true), isNotNull(tournamentAttendance.arrivedAt)),
+        )).limit(1),
+        tx.select({ id: tournamentLiveEntries.id }).from(tournamentLiveEntries).where(and(eq(tournamentLiveEntries.tournamentId, tournamentId), eq(tournamentLiveEntries.playerId, row.playerId))).limit(1),
+        tx.select({ playerId: tournamentRebuyState.playerId }).from(tournamentRebuyState).where(and(eq(tournamentRebuyState.tournamentId, tournamentId), eq(tournamentRebuyState.playerId, row.playerId))).limit(1),
+        tx.select({ playerId: tournamentPlayerEliminations.playerId }).from(tournamentPlayerEliminations).where(and(eq(tournamentPlayerEliminations.tournamentId, tournamentId), eq(tournamentPlayerEliminations.playerId, row.playerId))).limit(1),
+        tx.select({ playerId: tournamentOperations.playerId }).from(tournamentOperations).where(and(eq(tournamentOperations.tournamentId, tournamentId), eq(tournamentOperations.playerId, row.playerId))).limit(1),
+        tx.select({ id: results.id }).from(results).where(and(eq(results.tournamentId, tournamentId), eq(results.playerId, row.playerId))).limit(1),
+        tx.select({ tournamentId: tournamentLateRegistration.tournamentId }).from(tournamentLateRegistration).where(eq(tournamentLateRegistration.tournamentId, tournamentId)).limit(1),
+        tx.select({ eventId: tournamentPkoEvents.eventId }).from(tournamentPkoEvents).where(eq(tournamentPkoEvents.tournamentId, tournamentId)).limit(1),
+      ]);
+      if (gameFacts.some((rows) => rows.length > 0)) {
+        throw new TournamentInvitationError("Уже есть игровые данные. Отмена подтверждённого участия требует предусмотренной процедуры исправления турнира");
+      }
+      await tx.update(registrations).set({ status: "cancelled" }).where(eq(registrations.id, registration.id));
+    }
     await tx.update(tournamentInvitations).set({ status: "cancelled", respondedAt: new Date() }).where(eq(tournamentInvitations.id, invitationId));
-    return { ok: true };
+    return { ok: true, releasedRegistration: row.status === "confirmed" };
   });
 }
 
@@ -211,6 +262,24 @@ export async function getOwnTournamentInvitation(tournamentId: string) {
   if (!row) return null;
   const status = row.status === "pending" && row.responseDeadline <= new Date() ? "expired" : row.status;
   return { id: row.id, status, title: row.title, startAt: row.startAt.toISOString(), responseDeadline: row.responseDeadline.toISOString() };
+}
+
+export async function getOwnTournamentInvitationStatuses() {
+  const actor = await resolveCurrentServerActor();
+  if (!actor) throw new TournamentInvitationError("Необходимо войти в приложение", 401);
+  const now = new Date();
+  const rows = await db.select({
+    tournamentId: tournamentInvitations.tournamentId,
+    status: tournamentInvitations.status,
+    responseDeadline: tournamentInvitations.responseDeadline,
+  }).from(tournamentInvitations).where(and(
+    eq(tournamentInvitations.playerId, actor.id),
+    inArray(tournamentInvitations.status, ["pending", "confirmed"]),
+  ));
+  return rows.flatMap((row) => {
+    if (row.status === "pending" && row.responseDeadline <= now) return [];
+    return [{ tournamentId: row.tournamentId, status: row.status }];
+  });
 }
 
 export async function respondToTournamentInvitation(tournamentId: string, invitationId: string, action: "confirm" | "decline") {

@@ -120,6 +120,10 @@ export default function TournamentInvitationsAdminPage() {
 
   async function cancelInvitation(invitationId: string) {
     if (!tournamentId) return;
+    const invitation = model?.invitations.find((row) => row.id === invitationId);
+    if (invitation?.status === "confirmed" && !window.confirm(
+      "Отменить подтверждённое участие и освободить место? Это разрешено только до начала турнира и до появления игровых данных.",
+    )) return;
     setBusy(true); setError(null); setMessage(null);
     try {
       await fetchAdminJson(`/api/admin/tournaments/${tournamentId}/invitations/${invitationId}`, { method: "DELETE" }, { retries: 0 });
@@ -175,7 +179,7 @@ export default function TournamentInvitationsAdminPage() {
             {model?.invitations.map((row) => <article key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3">
               <div><p className="text-sm font-medium">{row.adminDisplayName?.trim() || row.displayName}{row.username ? <span className="ml-2 text-xs text-white/45">@{row.username}</span> : null}</p>
                 <p className="mt-1 text-xs text-white/50">{STATUS[row.status] ?? row.status} · ответить до {new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" }).format(new Date(row.responseDeadline))} МСК</p></div>
-              {row.status === "pending" ? <button type="button" disabled={busy} onClick={() => void cancelInvitation(row.id)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 disabled:opacity-50">Отменить / освободить место</button> : null}
+              {row.status === "pending" || row.status === "confirmed" ? <button type="button" disabled={busy} onClick={() => void cancelInvitation(row.id)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 disabled:opacity-50">{row.status === "confirmed" ? "Отменить подтверждение / освободить место" : "Отменить приглашение"}</button> : null}
             </article>)}
             {model?.invitations.length === 0 ? <p className="text-sm text-white/50">Приглашений пока нет.</p> : null}
           </div>

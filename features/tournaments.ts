@@ -40,7 +40,7 @@ import {
   createWalkInParticipantWithinLock,
   reconcileTournamentWaitlistCapacity,
   unEliminateTournamentPlayerWithinCapacity,
-  writeAttendanceWithinTournamentLock,
+  writeInviteOnlyGameFactWithinTournamentLock,
 } from "@/features/tournament-waitlist-capacity";
 import {
   findRegistrationNoShowAt,
@@ -1285,13 +1285,20 @@ export async function setTournamentPlayerElimination(
 
   const eliminatedAt = existingEliminatedAt ?? new Date().toISOString();
 
-  await tournamentLiveStateRepository.upsertElimination({
+  const elimination = {
     tournament_id: tournamentId,
     player_id: playerId,
     eliminated: true,
     eliminated_at: eliminatedAt,
     updated_at: new Date().toISOString(),
-  });
+  };
+  if (process.env.DATABASE_PROVIDER === "postgres") {
+    await writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) =>
+      tournamentLiveStateRepository.upsertElimination(elimination, tx)
+    );
+  } else {
+    await tournamentLiveStateRepository.upsertElimination(elimination);
+  }
 
   // The eliminated player's seat is now free -- hand it to the waitlist
   // (only while Late Registration is open; idempotent, so N calls from a
@@ -1450,7 +1457,7 @@ export async function setTournamentPlayerAttendance(
   // check (see cancelOwnRegistrationWithinLock). Legacy provider: as before.
   const result =
     process.env.DATABASE_PROVIDER === "postgres"
-      ? await writeAttendanceWithinTournamentLock(tournamentId, (tx) =>
+      ? await writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) =>
           tournamentLiveStateRepository.upsertAttendance(row, tx)
         )
       : await tournamentLiveStateRepository.upsertAttendance(row);
@@ -1506,7 +1513,7 @@ export async function setTournamentPlayerRebuyState(
   const maxEntries = getTournamentMaxTotalEntries(tournament);
   if (maxEntries !== null && (!Number.isInteger(rebuys) || rebuys < 0 || rebuys > maxEntries)) throw new Error("Превышено ограничение входов для этого турнира");
   if ((tournament.tournament_type === "qualification_final" || tournament.tournament_type === "phoenix") && addons !== 0) throw new Error("Для этого формата запрещены дополнительные входы");
-  return tournamentLiveStateRepository.upsertRebuyState({
+  const rebuyState = {
     tournament_id: tournamentId,
     player_id: playerId,
     rebuys,
@@ -1517,7 +1524,10 @@ export async function setTournamentPlayerRebuyState(
         : authorization?.source === "sheet_sync"
           ? { source: "sheet_sync", actor_id: null, request_id: crypto.randomUUID() }
           : undefined,
-  });
+  } satisfies Parameters<typeof tournamentLiveStateRepository.upsertRebuyState>[0];
+  return process.env.DATABASE_PROVIDER === "postgres"
+    ? writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) => tournamentLiveStateRepository.upsertRebuyState(rebuyState, tx))
+    : tournamentLiveStateRepository.upsertRebuyState(rebuyState);
 }
 
 // Public contract for the read-only Poker Clock integration surface

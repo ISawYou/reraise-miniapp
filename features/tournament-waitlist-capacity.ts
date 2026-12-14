@@ -1107,6 +1107,32 @@ export async function writeAttendanceWithinTournamentLock<T>(
   });
 }
 
+/**
+ * Serialize a live fact write with closed-invitation cancellation and reject
+ * stale UI writes after a private registration has been cancelled.
+ */
+export async function writeInviteOnlyGameFactWithinTournamentLock<T>(
+  tournamentId: string,
+  playerId: string,
+  write: (tx: Executor) => Promise<T>
+): Promise<T> {
+  assertPostgresMode();
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as Executor;
+    const locked = await lockTournamentRow(tx, tournamentId);
+    if (!locked) throw new TournamentNotFoundError(tournamentId);
+    if (locked.registrationMode === "invite_only") {
+      const [registration] = await tx.select({ id: registrations.id }).from(registrations).where(and(
+        eq(registrations.tournamentId, tournamentId),
+        eq(registrations.playerId, playerId),
+        inArray(registrations.status, ["registered", "attended"]),
+      )).limit(1);
+      if (!registration) throw new TournamentRosterActionError("Игрок не зарегистрирован в закрытом турнире");
+    }
+    return write(tx);
+  });
+}
+
 export type WalkInParticipantResult = {
   playerId: string;
   registrationId: string;
