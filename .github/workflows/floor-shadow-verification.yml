@@ -73,8 +73,11 @@ jobs:
         run: npm run db:migrate
       - name: Verify published migration prefix and new Shadow migration
         run: |
-          git fetch origin main
-          git fetch origin "${GITHUB_BASE_REF:-main}"
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          BASE_REF="${GITHUB_BASE_REF:-main}"
+          if [ "$BASE_REF" != "main" ]; then
+            git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          fi
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           import { createHash } from "node:crypto";
