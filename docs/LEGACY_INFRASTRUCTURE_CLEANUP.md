@@ -11,7 +11,7 @@ workflow, package and deployment files.
 | Area | Cleanup |
 |---|---|
 | Database repositories | Removed Supabase implementations and instantiated PostgreSQL repositories directly. Repository interfaces and domain behavior remain in place. |
-| Direct client use | Removed the tournament page's hosted Realtime client and replaced it with bounded refresh-on-focus/visibility and 10-second polling. Home already uses PostgreSQL-backed refresh. |
+| Direct client use | Removed the tournament page's hosted Realtime client and replaced it with bounded refresh-on-focus/visibility and 10-second polling. Ordered refresh application now discards pre-action responses, and auth changes clear account-scoped state. Home already uses PostgreSQL-backed refresh. |
 | Avatar storage | Kept `LocalAvatarStorageRepository`, local URL behavior, and the persistent Compose bind mount unchanged. Kept the one-shot remote-avatar URL migration utility; it reads/writes PostgreSQL and downloads existing image URLs without provider credentials. |
 | SDK and backfill tools | Removed `@supabase/supabase-js`, its lockfile entries, and SDK-dependent Supabase-to-PostgreSQL / Telegram-avatar scripts. Their completed cutover evidence remains in Git history and historical migration reports. |
 | Build and Compose | Removed Supabase Docker build args, environment variables, runtime requirements, and CI secret gates. Production image builds do not need PostgreSQL or retired provider credentials. |
@@ -26,6 +26,29 @@ Sheets, Poker Clock, and Finance) are unchanged.
 
 Published `lib/db/migrations/` files and snapshots are unchanged. No production
 data, VPS configuration, external resource, or shared service was modified.
+
+## Full-suite baseline failures
+
+The recorded full-suite comparison for candidate `786aa629f48ea0b3eda00f71db3bfe7e9d622b00`
+against `main` `3136078c3b96e660b43b452c26c7fac7f605b5e5` found these 11 shared
+test failures (0 candidate-only test/error pairs). The current focused polling
+fix does not touch these suites; they are retained as known baseline failures:
+
+- `config/__tests__/bomb-pot-boost-config.test.ts` — Bomb Pot description assertion expects a late-registration/Double Board phrase absent from the current description.
+- `config/__tests__/free-roll-config.test.ts` — FREE-ROLL preset object differs from the expected canonical description.
+- `features/__tests__/player-blocking.test.ts` — expected the legacy admin-block error text; implementation returns the current employee/admin wording.
+- `lib/__tests__/achievement-display.test.ts` — hidden Legendary assertion expects `Секретное достижение`, but current model returns `Флеш Рояль`.
+- `components/qualifications/__tests__/qualification-amber.test.tsx` — expected `6–13 ноября`; rendered qualification period is empty.
+- `app/tournaments/[id]/__tests__/registration-live-marker.test.tsx` — `shows the marker for a canonical active (arrived, not eliminated) player`; mock data leaves the value used by `findIndex` undefined.
+- Same file — `reuses the single roster poll, enabled on the Registration tab while live`; same undefined `findIndex` input.
+- Same file — `an eliminated player does not get the marker`; same undefined `findIndex` input.
+- Same file — `a registered but not-arrived player does not get the marker`; same undefined `findIndex` input.
+- Same file — `no marker (and no roster poll) when the tournament is not live`; same undefined `findIndex` input.
+- Same file — `does not reorder the list; 'По рейтингу' sort is unchanged`; same undefined `findIndex` input.
+
+These are not addressed in this PR. No new full-suite run was part of this
+focused preflight; the new polling regression tests and exact-head CI are run
+separately.
 
 ## External cleanup checklist
 

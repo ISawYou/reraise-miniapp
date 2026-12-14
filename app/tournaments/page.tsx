@@ -159,6 +159,10 @@ export default function TournamentsPage() {
   const registrationsRef = useRef<Record<string, RegistrationStatus>>({});
   const playerIdRef = useRef<string | null>(null);
   const dataRevisionRef = useRef(0);
+  const dataRefreshEpochRef = useRef(0);
+  const refreshRequestRef = useRef(0);
+  const lastAppliedRefreshRequestRef = useRef(0);
+  const actionsInFlightRef = useRef(new Map<string, number>());
   const [authRefreshKey, setAuthRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -175,6 +179,8 @@ export default function TournamentsPage() {
     currentPlayer: Player,
     options?: { showPromotionToast?: boolean; isCurrent?: () => boolean }
   ) {
+    const refreshEpoch = dataRefreshEpochRef.current;
+    const requestId = ++refreshRequestRef.current;
     const [tournamentsData, registrations, counts, invitationRows] = await Promise.all([
       getVisibleTournamentsForPlayer(currentPlayer),
       getPlayerRegistrations(currentPlayer.id),
@@ -185,7 +191,12 @@ export default function TournamentsPage() {
     ]);
 
     // Discard responses that completed after an account switch or effect cleanup.
-    if (options?.isCurrent && !options.isCurrent()) return;
+    if (
+      (options?.isCurrent && !options.isCurrent())
+      || refreshEpoch !== dataRefreshEpochRef.current
+      || requestId < lastAppliedRefreshRequestRef.current
+    ) return;
+    lastAppliedRefreshRequestRef.current = requestId;
 
     const { open: openData, completed: completedData } = tournamentsData;
     const nextRegistrationMap: Record<string, RegistrationStatus> = {};
@@ -266,6 +277,20 @@ export default function TournamentsPage() {
     let active = true;
     const unsubscribe = subscribeToAuthState(() => {
       const revision = ++dataRevisionRef.current;
+      dataRefreshEpochRef.current += 1;
+      playerIdRef.current = null;
+      registrationsRef.current = {};
+      setPlayer(null);
+      setPlayerId(null);
+      setRegistrationMap({});
+      setInvitationMap({});
+      setRegistrationCounts({});
+      setOpenTournaments([]);
+      setCompletedTournaments([]);
+      setActionLoadingId(null);
+      setPromotionToast(null);
+      setError(null);
+      setLoading(true);
       void (async () => {
         try {
           const currentPlayer = await resolveCurrentPlayer();
@@ -274,9 +299,12 @@ export default function TournamentsPage() {
           playerIdRef.current = currentPlayer.id;
           registrationsRef.current = {};
           setRegistrationMap({});
+          setInvitationMap({});
           setRegistrationCounts({});
           setOpenTournaments([]);
           setCompletedTournaments([]);
+          setActionLoadingId(null);
+          setPromotionToast(null);
           setError(null);
           setLoading(true);
           setPlayer(currentPlayer);
@@ -295,9 +323,12 @@ export default function TournamentsPage() {
           setPlayer(null);
           setPlayerId(null);
           setRegistrationMap({});
+          setInvitationMap({});
           setRegistrationCounts({});
           setOpenTournaments([]);
           setCompletedTournaments([]);
+          setActionLoadingId(null);
+          setPromotionToast(null);
           setError(err instanceof Error ? err.message : "Необходимо войти в систему");
           setLoading(false);
           setAuthRefreshKey((key) => key + 1);
@@ -319,7 +350,7 @@ export default function TournamentsPage() {
     let interval: number | null = null;
     const revision = dataRevisionRef.current;
     const refresh = async (showPromotionToast: boolean) => {
-      if (!active || document.visibilityState !== "visible" || refreshInProgress) return;
+      if (!active || document.visibilityState !== "visible" || refreshInProgress || actionsInFlightRef.current.has(player.id)) return;
       refreshInProgress = true;
       try {
         await refreshPageData(player, {
@@ -367,6 +398,8 @@ export default function TournamentsPage() {
     const revision = dataRevisionRef.current;
     const registeredPlayerId = player.id;
     const isCurrent = () => revision === dataRevisionRef.current && playerIdRef.current === registeredPlayerId;
+    actionsInFlightRef.current.set(registeredPlayerId, (actionsInFlightRef.current.get(registeredPlayerId) ?? 0) + 1);
+    dataRefreshEpochRef.current += 1;
     try {
       setActionLoadingId(tournamentId);
       const outcome = await registerPlayerForTournamentAction(playerId, tournamentId);
@@ -386,6 +419,9 @@ export default function TournamentsPage() {
     } catch (err) {
       console.error("Register error:", err);
     } finally {
+      const actionsLeft = (actionsInFlightRef.current.get(registeredPlayerId) ?? 1) - 1;
+      if (actionsLeft > 0) actionsInFlightRef.current.set(registeredPlayerId, actionsLeft);
+      else actionsInFlightRef.current.delete(registeredPlayerId);
       if (isCurrent()) setActionLoadingId(null);
     }
   }
@@ -396,6 +432,8 @@ export default function TournamentsPage() {
     const revision = dataRevisionRef.current;
     const cancelledPlayerId = player.id;
     const isCurrent = () => revision === dataRevisionRef.current && playerIdRef.current === cancelledPlayerId;
+    actionsInFlightRef.current.set(cancelledPlayerId, (actionsInFlightRef.current.get(cancelledPlayerId) ?? 0) + 1);
+    dataRefreshEpochRef.current += 1;
     try {
       setActionLoadingId(tournamentId);
       await cancelPlayerRegistration(playerId, tournamentId);
@@ -404,6 +442,9 @@ export default function TournamentsPage() {
     } catch (err) {
       console.error("Cancel error:", err);
     } finally {
+      const actionsLeft = (actionsInFlightRef.current.get(cancelledPlayerId) ?? 1) - 1;
+      if (actionsLeft > 0) actionsInFlightRef.current.set(cancelledPlayerId, actionsLeft);
+      else actionsInFlightRef.current.delete(cancelledPlayerId);
       if (isCurrent()) setActionLoadingId(null);
     }
   }
