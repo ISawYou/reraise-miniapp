@@ -6,8 +6,13 @@ on:
       - .github/workflows/deploy.yml
       - .github/workflows/deploy-hardening-verification.yml
       - scripts/deploy-production.sh
+      - scripts/rollback-production.sh
       - scripts/test-deploy-production.py
+      - scripts/rollback-pair.py
+      - scripts/test-rollback-runtime.sh
       - maintenance/scripts/retention.sh
+      - docker-compose.yml
+      - Dockerfile
   push:
     branches: [ops/deploy-runtime-hardening]
 
@@ -21,8 +26,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shell syntax
-        run: bash -n scripts/deploy-production.sh maintenance/scripts/retention.sh
+        run: bash -n scripts/deploy-production.sh scripts/rollback-production.sh maintenance/scripts/retention.sh scripts/test-rollback-runtime.sh
       - name: Simulate deployment and recovery with GNU timeout
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src python:3.12-bookworm \
             bash -euc 'timeout --version | head -1 | grep "GNU coreutils"; python3 scripts/test-deploy-production.py'
+
+  actual-runtime-compatibility:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ROLLBACK_IMAGE_REF: ghcr.io/isawyou/re-raise:${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Log in to GHCR for the last main image
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run real old and candidate images against disposable PostgreSQL
+        run: bash scripts/test-rollback-runtime.sh

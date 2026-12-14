@@ -50,6 +50,41 @@ These are not addressed in this PR. No new full-suite run was part of this
 focused preflight; the new polling regression tests and exact-head CI are run
 separately.
 
+## Durable application rollback
+
+The deployment keeps interrupted-deploy recovery state (`.deploy-recovery-state`
+and the temporary `docker-compose.rollback.yml`) separate from the durable
+`rollback-current` pair. A pair directory under `/opt/reraise/rollback-pairs/`
+contains the immutable image ID, its source release SHA, the exact Compose
+that ran with it, that file's SHA-256, and runtime variable **names only**.
+It contains no environment values. The previous pair remains intact until the
+candidate has passed health/smoke checks and the new pair pointer is committed;
+an interrupted attempt restores the previous pair pointer. The shared
+`/var/lock/poker-production.lock` covers the deployment and manual rollback.
+Because an older image can require legacy runtime variables, retain their
+server-side values until a later PostgreSQL-only release has passed runtime
+verification for both the current and previous image. This PR stores only the
+variable names in the rollback manifest and does not change server `.env`.
+
+### Authorized operator procedure
+
+Do not run this as part of this PR. For an approved application-only rollback,
+the VPS operator should execute the reviewed `scripts/rollback-production.sh`
+from this release. It acquires the shared lock, validates `rollback-current`,
+the pair manifest/checksum and immutable image, records interrupted-recovery
+state, recreates only `app`, verifies public health, then promotes the pair's
+Compose to canonical. The helper is installed at `/opt/reraise/rollback-pair.py`
+by a verified deployment. Never choose an image or Compose by timestamp:
+
+```bash
+ssh <authorized-vps> 'sudo bash -s' < scripts/rollback-production.sh
+```
+
+If the pair, Compose checksum, image, variables, or health check cannot be
+validated, stop and preserve state for manual investigation. The procedure
+does not restore PostgreSQL or claim recovery if Docker itself is unavailable.
+The pair is an application rollback point; it does not reverse database changes.
+
 ## External cleanup checklist
 
 ### Read-only production storage audit (2026-12-15)

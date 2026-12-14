@@ -168,13 +168,19 @@ jobs:
         run: |
           set -Eeuo pipefail
           CANDIDATE_COMPOSE="/opt/reraise/docker-compose.deploy.${{ github.run_id }}.${{ github.run_attempt }}.yml"
+          PAIR_HELPER="/opt/reraise/rollback-pair.${{ github.run_id }}.${{ github.run_attempt }}.py"
 
           scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=10 \
             docker-compose.yml \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$CANDIDATE_COMPOSE"
-          echo "Transferred candidate $CANDIDATE_COMPOSE"
+          scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT || 22 }}" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
+            scripts/rollback-pair.py \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$PAIR_HELPER"
+          echo "Transferred candidate $CANDIDATE_COMPOSE and rollback metadata helper"
 
       # The remote script bounds Docker pull/recreation and reserves enough of
       # this job's 30-minute budget for one bounded recovery attempt. Signals
@@ -185,6 +191,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           CHECKSUM="$(sha256sum docker-compose.yml | awk '{print $1}')"
+          PAIR_HELPER_CHECKSUM="$(sha256sum scripts/rollback-pair.py | awk '{print $1}')"
+          PAIR_HELPER="/opt/reraise/rollback-pair.${{ github.run_id }}.${{ github.run_attempt }}.py"
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=10 \
@@ -192,4 +200,4 @@ jobs:
             -o ServerAliveCountMax=6 \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             bash -s -- "${{ github.sha }}" "${{ env.IMAGE }}" \
-              "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" < scripts/deploy-production.sh
+              "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" "$PAIR_HELPER" "$PAIR_HELPER_CHECKSUM" < scripts/deploy-production.sh

@@ -6,16 +6,20 @@ EXPECTED_SHA="${1:?expected commit SHA required}"
 IMAGE="${2:?image repository required}"
 CANDIDATE_ID="${3:?deployment attempt id required}"
 EXPECTED_CHECKSUM="${4:?candidate checksum required}"
+PAIR_TOOL_PATH="${5:?rollback helper path required}"
+PAIR_TOOL_CHECKSUM="${6:?rollback helper checksum required}"
 [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid commit SHA' >&2; exit 1; }
 [[ "$IMAGE" == ghcr.io/isawyou/re-raise ]] || { echo 'Unexpected image repository' >&2; exit 1; }
 [[ "$CANDIDATE_ID" =~ ^[0-9]+\.[0-9]+$ ]] || { echo 'Invalid deployment attempt id' >&2; exit 1; }
 [[ "$EXPECTED_CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid candidate checksum' >&2; exit 1; }
+[[ "$PAIR_TOOL_CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid rollback helper checksum' >&2; exit 1; }
 
 DEPLOY_ROOT="${DEPLOY_ROOT:-/opt/reraise}"
 CANONICAL_COMPOSE="$DEPLOY_ROOT/docker-compose.yml"
 DEPLOY_COMPOSE="$DEPLOY_ROOT/docker-compose.deploy.$CANDIDATE_ID.yml"
 BACKUP_COMPOSE="$DEPLOY_ROOT/docker-compose.rollback.yml"
-RECOVERY_IMAGE_FILE="$DEPLOY_ROOT/.deploy-recovery-image"
+RECOVERY_STATE_FILE="$DEPLOY_ROOT/.deploy-recovery-state"
+PAIR_TOOL="$PAIR_TOOL_PATH"
 RECOVERY_TAG="$IMAGE:deploy-recovery"
 LOCK_PATH="${DEPLOY_LOCK_PATH:-/var/lock/poker-production.lock}"
 PUBLIC_URL="${DEPLOY_PUBLIC_URL:-https://re-raise.ru}"
@@ -36,7 +40,7 @@ compose_bounded() {
   local seconds="$1" compose_file="$2" image_ref="$3"
   shift 3
   timeout --signal=TERM --kill-after=5s "$seconds" env RERAISE_IMAGE="$image_ref" \
-    docker compose -f "$compose_file" "$@"
+    docker compose --project-directory "$DEPLOY_ROOT" -f "$compose_file" "$@"
 }
 public_health() {
   local body
@@ -57,10 +61,24 @@ restore_canonical() {
   cp -p "$BACKUP_COMPOSE" "$CANONICAL_COMPOSE.restore.$CANDIDATE_ID"
   mv -f "$CANONICAL_COMPOSE.restore.$CANDIDATE_ID" "$CANONICAL_COMPOSE"
 }
+sync_rollback_tag() {
+  local pair_id="$1" pair_image
+  if [ -n "$pair_id" ]; then
+    pair_image="$(python3 "$PAIR_TOOL" get-image "$DEPLOY_ROOT" "$pair_id")"
+    docker_bounded image inspect "$pair_image" --format '{{.Id}}' >/dev/null || return 1
+    docker_bounded tag "$pair_image" "$IMAGE:rollback-previous"
+  else
+    docker_bounded image rm "$IMAGE:rollback-previous" >/dev/null || true
+  fi
+}
 finish_recovery() {
-  rm -f "$RECOVERY_IMAGE_FILE"
+  local rotate_old_pair="${1:-no}"
+  python3 "$PAIR_TOOL" recovery-clear "$DEPLOY_ROOT"
   rm -f "$BACKUP_COMPOSE"
   docker_bounded image rm "$RECOVERY_TAG" >/dev/null || echo 'Recovery tag retained for safety.' >&2
+  if [ "$rotate_old_pair" = yes ] && [ -n "$PREVIOUS_PAIR_ID" ]; then
+    rm -rf -- "$DEPLOY_ROOT/rollback-pairs/$PREVIOUS_PAIR_ID"
+  fi
 }
 verify_image_and_health() {
   local expected_image="$1" deadline=$((SECONDS + HEALTH_SECONDS)) state status health actual
@@ -94,13 +112,18 @@ restore_previous() {
   verify_image_and_health "$previous_image" || return 1
   echo 'Recovery verified: prior image running and public health OK.' >&2
 }
+PREVIOUS_PAIR_ID=""
+NEW_PAIR_ID=""
 on_exit() {
   local code=$?
   trap - EXIT
   if [ "$code" -ne 0 ] && [ "$NEEDS_ROLLBACK" -eq 1 ]; then
     if restore_previous "$PREVIOUS_IMAGE_ID" "$BACKUP_COMPOSE"; then
       restore_canonical
+      python3 "$PAIR_TOOL" set-current "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID"
+      sync_rollback_tag "$PREVIOUS_PAIR_ID"
       finish_recovery
+      if [ -n "$NEW_PAIR_ID" ]; then rm -rf -- "$DEPLOY_ROOT/rollback-pairs/$NEW_PAIR_ID"; fi
       rm -f "$DEPLOY_COMPOSE"
       echo 'Canonical Compose restored; deploy remains failed.' >&2
     else
@@ -122,18 +145,41 @@ cd "$DEPLOY_ROOT"
 exec 9>"$LOCK_PATH"
 flock -w "$LOCK_WAIT_SECONDS" 9 || { echo 'Shared production lock unavailable' >&2; exit 1; }
 echo 'Shared production lock acquired.'
+[[ "$PAIR_TOOL" == "$DEPLOY_ROOT/rollback-pair.$CANDIDATE_ID.py" ]] || { echo 'Unexpected rollback helper path' >&2; exit 1; }
+PAIR_TOOL_ACTUAL="$(sha256sum "$PAIR_TOOL" | awk '{print $1}')"
+[ "$PAIR_TOOL_ACTUAL" = "$PAIR_TOOL_CHECKSUM" ] || { echo 'Rollback helper checksum mismatch' >&2; exit 1; }
+cp -p "$PAIR_TOOL" "$DEPLOY_ROOT/rollback-pair.py.tmp.$CANDIDATE_ID"
+mv -f "$DEPLOY_ROOT/rollback-pair.py.tmp.$CANDIDATE_ID" "$DEPLOY_ROOT/rollback-pair.py"
 
 # A cancelled prior run may have left an app container in Created. Restore its
 # captured healthy image before attempting another deployment.
-if [ -f "$RECOVERY_IMAGE_FILE" ]; then
-  PREVIOUS_IMAGE_ID="$(cat "$RECOVERY_IMAGE_FILE")"
-  [[ "$PREVIOUS_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid recovery marker' >&2; exit 1; }
+if [ -f "$RECOVERY_STATE_FILE" ]; then
+  RECOVERY_STATE="$(python3 "$PAIR_TOOL" recovery-read "$DEPLOY_ROOT")" || { echo 'Invalid recovery state; refusing new deploy.' >&2; exit 1; }
+  PREVIOUS_IMAGE_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["image_id"])' <<<"$RECOVERY_STATE")"
+  PREVIOUS_PAIR_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["previous_pair_id"])' <<<"$RECOVERY_STATE")"
+  [ -f "$BACKUP_COMPOSE" ] || { echo 'Recovery Compose missing; refusing new deploy.' >&2; exit 1; }
+  docker_bounded image inspect "$PREVIOUS_IMAGE_ID" --format '{{.Id}}' >/dev/null || { echo 'Recovery image missing; refusing new deploy.' >&2; exit 1; }
   restore_previous "$PREVIOUS_IMAGE_ID" "$BACKUP_COMPOSE" || {
     echo 'Prior interrupted deployment could not be recovered; refusing new deploy.' >&2
     exit 1
   }
   restore_canonical
+  python3 "$PAIR_TOOL" set-current "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID"
+  sync_rollback_tag "$PREVIOUS_PAIR_ID"
   finish_recovery
+fi
+
+# A durable rollback pair is independent of the interrupted-deploy marker.
+# Validate it before any Docker mutation; an invalid published pair blocks deploy.
+PREVIOUS_PAIR_ID="$(python3 "$PAIR_TOOL" get-current "$DEPLOY_ROOT")" || { echo 'Durable rollback pair is invalid; refusing deploy.' >&2; exit 1; }
+if [ -n "$PREVIOUS_PAIR_ID" ]; then
+  PREVIOUS_PAIR_IMAGE="$(python3 "$PAIR_TOOL" get-image "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID")"
+  docker_bounded image inspect "$PREVIOUS_PAIR_IMAGE" --format '{{.Id}}' >/dev/null || { echo 'Durable rollback image is missing; refusing deploy.' >&2; exit 1; }
+  PREVIOUS_PAIR_COMPOSE="$DEPLOY_ROOT/rollback-pairs/$PREVIOUS_PAIR_ID/docker-compose.yml"
+  compose_bounded "$DOCKER_SECONDS" "$PREVIOUS_PAIR_COMPOSE" "$PREVIOUS_PAIR_IMAGE" config --environment \
+    | python3 "$PAIR_TOOL" check-environment "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID" || { echo 'Durable rollback runtime variables unavailable; refusing deploy.' >&2; exit 1; }
+  ROLLBACK_TAG_IMAGE="$(docker_bounded image inspect "$IMAGE:rollback-previous" --format '{{.Id}}')" || { echo 'Durable rollback tag is missing; refusing deploy.' >&2; exit 1; }
+  [ "$ROLLBACK_TAG_IMAGE" = "$PREVIOUS_PAIR_IMAGE" ] || { echo 'Durable rollback image/tag mismatch; refusing deploy.' >&2; exit 1; }
 fi
 
 verify_candidate || exit 1
@@ -142,17 +188,19 @@ compose_bounded "$DOCKER_SECONDS" "$DEPLOY_COMPOSE" "$NEW_IMAGE_REF" config --qu
 state="$(docker_bounded inspect re-raise --format '{{json .State}}')" || exit 1
 status="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["Status"])' <<<"$state")"
 health="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("Health",{}).get("Status","missing"))' <<<"$state")"
-[ "$status:$health" = running:healthy ] && public_health || {
+if [ "$status:$health" != running:healthy ] || ! public_health; then
   echo "Current app is not confirmed healthy ($status/$health); refusing to replace it." >&2
   exit 1
-}
+fi
 PREVIOUS_IMAGE_ID="$(docker_bounded inspect re-raise --format '{{.Image}}')"
 [[ "$PREVIOUS_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 docker_bounded image inspect "$PREVIOUS_IMAGE_ID" --format '{{.Id}}' >/dev/null
+PREVIOUS_SOURCE_REF="$(docker_bounded inspect re-raise --format '{{.Config.Image}}')"
+PREVIOUS_SOURCE_SHA="${PREVIOUS_SOURCE_REF##*:}"
+[[ "$PREVIOUS_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Cannot identify previous image source release SHA; refusing deploy.' >&2; exit 1; }
 cp -p "$CANONICAL_COMPOSE" "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID"
 mv -f "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID" "$BACKUP_COMPOSE"
-printf '%s\n' "$PREVIOUS_IMAGE_ID" > "$RECOVERY_IMAGE_FILE.tmp.$CANDIDATE_ID"
-mv -f "$RECOVERY_IMAGE_FILE.tmp.$CANDIDATE_ID" "$RECOVERY_IMAGE_FILE"
+python3 "$PAIR_TOOL" recovery-write "$DEPLOY_ROOT" "$PREVIOUS_IMAGE_ID" "$PREVIOUS_PAIR_ID"
 PREPARED=1
 docker_bounded tag "$PREVIOUS_IMAGE_ID" "$RECOVERY_TAG"
 
@@ -170,7 +218,12 @@ leaderboard_status="$(curl --silent --show-error --connect-timeout 4 --max-time 
 case "$leaderboard_status" in 200|404) ;; *) echo "Leaderboard status $leaderboard_status" >&2; exit 1 ;; esac
 
 mv -f "$DEPLOY_COMPOSE" "$CANONICAL_COMPOSE"
+NEW_PAIR_ID="$PREVIOUS_SOURCE_SHA.$CANDIDATE_ID"
+python3 "$PAIR_TOOL" create "$DEPLOY_ROOT" "$NEW_PAIR_ID" "$PREVIOUS_IMAGE_ID" "$PREVIOUS_SOURCE_SHA" "$BACKUP_COMPOSE"
+python3 "$PAIR_TOOL" validate "$DEPLOY_ROOT" "$NEW_PAIR_ID" >/dev/null
+docker_bounded image inspect "$PREVIOUS_IMAGE_ID" --format '{{.Id}}' >/dev/null
 docker_bounded tag "$PREVIOUS_IMAGE_ID" "$IMAGE:rollback-previous"
+python3 "$PAIR_TOOL" set-current "$DEPLOY_ROOT" "$NEW_PAIR_ID"
 NEEDS_ROLLBACK=0
-finish_recovery
-echo "Deploy complete: $EXPECTED_SHA ($NEW_IMAGE_ID), public health verified."
+finish_recovery yes
+echo "Deploy complete: $EXPECTED_SHA ($NEW_IMAGE_ID), public health verified; durable rollback pair $NEW_PAIR_ID recorded."
