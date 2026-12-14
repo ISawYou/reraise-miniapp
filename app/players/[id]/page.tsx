@@ -728,8 +728,8 @@ export default function PlayerProfilePage() {
               </div>
               <ArrowRightIcon />
             </div>
-            <div className="mt-3 flex -space-x-2">
-              {(trophySummary?.trophies.filter((trophy) => trophy.earned).slice(0, 4) ?? []).map((trophy) => (
+            <div className="mt-3 flex flex-wrap gap-1">
+              {(trophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 4) ?? []).map((trophy) => (
                 <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />
               ))}
               {trophySummary?.totalVictories === 0 ? <span className="py-2 text-xs text-white/40">Первые медали ждут вас</span> : null}

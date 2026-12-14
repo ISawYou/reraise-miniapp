@@ -67,7 +67,7 @@ export default function TournamentTrophyHistoryPage() {
                   <h2 className="text-sm font-semibold text-white/85">Статистика формата</h2>
                   <dl className="mt-3 grid grid-cols-3 gap-3 text-center">
                     <div className="min-w-0">
-                      <dt className="text-[10px] leading-snug text-white/45">Ваши победы</dt>
+                      <dt className="text-[10px] leading-snug text-white/45">Победы игрока</dt>
                       <dd className="mt-1 text-lg font-semibold tabular-nums text-[#e1c477]">{stats.playerVictories}</dd>
                     </div>
                     <div className="min-w-0">

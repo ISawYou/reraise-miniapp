@@ -1,6 +1,5 @@
 const app = document.querySelector("#app");
 const preview = document.querySelector("#preview");
-const featuredTypes = ["classic", "bounty", "phoenix", "deep-stack", "boss-bounty", "win-the-button", "mystery-bounty", "crazy-pineapple", "bomb-pot", "boost-rating", "free-roll", "omaha-holdem-mix", "progressive-knockout"];
 const formats = ["classic", "bounty", "phoenix", "deep-stack", "boss-bounty", "win-the-button", "mystery-bounty", "crazy-pineapple", "bomb-pot", "boost-rating", "free-roll", "omaha-holdem-mix", "progressive-knockout"];
 const labels = { classic: "Classic", bounty: "Bounty", phoenix: "Phoenix", "deep-stack": "Deep Stack", "boss-bounty": "Boss Bounty", "win-the-button": "Win The Button", "mystery-bounty": "Mystery Bounty", "crazy-pineapple": "Crazy Pineapple", "bomb-pot": "Bomb Pot", "boost-rating": "Main Event", "free-roll": "Free-roll", "omaha-holdem-mix": "Omaha / Hold’em Mix", "progressive-knockout": "Progressive Knockout" };
 const stateData = {
@@ -8,7 +7,6 @@ const stateData = {
   newbie: { name: "Mira Ace", rating: "1 240", wins: 1, tournaments: 9, knockouts: 4, earned: ["classic"], achievements: ["in-game"], rank: "#86 клуба" },
   veteran: { name: "Viktor River", rating: "2 860", wins: 47, tournaments: 213, knockouts: 126, earned: ["classic", "bounty", "phoenix", "boost-rating", "progressive-knockout", "bomb-pot"], achievements: ["triumphator", "headhunter", "streak"], rank: "#4 клуба" },
 };
-const screens = ["home", "own", "public", "collection", "detail", "editor"];
 let state = "veteran";
 let concept = "card";
 let screen = "home";
@@ -28,7 +26,7 @@ function featured() {
   });
   const trophies = (selectedTrophies.length ? selectedTrophies : automatic).slice(0, 3);
   const achievements = (selectedAchievements.length ? selectedAchievements : player.achievements).slice(0, 2);
-  return trophies.map((slug) => img(slug, true, "featured-medal")).join("") + achievements.map(ach).join("");
+  return trophies.map((slug) => img(slug, true, "featured-medal")).join("") + achievements.slice(0, 3).map(ach).join("");
 }
 function identity(editable) {
   const player = getPlayer();
@@ -52,7 +50,8 @@ function home() {
 }
 function profile(publicView) {
   const player = getPlayer();
-  return `<div class="phone-page profile-page ${publicView ? "public-view" : "own-view"}"><div class="page-heading"><span>Профиль игрока</span>${publicView ? '<button class="icon-button" aria-label="Подписаться">＋</button>' : '<button class="exit-button">Выйти</button>'}</div><section class="profile-hero">${identity(!publicView)}<div class="hero-rule"></div><div class="stat-grid profile-stats">${stat("Рейтинг", player.rating, true)}${stat("Победы", player.wins)}${stat("Турниры", player.tournaments)}${stat("Нокауты", player.knockouts)}</div></section><section class="showcase-panel"><div class="section-title"><div><p class="eyebrow">ПЕРСОНАЛЬНАЯ ВИТРИНА</p><h2>Награды игрока</h2></div>${publicView ? "" : '<button class="text-action" data-screen="editor">Настроить</button>'}</div><div class="award-row">${featured()}</div></section><a class="collection-link" href="#collection" data-screen="collection"><span>Полная коллекция трофеев</span><span>13 форматов →</span></a><section class="profile-content"><article><span class="content-icon">✧</span><div><h2>Достижения</h2><p>${player.achievements.length} отмечено · ${state === "empty" ? "начните путь" : "все уровни отдельно"}</p></div><span>→</span></article><article><span class="content-icon">♜</span><div><h2>Последняя форма</h2><p>${player.tournaments} завершённых турниров</p></div><span>→</span></article></section>${!publicView ? '<nav class="bottom-nav"><span>Главная</span><span>Турниры</span><span>Академия</span><span class="current">Профиль</span></nav>' : ""}</div>`;
+  const futureProgression = concept === "combined" ? '<section class="progression-slot" aria-label="Будущее место для прогрессии"><span class="eyebrow">ВОЗМОЖНОЕ РАЗВИТИЕ</span><p>Свободное место для уровня, если правила прогрессии будут утверждены.</p><span class="progression-empty" aria-hidden="true"></span></section>' : "";
+  return `<div class="phone-page profile-page ${publicView ? "public-view" : "own-view"}"><div class="page-heading"><span>Профиль игрока</span>${publicView ? '<button class="icon-button" aria-label="Подписаться">＋</button>' : '<button class="exit-button">Выйти</button>'}</div><section class="profile-hero">${identity(!publicView)}<div class="hero-rule"></div><div class="stat-grid profile-stats">${stat("Рейтинг", player.rating, true)}${stat("Победы", player.wins)}${stat("Турниры", player.tournaments)}${stat("Нокауты", player.knockouts)}</div></section>${futureProgression}<section class="showcase-panel"><div class="section-title"><div><p class="eyebrow">ПЕРСОНАЛЬНАЯ ВИТРИНА</p><h2>Награды игрока</h2></div>${publicView ? "" : '<button class="text-action" data-screen="editor">Настроить</button>'}</div><div class="award-row">${featured()}</div></section><a class="collection-link" href="#collection" data-screen="collection"><span>Полная коллекция трофеев</span><span>13 форматов →</span></a><section class="profile-content"><article><span class="content-icon">✧</span><div><h2>Достижения</h2><p>${player.achievements.length} отмечено · ${state === "empty" ? "начните путь" : "все уровни отдельно"}</p></div><span>→</span></article><article><span class="content-icon">♜</span><div><h2>Последняя форма</h2><p>${player.tournaments} завершённых турниров</p></div><span>→</span></article></section>${!publicView ? '<nav class="bottom-nav"><span>Главная</span><span>Турниры</span><span>Академия</span><span class="current">Профиль</span></nav>' : ""}</div>`;
 }
 function collection() {
   const medals = trophyList();
@@ -79,7 +78,13 @@ function render() {
   app.dataset.concept = concept;
   app.dataset.state = state;
   const template = screen === "home" ? home() : screen === "own" ? profile(false) : screen === "public" ? profile(true) : screen === "collection" ? collection() : screen === "detail" ? detail() : editor();
-  preview.innerHTML = `<div class="concept-caption"><span>${concept === "card" ? "A · Premium Player Card" : "B · Player Showcase"}</span><span>${screen.toUpperCase()} · ${state.toUpperCase()}</span></div><div class="concept-layout">${template}<aside class="desktop-notes"><p class="eyebrow">DESIGN NOTES</p><h2>${concept === "card" ? "Compact club identity" : "Personal player story"}</h2><p>${concept === "card" ? "A dense, polished card keeps rating, identity, and selected awards within one glance. Results follow below in a clear hierarchy." : "A more expressive profile gives the player's identity and earned collection a larger stage, with sports stats kept as a separate summary."}</p><ul><li>Own and public views share the same identity card.</li><li>Logout appears only in own web profile.</li><li>Empty and one-win states use honest, compact prompts.</li><li>Achievements stay separate from tournament medals.</li></ul></aside></div>`;
+  const direction = { card: "A · Premium Player Card", showcase: "B · Player Showcase", combined: "C · Combined" }[concept];
+  const note = {
+    card: ["Compact club identity", "A compact Home and profile card keeps player identity, rating and selected awards in a quick scan."],
+    showcase: ["Personal player story", "A more expressive profile gives identity and earned collection a larger stage, with sports stats summarized separately."],
+    combined: ["Compact Home · expressive profile", "Home uses the compact Premium Player Card. The profile uses a more expressive Player Showcase. Emerald, gold, typography and medal treatment stay shared."],
+  }[concept];
+  preview.innerHTML = `<div class="concept-caption"><span>${direction}</span><span>${screen.toUpperCase()} · ${state.toUpperCase()}</span></div><div class="concept-layout">${template}<aside class="desktop-notes"><p class="eyebrow">DESIGN NOTES</p><h2>${note[0]}</h2><p>${note[1]}</p><ul><li>One shared RERAISE emerald-and-gold visual system.</li><li>Personal trophy and achievement showcase remains selectable in prototype.</li><li>Future progression space has no level or XP value.</li><li>Existing production routes are untouched.</li></ul></aside></div>`;
   document.querySelectorAll("[data-concept]").forEach((button) => { if (button instanceof HTMLButtonElement) button.setAttribute("aria-pressed", String(button.dataset.concept === concept)); });
   document.querySelectorAll("[data-state]").forEach((button) => { if (button instanceof HTMLButtonElement) button.setAttribute("aria-pressed", String(button.dataset.state === state)); });
   document.querySelectorAll("[data-screen]").forEach((button) => { if (button instanceof HTMLButtonElement) button.setAttribute("aria-current", String(button.dataset.screen === screen ? "page" : "false")); });

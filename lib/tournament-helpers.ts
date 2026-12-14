@@ -81,8 +81,8 @@ export function formatPlacementPointsMultiplier(multiplier: number): string {
   return String(Math.round(multiplier * 100) / 100);
 }
 
-// Small presentation marker for Boost Rating tournaments
-// ("BOOST RATING ×2"). null for every other type -- the tournament TITLE
+// Small presentation marker for Main Event tournaments
+// ("MAIN EVENT ×2"). null for every other type -- the tournament TITLE
 // stays whatever the admin set (e.g. "RERAISE MAIN EVENT").
 export function getBoostRatingBadge(tournament: {
   tournament_type: TournamentType;
@@ -93,7 +93,7 @@ export function getBoostRatingBadge(tournament: {
     return value === 1 ? null : `PHOENIX ×${formatPlacementPointsMultiplier(value).replace(".", ",")}`;
   }
   if (tournament.tournament_type !== "boost_rating") return null;
-  return `BOOST RATING ×${formatPlacementPointsMultiplier(tournament.placement_points_multiplier ?? 1)}`;
+  return `MAIN EVENT ×${formatPlacementPointsMultiplier(tournament.placement_points_multiplier ?? 1)}`;
 }
 
 export function supportsMysteryBounty(type: TournamentType): boolean {

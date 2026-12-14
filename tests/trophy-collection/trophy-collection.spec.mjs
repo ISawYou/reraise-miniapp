@@ -32,6 +32,17 @@ test("authenticated own and visitor profiles show the actual canonical trophy co
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/players/${ownerId}`);
     await expect(page.getByTestId("profile-trophy-collection")).toContainText("4 победы · 13 форматов");
+    const compactMedals = await page.getByTestId("profile-trophy-collection").locator("[data-earned='true']").evaluateAll(nodes => nodes.map(node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, right: x + width, bottom: y + height };
+    }));
+    for (let first = 0; first < compactMedals.length; first += 1) {
+      for (let second = first + 1; second < compactMedals.length; second += 1) {
+        const a = compactMedals[first];
+        const b = compactMedals[second];
+        expect(a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y, "compact trophy art must not overlap").toBe(true);
+      }
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `${screenshotDir}/profile-owner-390.png`, fullPage: true });
 
@@ -73,6 +84,10 @@ test("authenticated own and visitor profiles show the actual canonical trophy co
     await expect(eventLink).toHaveAttribute("href", /\/tournaments\/00000000-0000-4000-8000-000000000731$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `${screenshotDir}/bounty-history-390.png`, fullPage: true });
+
+    await page.goto(`/players/${visitorId}/trophies/phoenix`);
+    await expect(page.getByText("Победы игрока", { exact: true })).toBeVisible();
+    await expect(page.getByText("Ваши победы", { exact: true })).toHaveCount(0);
 
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(`/players/${ownerId}/trophies`);
@@ -145,4 +160,13 @@ test("captures synthetic authenticated player-facing routes at every requested v
       await page.screenshot({ path: `${screenshotDir}/route-${name}-${viewport.width}.png`, fullPage: true });
     }
   }
+
+  await page.route(`**/api/players/${ownerId}/trophies`, route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ totalVictories: 1 }),
+  }));
+  await page.goto(`/players/${ownerId}`);
+  await expect(page.getByTestId("profile-trophy-collection")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

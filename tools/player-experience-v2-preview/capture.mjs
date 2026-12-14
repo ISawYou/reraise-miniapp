@@ -27,8 +27,14 @@ async function verifyResponsiveAndAssets(direction, screen, width) {
   if (measurements.brokenImages.length) throw new Error(`Broken images ${direction}/${screen}/${width}: ${measurements.brokenImages.join(", ")}`);
 }
 
-for (const direction of ["card", "showcase"]) {
-  await page.getByRole("button", { name: direction === "card" ? "Premium Player Card" : "Player Showcase" }).click();
+const directions = [
+  ["card", "A · Premium Player Card"],
+  ["showcase", "B · Player Showcase"],
+  ["combined", "C · Combined"],
+];
+
+for (const [direction, directionLabel] of directions) {
+  await page.getByRole("button", { name: directionLabel, exact: true }).click();
   for (const viewport of viewports) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.getByRole("button", { name: "Veteran", exact: true }).click();

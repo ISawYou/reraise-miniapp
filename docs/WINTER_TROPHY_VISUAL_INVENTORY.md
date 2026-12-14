@@ -10,7 +10,7 @@ The domain has 14 `TournamentType` values in `types/domain.ts`; `config/tourname
 | --- | --- | --- |
 | Crazy Pineapple | `public/tournament-assets/pineapple.png` | `pineapple-card.png` |
 | Bomb Pot | `bomb-pot.png` | `bomb-pot-card.png` |
-| Boost Rating | `boost-rating.png` | `boost-rating-card.png` |
+| Main Event (`boost_rating`) | `boost-rating.png` | `boost-rating-card.png` |
 | Free-roll | `free-roll.png` | `free-roll-card.png` |
 | Omaha / Hold’em Mix | `omaha-holdem-mix.png` | `omaha-holdem-mix-card.png` |
 | Progressive Knockout | `progressive-knockout.png` | `progressive-knockout-card.png` |

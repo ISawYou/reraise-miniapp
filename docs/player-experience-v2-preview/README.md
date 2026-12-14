@@ -10,6 +10,8 @@ node tools/player-experience-v2-preview/serve.mjs
 
 Open `http://127.0.0.1:4179`. The server binds to loopback, serves the static prototype and existing files from `public/`, and needs no application database. All player and event values are synthetic. Controls switch design direction, account state, screen and up to three mock showcase selections.
 
+For Finder, double-click `tools/player-experience-v2-preview/Player Experience V2 Preview.command`. It starts the loopback preview if needed and opens the default browser. The server log and PID are kept under `/tmp`; close the preview with `kill "$(cat /tmp/reraise-player-experience-v2-preview.pid)"` in Terminal.
+
 To regenerate screenshots, install the browser runner temporarily and run:
 
 ```sh
@@ -58,8 +60,9 @@ Each concept includes Home, own profile, visitor profile, trophy collection, med
 | --- | --- | --- | --- | --- | --- | --- |
 | Premium Player Card | ![Home, concept A](screenshots/card-home-390.png) | ![Profile, concept A](screenshots/card-own-390.png) | [Visitor](screenshots/card-public-390.png) | [Collection](screenshots/card-collection-390.png) | [Detail](screenshots/card-detail-390.png) | [Editor](screenshots/card-editor-390.png) |
 | Player Showcase | ![Home, concept B](screenshots/showcase-home-390.png) | ![Profile, concept B](screenshots/showcase-own-390.png) | [Visitor](screenshots/showcase-public-390.png) | [Collection](screenshots/showcase-collection-390.png) | [Detail](screenshots/showcase-detail-390.png) | [Editor](screenshots/showcase-editor-390.png) |
+| Combined | Home uses the compact Player Card | Expressive profile showcase | [Visitor](screenshots/combined-public-390.png) | [Collection](screenshots/combined-collection-390.png) | [Detail](screenshots/combined-detail-390.png) | [Editor](screenshots/combined-editor-390.png) |
 
-State examples: [empty profile A](screenshots/card-own-empty-390.png), [one-medal profile A](screenshots/card-own-newbie-390.png), [empty profile B](screenshots/showcase-own-empty-390.png), [one-medal profile B](screenshots/showcase-own-newbie-390.png). The capture directory also contains 360/430/desktop Home and profile screens and desktop versions of all six screens for both concepts.
+State examples: [empty profile A](screenshots/card-own-empty-390.png), [one-medal profile A](screenshots/card-own-newbie-390.png), [empty profile B](screenshots/showcase-own-empty-390.png), [one-medal profile B](screenshots/showcase-own-newbie-390.png), [empty profile C](screenshots/combined-own-empty-390.png), [one-medal profile C](screenshots/combined-own-newbie-390.png). In C, Home keeps the compact identity card; the profile gets the expressive showcase, shared emerald/gold details and a blank explanatory progression slot with no level/XP value. The capture directory also contains 360/430/desktop Home and profile screens and desktop versions of all six screens for all three concepts.
 
 ## Candidate screenshots
 
