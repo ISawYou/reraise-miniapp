@@ -46,7 +46,7 @@ jobs:
           [ "$health_body" = '{"ok":true}' ] || { echo 'FAIL: public health response unexpected' >&2; exit 1; }
           echo "PASS: production app running/healthy; current_image=$current_image rollback_image=$rollback_image; public health OK"
 
-          docker exec re-raise node - <<'NODE'
+          docker exec -i re-raise node - <<'NODE'
           const postgres = require("postgres");
           (async () => {
             const sql = postgres(process.env.DATABASE_URL, { max: 1 });
