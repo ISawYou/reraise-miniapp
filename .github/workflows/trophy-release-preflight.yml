@@ -1,0 +1,87 @@
+name: Trophy Release Production Preflight
+
+on:
+  push:
+    branches: [feature/trophy-collection-implementation]
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Configure SSH
+        run: |
+          set -Eeuo pipefail
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.VPS_SSH_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Verify production release gates without writes
+        run: |
+          set -Eeuo pipefail
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<'REMOTE'
+          set -Eeuo pipefail
+          exec 9<>/var/lock/poker-production.lock
+          flock -n 9 || { echo 'FAIL: shared production lock is busy' >&2; exit 1; }
+          trap 'flock -u 9 || true; exec 9>&-' EXIT
+          echo 'PASS: shared production lock acquired exclusively for read-only preflight'
+
+          state="$(docker inspect re-raise --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}}')"
+          read -r status health current_image <<<"$state"
+          [ "$status:$health" = running:healthy ] || { echo "FAIL: app status=$status health=$health" >&2; exit 1; }
+          rollback_image="$(docker image inspect ghcr.io/isawyou/re-raise:rollback-previous --format '{{.Id}}')"
+          [[ "$rollback_image" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'FAIL: rollback image ID is invalid' >&2; exit 1; }
+          [ "$rollback_image" != "$current_image" ] || { echo 'FAIL: rollback image equals the running image' >&2; exit 1; }
+          health_body="$(curl --fail --silent --show-error --connect-timeout 4 --max-time 10 https://re-raise.ru/api/health)"
+          [ "$health_body" = '{"ok":true}' ] || { echo 'FAIL: public health response unexpected' >&2; exit 1; }
+          echo "PASS: production app running/healthy; current_image=$current_image rollback_image=$rollback_image; public health OK"
+
+          docker exec re-raise node - <<'NODE'
+          const postgres = require("postgres");
+          (async () => {
+            const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+            try {
+              const result = await sql.begin(async (tx) => {
+                await tx.unsafe("SET TRANSACTION READ ONLY");
+                const [migration] = await tx.unsafe("SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations");
+                const [active] = await tx.unsafe(`
+                  SELECT count(DISTINCT t.id)::int AS count
+                  FROM public.tournaments t
+                  WHERE t.status IN ('open', 'closed')
+                    AND t.start_at <= now()
+                    AND (
+                      EXISTS (
+                        SELECT 1 FROM public.tournament_live_entries e
+                        WHERE e.tournament_id = t.id AND e.arrived = true AND e.place IS NULL
+                      )
+                      OR EXISTS (
+                        SELECT 1 FROM public.tournament_attendance a
+                        WHERE a.tournament_id = t.id AND a.arrived = true
+                          AND NOT EXISTS (
+                            SELECT 1 FROM public.tournament_player_eliminations x
+                            WHERE x.tournament_id = a.tournament_id
+                              AND x.player_id = a.player_id AND x.eliminated = true
+                          )
+                      )
+                    )
+                `);
+                return { migrationCount: migration.count, activeTournamentCount: active.count };
+              });
+              console.log(JSON.stringify(result));
+              if (result.migrationCount !== 52) throw new Error(`expected 52 migrations, found ${result.migrationCount}`);
+              if (result.activeTournamentCount !== 0) throw new Error(`active tournaments present: ${result.activeTournamentCount}`);
+              console.log("PASS: migration chain 52/52; no active tournament records");
+            } finally { await sql.end(); }
+          })().catch((error) => { console.error(error.message); process.exit(1); });
+          NODE
+          REMOTE
