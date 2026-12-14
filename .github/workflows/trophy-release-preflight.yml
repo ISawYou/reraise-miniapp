@@ -51,6 +51,7 @@ jobs:
           metrics="$(docker exec -i poker-clock-db sh -c 'psql --username="$POSTGRES_USER" --dbname="$1" -XAtq -v ON_ERROR_STOP=1' sh "$database_name" <<'SQL'
           BEGIN READ ONLY;
           SELECT count(*)::int FROM drizzle.__drizzle_migrations;
+          SELECT count(*)::int FROM public.tournament_invitations;
           SELECT count(DISTINCT t.id)::int
           FROM public.tournaments t
           WHERE t.status IN ('open', 'closed')
@@ -75,8 +76,10 @@ jobs:
           )"
           mapfile -t values <<<"$metrics"
           migration_count="${values[0]:-}"
-          active_count="${values[1]:-}"
+          invitation_count="${values[1]:-}"
+          active_count="${values[2]:-}"
           [ "$migration_count" = 52 ] || { echo "FAIL: expected 52 migrations, found $migration_count" >&2; exit 1; }
+          [[ "$invitation_count" =~ ^[0-9]+$ ]] || { echo 'FAIL: AKIS invitation count unavailable' >&2; exit 1; }
           [ "$active_count" = 0 ] || { echo "FAIL: active tournament count is $active_count" >&2; exit 1; }
-          echo "PASS: migration chain $migration_count/52; active tournament count=$active_count"
+          echo "PASS: migration chain $migration_count/52; active tournament count=$active_count; persisted AKIS invitations=$invitation_count"
           REMOTE
