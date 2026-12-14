@@ -19,7 +19,7 @@ import {
   assertTournamentTypeSupportsFormula,
   calculateRatingPointsForTournament,
 } from "@/features/rating-v2";
-import { isRatingEligibleTournament } from "@/lib/tournament-helpers";
+import { getTournamentMaxTotalEntries, isRatingEligibleTournament } from "@/lib/tournament-helpers";
 import { assertValidResultPlaces } from "@/lib/tournament-results-validation";
 import { computeDerivedEliminationPlaces } from "@/lib/tournament-placement";
 import {
@@ -142,6 +142,10 @@ function mapTournamentRow(row: TournamentRow): Tournament {
     placement_points_multiplier:
       row.placement_points_multiplier != null ? Number(row.placement_points_multiplier) : 1,
     is_final: row.is_final ?? false,
+    registration_mode: row.registration_mode ?? "public",
+    rating_enabled: row.rating_enabled ?? null,
+    max_reentries: row.max_reentries ?? null,
+    reentry_fee_rub: row.reentry_fee_rub ?? null,
   };
 }
 
@@ -319,7 +323,7 @@ export async function registerPlayerForTournament(
   // function). Checked before any registered/waitlist entry is
   // created/reactivated below -- title/description/tournament_type must
   // never be used to infer this, only tournament.is_final.
-  if (tournament.is_final || tournament.tournament_type === "qualification_final") {
+  if (tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") {
     // An (admin-curated) waitlist row on a final is returned untouched, as
     // before -- no self-service call may change a final's composition.
     if (existingRegistration?.status === "waitlist") {
@@ -386,7 +390,7 @@ export async function cancelPlayerRegistration(
   // A manually-added final participant must not be able to self-remove --
   // only the admin manual-participant flow (removeAdminTournamentParticipant,
   // a separate code path) can change a final's composition.
-  if (tournament.is_final || tournament.tournament_type === "qualification_final") {
+  if (tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") {
     throw new Error(FINAL_CANCELLATION_REJECTED_MESSAGE);
   }
 
@@ -1499,8 +1503,9 @@ export async function setTournamentPlayerRebuyState(
       expectedEntries: rebuys, addons,
     });
   }
-  const maxEntries = tournament.tournament_type === "qualification_final" ? 1 : tournament.tournament_type === "phoenix" ? 2 : null;
-  if (maxEntries !== null && (addons !== 0 || !Number.isInteger(rebuys) || rebuys < 0 || rebuys > maxEntries)) throw new Error("Для этого формата запрещены дополнительные входы и превышение лимита входов");
+  const maxEntries = getTournamentMaxTotalEntries(tournament);
+  if (maxEntries !== null && (!Number.isInteger(rebuys) || rebuys < 0 || rebuys > maxEntries)) throw new Error("Превышено ограничение входов для этого турнира");
+  if ((tournament.tournament_type === "qualification_final" || tournament.tournament_type === "phoenix") && addons !== 0) throw new Error("Для этого формата запрещены дополнительные входы");
   return tournamentLiveStateRepository.upsertRebuyState({
     tournament_id: tournamentId,
     player_id: playerId,

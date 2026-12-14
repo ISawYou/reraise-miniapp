@@ -6,7 +6,7 @@ import {getMysteryBountySnapshot} from "@/features/mystery-bounty";
 import {tournamentOperationsRepository,OperationsError} from "@/lib/repositories/tournament-operations/PostgresTournamentOperationsRepository";
 import {operationFieldsFor,validateMysteryAllocation,assertPhoenixFreeReentries,resolveOperationalNumbers,usesNumericDefaults} from "@/lib/tournament-operation-fields";
 import {calculateRatingPointsForTournament} from "@/features/rating-v2";
-import {isRatingEligibleTournament} from "@/lib/tournament-helpers";
+import {getTournamentMaxTotalEntries,isRatingEligibleTournament} from "@/lib/tournament-helpers";
 import {postgresCompletionFingerprint} from "./postgres-completion-fingerprint";
 import {finishPokerClockTournament} from "@/lib/poker-clock-client";
 import {pkoLedgerRepository} from "@/lib/repositories/pko/PostgresPkoLedgerRepository";
@@ -43,7 +43,8 @@ export async function previewPostgresCompletion(id:string){
    if(b&&b.rebuys<1)missing.push("Минимум один вход для пришедшего игрока");
   }
   try{assertPhoenixFreeReentries(t.tournament_type,op?.freeReentries);}catch(error){missing.push((error as Error).message);}
-  if(t.tournament_type==="phoenix"&&b&&(b.rebuys>2||b.addons!==0))missing.push("PHOENIX: максимум два входа и без дополнительных входов");
+  const maxEntries=getTournamentMaxTotalEntries(t);
+  if(b&&((maxEntries!=null&&b.rebuys>maxEntries)||(t.tournament_type==="phoenix"&&b.addons!==0)))missing.push(t.tournament_type==="phoenix"?`PHOENIX: максимум ${maxEntries??2} входа и без дополнительных входов`:`Максимум ${maxEntries} входа`);
   if(missing.length)blockers.push({player_id:p.player_id,display_name:p.admin_nick,fields:missing});
  }
  // Keep canonical derived places and the existing 1..N rule; report all
@@ -60,7 +61,8 @@ export async function previewPostgresCompletion(id:string){
   const place=eliminated?derivedPlaces.get(p.player_id)??op?.place:op?.place;
   if(place==null||!a||!b)throw new OperationsError(`${p.admin_nick}: заполните место, приход и входы`,409);
   if(a.arrived&&b.rebuys<1)throw new OperationsError(`${p.admin_nick}: пришедшему игроку нужен минимум один вход`,409);
-  if(t.tournament_type==="phoenix"&&(b.rebuys>2||b.addons!==0))throw new OperationsError("PHOENIX: максимум два входа и без дополнительных входов",409);
+  const maxEntries=getTournamentMaxTotalEntries(t);
+  if((maxEntries!=null&&b.rebuys>maxEntries)||(t.tournament_type==="phoenix"&&b.addons!==0))throw new OperationsError(t.tournament_type==="phoenix"?`PHOENIX: максимум ${maxEntries??2} входа и без дополнительных входов`:`Максимум ${maxEntries} входа`,409);
   return {player_id:p.player_id,display_name:p.admin_nick,place,arrived:a.arrived,entries:b.rebuys,addons:b.addons,knockouts:fields.includes("knockouts")?op.knockouts??0:0,boss_knockouts:fields.includes("bossKnockouts")?op.bossKnockouts??0:0,mystery_bounty_points:fields.includes("mysteryPoints")?op.mysteryPoints??0:0,free_reentries:op.freeReentries??0,eliminated};
  });
  const places=rows.map(r=>r.place).sort((a,b)=>a-b);if(places.some((p,i)=>p!==i+1))throw new OperationsError("Места должны быть уникальными и последовательными от 1 до числа участников",409);

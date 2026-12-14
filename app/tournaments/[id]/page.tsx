@@ -31,6 +31,7 @@ import {
 } from "@/lib/registration-policy-copy";
 import { CLUB_ADDRESS, CLUB_MAP_URL } from "@/config/club";
 import { TournamentCard } from "@/components/tournaments/tournament-card";
+import { TournamentInvitationCard } from "@/components/tournaments/tournament-invitation-card";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import {
   getExpectedPrizePlaces,
@@ -41,6 +42,7 @@ import {
   sortParticipantsByRating,
   splitTournamentLiveRoster,
   supportsTournamentKnockouts,
+  isRatingEligibleTournament,
 } from "@/lib/tournament-helpers";
 import { getTelegramUser } from "@/lib/telegram";
 import { FINAL_MONTH_LABEL } from "@/config/tournament-presets";
@@ -663,8 +665,11 @@ const waitlistParticipants = participants.filter(
     // Invite-only: no self-register/cancel action, ever -- server-side
     // enforcement lives in registerPlayerForTournament/cancelPlayerRegistration
     // (features/tournaments.ts). This is purely the informational read-out.
-    if ((tournament.is_final || tournament.tournament_type === "qualification_final")) {
+    if ((tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only")) {
       const isPlayerInFinal = registrationStatus === "registered" || registrationStatus === "waitlist";
+      const label = tournament.is_final || tournament.tournament_type === "qualification_final"
+        ? getFinalRegistrationLabel(isPlayerInFinal)
+        : isPlayerInFinal ? "Вы записаны" : "Только по приглашению";
       return (
         <div
           className={`flex w-full items-center justify-center gap-2 rounded-xl border py-3 text-center font-semibold ${
@@ -674,7 +679,7 @@ const waitlistParticipants = participants.filter(
           }`}
         >
           {isPlayerInFinal ? <CheckIcon /> : null}
-          <span>{getFinalRegistrationLabel(isPlayerInFinal)}</span>
+          <span>{label}</span>
         </div>
       );
     }
@@ -790,6 +795,12 @@ const waitlistParticipants = participants.filter(
           actionLoading={actionLoading}
           lockedActionLabel={lockedActionLabel}
         />
+        {tournament.registration_mode === "invite_only" ? (
+          <TournamentInvitationCard
+            tournamentId={tournament.id}
+            onUpdated={() => player ? refreshPageData(player, tournamentId) : undefined}
+          />
+        ) : null}
 
         <div className="mt-4 grid grid-cols-3 gap-2">
           <button
@@ -895,6 +906,18 @@ const waitlistParticipants = participants.filter(
                 ) : null}
               </div>
             </section>
+
+            {tournament.registration_mode === "invite_only" || tournament.max_reentries != null || tournament.starting_stack != null || !isRatingEligibleTournament(tournament) ? (
+              <section aria-label="Условия турнира" className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white/75">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-white/45">Условия турнира</h2>
+                <ul className="mt-2 space-y-1">
+                  {tournament.registration_mode === "invite_only" ? <li>Допуск по персональным приглашениям</li> : null}
+                  {tournament.starting_stack != null ? <li>Стартовый стек: {new Intl.NumberFormat("ru-RU").format(tournament.starting_stack)}</li> : null}
+                  {tournament.max_reentries != null ? <li>Re-entry: не более {tournament.max_reentries}{tournament.reentry_fee_rub != null ? ` · ${new Intl.NumberFormat("ru-RU").format(tournament.reentry_fee_rub)} ₽` : ""}</li> : null}
+                  {!isRatingEligibleTournament(tournament) ? <li>Без начисления рейтинга клуба</li> : null}
+                </ul>
+              </section>
+            ) : null}
 
             {publicTournamentDescription || tournamentTypeInstructionLines.length > 0 ? (
               <section className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-4">
@@ -1033,8 +1056,10 @@ const waitlistParticipants = participants.filter(
           {tournament.status !== "completed" ? (
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
               <p className="text-sm text-white/72">
-                {(tournament.is_final || tournament.tournament_type === "qualification_final")
-                  ? FINAL_REGISTRATION_EXPLANATION
+            {(tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only")
+                  ? tournament.registration_mode === "invite_only" && !tournament.is_final && tournament.tournament_type !== "qualification_final"
+                    ? "Состав формируется по персональным приглашениям."
+                    : FINAL_REGISTRATION_EXPLANATION
                   : cancellationLocked
                     ? ARRIVED_PARTICIPATION_STATUS
                     : registrationLocked
@@ -1049,7 +1074,7 @@ const waitlistParticipants = participants.filter(
                         ? RESTRICTED_WAITLIST_STATUS
                         : "Вы в списке ожидания. Управление записью доступно внизу экрана."}
               </p>
-              {!(tournament.is_final || tournament.tournament_type === "qualification_final") && registrationStatus === "waitlist" && registrationRestricted ? (
+              {!(tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") && registrationStatus === "waitlist" && registrationRestricted ? (
                 <p className="mt-1 text-xs text-white/55">{RESTRICTED_WAITLIST_EXPLANATION}</p>
               ) : null}
               {message ? (
@@ -1066,7 +1091,7 @@ const waitlistParticipants = participants.filter(
                   <span>Игроки</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  {tournament.status !== "completed" ? (
+                  {tournament.status !== "completed" && isRatingEligibleTournament(tournament) ? (
                     <button
                       type="button"
                       onClick={() => setSortRegistrationByRating((current) => !current)}
@@ -1128,14 +1153,14 @@ const waitlistParticipants = participants.filter(
           <div className="mx-auto max-w-md">
             <div className="pointer-events-auto rounded-[22px] border border-white/10 bg-[#0d0f0f]/78 p-3 backdrop-blur-xl">
               {renderActionButton()}
-              {!(tournament.is_final || tournament.tournament_type === "qualification_final") &&
+              {!(tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") &&
               !lockedActionLabel &&
               (!registrationStatus || registrationStatus === "registered") ? (
                 <p className="mt-2 text-center text-[11px] leading-snug text-white/45">
                   {REGISTRATION_RESERVES_SEAT_HINT}
                 </p>
               ) : null}
-              {!(tournament.is_final || tournament.tournament_type === "qualification_final") && registrationStatus === "waitlist" && registrationRestricted ? (
+              {!(tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") && registrationStatus === "waitlist" && registrationRestricted ? (
                 <p className="mt-2 text-center text-[11px] leading-snug text-white/55">
                   {RESTRICTED_WAITLIST_EXPLANATION}
                 </p>

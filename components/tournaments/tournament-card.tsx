@@ -7,7 +7,7 @@ import {
   isTournamentLive,
   TournamentLiveStatusLines,
 } from "@/components/tournaments/tournament-live-status";
-import { getBoostRatingBadge, getExpectedPrizePlaces, getTournamentTypeLabel } from "@/lib/tournament-helpers";
+import { getBoostRatingBadge, getExpectedPrizePlaces, getTournamentTypeLabel, isRatingEligibleTournament } from "@/lib/tournament-helpers";
 import { getFinalRegistrationLabel } from "@/lib/tournament-final-policy";
 
 function UserIcon() {
@@ -132,10 +132,13 @@ export function TournamentCard({
   // area at all, matching the detail page's prior behavior.
   const showAction = tournament.status !== "completed";
 
-  const lockedLabel = (tournament.is_final || tournament.tournament_type === "qualification_final") ? null : lockedActionLabel;
+  const isChampionship = tournament.is_final || tournament.tournament_type === "qualification_final";
+  const isInviteOnly = isChampionship || tournament.registration_mode === "invite_only";
+  const isRated = isRatingEligibleTournament(tournament);
+  const lockedLabel = isInviteOnly ? null : lockedActionLabel;
 
-  const actionLabel = (tournament.is_final || tournament.tournament_type === "qualification_final")
-    ? getFinalRegistrationLabel(isPlayerInFinal)
+  const actionLabel = isInviteOnly
+    ? isChampionship ? getFinalRegistrationLabel(isPlayerInFinal) : isPlayerInFinal ? "Вы записаны" : "Только по приглашению"
     : lockedLabel
       ? lockedLabel
       : actionLoading
@@ -146,7 +149,7 @@ export function TournamentCard({
             ? "Вы в листе ожидания"
             : "Записаться";
 
-  const isInteractive = Boolean(onAction) && !(tournament.is_final || tournament.tournament_type === "qualification_final") && !lockedLabel;
+  const isInteractive = Boolean(onAction) && !isInviteOnly && !lockedLabel;
   const boostBadge = getBoostRatingBadge(tournament);
   const hasArtwork = Boolean(configs[tournament.tournament_type]?.assetUrl);
   const mixClockUnavailableAfterStart =
@@ -158,7 +161,7 @@ export function TournamentCard({
   return (
     <div
       className={`relative overflow-hidden rounded-[28px] border p-4 shadow-[0_18px_50px_rgba(0,0,0,0.35)] ${
-        (tournament.is_final || tournament.tournament_type === "qualification_final")
+        isChampionship
           ? "border-red-500/25 bg-[radial-gradient(circle_at_top_left,rgba(153,27,27,0.22),transparent_32%),linear-gradient(145deg,#1c0a0c_0%,#0f0708_55%,#050405_100%)]"
           : "border-[#7f9b8c]/20 bg-[radial-gradient(circle_at_top_left,rgba(120,148,130,0.18),transparent_32%),linear-gradient(145deg,#122018_0%,#0b1210_58%,#050605_100%)]"
       } ${className}`}
@@ -223,13 +226,13 @@ export function TournamentCard({
               </p>
             ) : null}
             <p className="mt-3 text-sm font-semibold text-white/70">
-              {(tournament.is_final || tournament.tournament_type === "qualification_final")
-                ? countdownText === "Уже начался"
-                  ? "Турнир уже начался"
-                  : `Старт через ${countdownText}`
-                : countdownText === "Уже начался"
+              {countdownText === "Уже начался"
+                ? isRated
                   ? `🏆 ТОП-${prizePlaces} • турнир уже начался`
-                  : `🏆 ТОП-${prizePlaces} • старт через ${countdownText}`}
+                  : "Турнир уже начался"
+                : isRated
+                  ? `🏆 ТОП-${prizePlaces} • старт через ${countdownText}`
+                  : `Старт через ${countdownText}`}
             </p>
 
             <div className="mt-4">
@@ -245,7 +248,7 @@ export function TournamentCard({
               ) : (
                 <div
                   className={`inline-flex min-w-[154px] items-center justify-center rounded-xl px-4 py-2.5 text-center text-sm font-semibold ${
-                    (tournament.is_final || tournament.tournament_type === "qualification_final")
+                    isInviteOnly
                       ? isPlayerInFinal
                         ? "border border-emerald-400/20 bg-emerald-500/14 text-emerald-100"
                         : "border border-white/10 bg-white/[0.06] text-white/65"

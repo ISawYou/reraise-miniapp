@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { getExpectedPrizePlaces } from "@/lib/tournament-helpers";
 import { FINAL_BADGE_LABEL, getFinalRegistrationLabel } from "@/lib/tournament-final-policy";
+import { isRatingEligibleTournament } from "@/lib/tournament-helpers";
 import { LIST_ARTWORK_SIZE_CLASSNAME, TournamentVisual } from "@/components/tournaments/tournament-visual";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
@@ -327,8 +328,11 @@ export default function TournamentsPage() {
     const registeredCount = registrationCounts[tournament.id] ?? 0;
     const isLoading = actionLoadingId === tournament.id;
 
-    if ((tournament.is_final || tournament.tournament_type === "qualification_final")) {
+    if ((tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only")) {
       const isPlayerInFinal = currentStatus === "registered" || currentStatus === "waitlist";
+      const label = tournament.is_final || tournament.tournament_type === "qualification_final"
+        ? getFinalRegistrationLabel(isPlayerInFinal)
+        : isPlayerInFinal ? "Вы записаны" : "Только по приглашению";
       return (
         <div
           className={`inline-flex min-w-[152px] items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-center text-sm font-semibold ${
@@ -338,7 +342,7 @@ export default function TournamentsPage() {
           }`}
         >
           {isPlayerInFinal ? <CheckIcon /> : null}
-          <span>{getFinalRegistrationLabel(isPlayerInFinal)}</span>
+          <span>{label}</span>
         </div>
       );
     }
@@ -454,7 +458,7 @@ export default function TournamentsPage() {
               </span>
             </div>
 
-            {!(tournament.is_final || tournament.tournament_type === "qualification_final") ? (
+            {isRatingEligibleTournament(tournament) ? (
               <div className="inline-flex items-center rounded-full border border-[#e1bf6b]/25 bg-[#e1bf6b]/10 px-3 py-1.5 text-sm font-semibold text-[#e1bf6b]">
                 🏆 ТОП-{prizePlaces}
               </div>

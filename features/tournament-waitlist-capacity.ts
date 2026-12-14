@@ -527,6 +527,9 @@ export async function admitPlayerToTournament(
     if (!tournament) {
       throw new TournamentNotFoundError(tournamentId);
     }
+    if (tournament.registrationMode === "invite_only") {
+      throw new TournamentRosterActionError("Для закрытого турнира сначала отправьте персональное приглашение");
+    }
 
     // MERGED-AWAY GUARD -- before ANY read/write below (including the
     // waitlist promotion of other players), so a rejection rolls back with
@@ -779,7 +782,6 @@ export async function markRegistrationNoShowWithinCapacity(
     if (!locked) {
       throw new TournamentNotFoundError(tournamentId);
     }
-
     const tournament = await readTournamentMeta(tx, tournamentId);
     const now = new Date();
     if (tournament.status === "completed") {
@@ -1129,6 +1131,9 @@ export async function createWalkInParticipantWithinLock(
     const locked = await lockTournamentRow(tx, tournamentId);
     if (!locked) {
       throw new TournamentNotFoundError(tournamentId);
+    }
+    if (locked.registrationMode === "invite_only") {
+      throw new TournamentRosterActionError("Для закрытого турнира сначала отправьте персональное приглашение");
     }
 
     const state = await readCapacityState(tx, tournamentId, locked.maxPlayers);

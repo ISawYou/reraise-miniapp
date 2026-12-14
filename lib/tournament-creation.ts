@@ -20,11 +20,18 @@ export type TournamentCreationInput = {
   // caller that doesn't know about "Финал месяца" keeps creating normal,
   // publicly self-registerable tournaments unchanged.
   is_final?: boolean;
+  registration_mode?: "public" | "invite_only";
+  rating_enabled?: boolean;
+  max_reentries?: number | null;
+  reentry_fee_rub?: number | null;
   scoring_rules_version?: TournamentScoringRulesVersion;
 };
 export function assertTournamentCreationShape(input:TournamentCreationInput) {
   if (input.tournament_type === "qualification_final" && (input.max_players !== 18 || input.is_final)) throw new Error("Финал отбора: ровно 18 мест, отдельный от Финала месяца тип");
   if (input.tournament_type === "progressive_knockout" && input.is_final) throw new Error("Progressive Knockout не может быть финалом месяца без рейтинга");
+  if (input.registration_mode !== undefined && !["public", "invite_only"].includes(input.registration_mode)) throw new Error("Неизвестный режим регистрации");
+  if (input.max_reentries != null && (!Number.isInteger(input.max_reentries) || input.max_reentries < 0 || (input.tournament_type === "phoenix" && input.max_reentries > 1))) throw new Error("Для Phoenix допустима максимум одна повторная регистрация");
+  if (input.reentry_fee_rub != null && (!Number.isInteger(input.reentry_fee_rub) || input.reentry_fee_rub < 0)) throw new Error("Стоимость re-entry должна быть целым неотрицательным числом");
   if (input.scoring_rules_version === "bounty_rebalance_v1" && !isBountyRebalanceEnabled()) throw new Error("Новая версия рейтинга отключена для новых турниров");
   if (input.scoring_rules_version === "bounty_rebalance_v1" && !["bounty", "boss_bounty", "progressive_knockout"].includes(input.tournament_type)) throw new Error("Новые рейтинговые правила применимы только к Bounty, Boss Bounty и Progressive Knockout");
 }
@@ -50,6 +57,10 @@ export function prepareTournamentCreation(input:TournamentCreationInput,seasonId
       input.placement_points_multiplier
     ),
     is_final: input.is_final ?? false,
+    registration_mode: input.registration_mode ?? "public",
+    rating_enabled: input.rating_enabled ?? (input.is_final !== true && input.tournament_type !== "qualification_final"),
+    max_reentries: input.max_reentries ?? (input.tournament_type === "phoenix" ? 1 : null),
+    reentry_fee_rub: input.reentry_fee_rub ?? null,
     scoring_rules_version: scoringRulesVersion,
   };
 }

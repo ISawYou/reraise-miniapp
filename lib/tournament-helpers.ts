@@ -11,8 +11,16 @@ import { getScoringRulesDescription, type ScoringRulesVersion } from "@/lib/rati
 // tournament" selection) reads this instead of re-deriving is_final logic
 // locally, so there is exactly one place that decides "does this
 // tournament ever produce/represent rating points".
-export function isRatingEligibleTournament(tournament: { is_final: boolean; tournament_type?: TournamentType }): boolean {
+export function isRatingEligibleTournament(tournament: { is_final: boolean; tournament_type?: TournamentType; rating_enabled?: boolean | null }): boolean {
+  if (tournament.rating_enabled != null) return tournament.rating_enabled;
   return !tournament.is_final && tournament.tournament_type !== "qualification_final";
+}
+
+/** Live `rebuys` stores total entries, including the free initial entry. */
+export function getTournamentMaxTotalEntries(tournament: { tournament_type?: TournamentType; max_reentries?: number | null }): number | null {
+  if (tournament.tournament_type === "qualification_final") return 1;
+  if (tournament.max_reentries != null) return 1 + tournament.max_reentries;
+  return tournament.tournament_type === "phoenix" ? 2 : null;
 }
 
 export function getTournamentKindLabel(kind: TournamentKind): string {
