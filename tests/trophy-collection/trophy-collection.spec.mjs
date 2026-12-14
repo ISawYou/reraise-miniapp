@@ -168,9 +168,10 @@ test("mobile logout visibility follows the real web versus Mini App context", as
 });
 
 test("synthetic browser logout clears the session and prevents back/refresh access", async ({ page }) => {
-  await page.route("**/api/auth/logout", route => {
+  await page.route("**/api/auth/logout", async route => {
     const headers = { ...route.request().headers(), origin: "https://preview.invalid" };
-    return route.continue({ headers });
+    const response = await route.fetch({ headers });
+    return route.fulfill({ response });
   });
 
   await page.goto("/");
