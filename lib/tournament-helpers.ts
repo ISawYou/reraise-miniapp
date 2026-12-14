@@ -63,7 +63,7 @@ export function getTournamentTypeLabel(type: TournamentType): string {
     case "bomb_pot":
       return "Bomb Pot";
     case "boost_rating":
-      return "Boost Rating";
+      return "Main Event";
     case "free_roll":
       return "Free-roll";
     case "progressive_knockout":

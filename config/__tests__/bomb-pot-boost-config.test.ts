@@ -92,7 +92,7 @@ describe("placement multiplier input/normalization", () => {
 describe("labels / KO / bonus lines", () => {
   it("labels", () => {
     expect(getTournamentTypeLabel("bomb_pot")).toBe("Bomb Pot");
-    expect(getTournamentTypeLabel("boost_rating")).toBe("Boost Rating");
+    expect(getTournamentTypeLabel("boost_rating")).toBe("Main Event");
   });
 
   it.each(["bomb_pot", "boost_rating"] as const)("%s is a non-knockout format", (type) => {

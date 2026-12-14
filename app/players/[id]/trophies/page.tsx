@@ -41,7 +41,7 @@ export default function TournamentTrophyCollectionPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[.2em] text-[#c6a551]">Коллекция игрока</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight">Трофеи турниров</h1>
           <p className="mt-1 text-sm text-white/55">{collection?.player.display_name ?? "Загрузка профиля"}</p>
-          <p className="mt-4 text-sm text-white/70"><span className="font-semibold tabular-nums text-[#e1c477]">{collection ? formatVictoryCount(collection.totalVictories) : "—"}</span> · 14 форматов</p>
+          <p className="mt-4 text-sm text-white/70"><span className="font-semibold tabular-nums text-[#e1c477]">{collection ? formatVictoryCount(collection.totalVictories) : "—"}</span> · 13 форматов</p>
         </header>
 
         {loading ? <p className="mt-5 text-sm text-white/55">Загружаем коллекцию…</p> : null}

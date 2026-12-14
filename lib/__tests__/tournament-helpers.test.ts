@@ -63,6 +63,7 @@ describe("tournament type helpers", () => {
     expect(getTournamentTypeLabel("classic")).toBe("Texas Classic");
     expect(getTournamentTypeLabel("boss_bounty")).toBe("Boss Bounty");
     expect(getTournamentTypeLabel("win_the_button")).toBe("Win The Button");
+    expect(getTournamentTypeLabel("boost_rating")).toBe("Main Event");
   });
 
   it("returns correct multipliers", () => {

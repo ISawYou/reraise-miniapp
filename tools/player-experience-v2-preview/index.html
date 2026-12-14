@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>RERAISE · Player Experience V2 concepts</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell" data-concept="card" data-state="veteran">
+      <header class="topbar">
+        <a class="brand" href="#home" aria-label="RERAISE home"><span class="brand-mark">R</span><span>RERAISE</span></a>
+        <span class="preview-label">LOCAL DESIGN PREVIEW · SYNTHETIC DATA</span>
+      </header>
+      <div class="selectors" aria-label="Preview controls">
+        <div class="control-row"><span class="control-label">Direction</span><div class="segmented"><button data-concept="card" aria-pressed="true">Premium Player Card</button><button data-concept="showcase" aria-pressed="false">Player Showcase</button></div></div>
+        <div class="control-row"><span class="control-label">Player</span><div class="segmented"><button data-state="empty" aria-pressed="false">No rewards</button><button data-state="newbie" aria-pressed="false">One medal</button><button data-state="veteran" aria-pressed="true">Veteran</button></div></div>
+        <nav class="screen-nav" aria-label="Preview screens">
+          <button data-screen="home" aria-current="page">Home</button><button data-screen="own">My profile</button><button data-screen="public">Public profile</button><button data-screen="collection">Trophy collection</button><button data-screen="detail">Medal detail</button><button data-screen="editor">Showcase editor</button>
+        </nav>
+      </div>
+      <main id="preview" aria-live="polite"></main>
+      <footer class="preview-footer">Concept only · No account data, persistence or award rules</footer>
+    </div>
+    <script type="module" src="/preview.js"></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getSupabaseServer } from "@/lib/database";
-import type { TournamentResult } from "@/types/domain";
+import type { TournamentResult, TournamentType } from "@/types/domain";
 import type { TournamentRow } from "@/types/database";
 import type {
   ResultRepository,
@@ -15,6 +15,7 @@ import type {
   ResultHistoryPage,
   CompletedTournamentVictoryRow,
   CompletedTournamentVictoryCountRow,
+  TournamentTrophyPlayerCountRow,
   SeasonRecapResultRow,
   TeamScoringResultRow,
   PlayerClubDiscountHistoryRow,
@@ -109,6 +110,14 @@ export class SupabaseResultRepository implements ResultRepository {
       }
       if (rows.length < pageSize) return victories;
     }
+  }
+
+  async listCanonicalTournamentTrophyCounts(tournamentType: TournamentType): Promise<TournamentTrophyPlayerCountRow[]> {
+    void tournamentType;
+    // The active product database is PostgreSQL. Supabase's PostgREST client
+    // has no grouped aggregate here, and reading every historical win into
+    // application memory would violate the bounded aggregate-query contract.
+    throw new Error("Tournament trophy statistics require the PostgreSQL provider");
   }
 
   async countByPlayerId(playerId: string): Promise<number> {

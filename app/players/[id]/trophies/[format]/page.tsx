@@ -10,6 +10,12 @@ import { formatVictoryCount, type TournamentTrophy } from "@/features/tournament
 type CollectionResponse = {
   player: { id: string; display_name: string };
   trophies: TournamentTrophy[];
+  stats: {
+    playerVictories: number;
+    playerRank: number | null;
+    holderCount: number;
+    leaders: Array<{ player_id: string; display_name: string; count: number }>;
+  };
 };
 
 function formatMoscowDate(isoDate: string): string {
@@ -39,6 +45,7 @@ export default function TournamentTrophyHistoryPage() {
   }, [format, id]);
 
   const trophy = collection?.trophies.find((item) => item.slug === format);
+  const stats = collection?.stats;
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,#14291f_0,#070a08_44%,#030403_100%)] px-4 py-6 pb-28 text-white">
@@ -55,6 +62,54 @@ export default function TournamentTrophyHistoryPage() {
               <p className="mt-1 text-sm text-white/60">{formatVictoryCount(trophy.count)}</p>
             </header>
             <section className="mt-6" aria-label={`Победы в формате ${trophy.name}`}>
+              {stats ? (
+                <section aria-label="Статистика формата" className="mb-6 rounded-2xl border border-[#c6a551]/20 bg-[#101813]/80 p-4">
+                  <h2 className="text-sm font-semibold text-white/85">Статистика формата</h2>
+                  <dl className="mt-3 grid grid-cols-3 gap-3 text-center">
+                    <div className="min-w-0">
+                      <dt className="text-[10px] leading-snug text-white/45">Ваши победы</dt>
+                      <dd className="mt-1 text-lg font-semibold tabular-nums text-[#e1c477]">{stats.playerVictories}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] leading-snug text-white/45">Место в клубе</dt>
+                      <dd className="mt-1 text-lg font-semibold tabular-nums text-white/85">
+                        {stats.playerRank === null ? "—" : `#${stats.playerRank}`}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] leading-snug text-white/45">Владельцы медали</dt>
+                      <dd className="mt-1 text-lg font-semibold tabular-nums text-white/85">{stats.holderCount}</dd>
+                    </div>
+                  </dl>
+                  {stats.playerRank === null ? (
+                    <p className="mt-3 text-center text-xs text-white/45">Место появится после первой победы в этом формате.</p>
+                  ) : null}
+                  <div className="mt-4 border-t border-white/[.08] pt-3">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-[.12em] text-white/45">Лидеры формата</h3>
+                    {stats.leaders.length ? (
+                      <ol className="mt-2 space-y-1">
+                        {stats.leaders.map((leader) => (
+                          <li key={leader.player_id}>
+                            <Link
+                              href={`/players/${leader.player_id}`}
+                              className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-white/80 hover:bg-white/[.04]"
+                            >
+                              <span className="w-5 shrink-0 text-xs tabular-nums text-[#c6a551]">
+                                {stats.leaders.findIndex((item) => item.count === leader.count) + 1}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate">{leader.display_name}</span>
+                              <span className="shrink-0 text-xs tabular-nums text-white/50">{formatVictoryCount(leader.count)}</span>
+                              <span aria-hidden="true" className="text-white/30">→</span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="mt-2 text-xs text-white/45">В этом формате пока нет побед.</p>
+                    )}
+                  </div>
+                </section>
+              ) : null}
               <h2 className="mb-3 text-sm font-semibold uppercase tracking-[.14em] text-white/50">История побед</h2>
               {trophy.victories.length === 0 ? (
                 <p className="rounded-2xl border border-white/[.08] bg-white/[.025] p-4 text-sm text-white/55">Пока нет побед в этом формате.</p>
