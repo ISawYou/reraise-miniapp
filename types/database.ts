@@ -55,6 +55,10 @@ export type TournamentRow = {
   rating_guarantee: number | null;
   placement_points_multiplier: number;
   is_final: boolean;
+  registration_mode?: "public" | "invite_only";
+  rating_enabled?: boolean | null;
+  max_reentries?: number | null;
+  reentry_fee_rub?: number | null;
 };
 
 export type RegistrationRow = {

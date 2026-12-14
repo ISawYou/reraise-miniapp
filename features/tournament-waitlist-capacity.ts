@@ -527,6 +527,9 @@ export async function admitPlayerToTournament(
     if (!tournament) {
       throw new TournamentNotFoundError(tournamentId);
     }
+    if (tournament.registrationMode === "invite_only") {
+      throw new TournamentRosterActionError("Для закрытого турнира сначала отправьте персональное приглашение");
+    }
 
     // MERGED-AWAY GUARD -- before ANY read/write below (including the
     // waitlist promotion of other players), so a rejection rolls back with
@@ -779,7 +782,6 @@ export async function markRegistrationNoShowWithinCapacity(
     if (!locked) {
       throw new TournamentNotFoundError(tournamentId);
     }
-
     const tournament = await readTournamentMeta(tx, tournamentId);
     const now = new Date();
     if (tournament.status === "completed") {
@@ -1105,6 +1107,32 @@ export async function writeAttendanceWithinTournamentLock<T>(
   });
 }
 
+/**
+ * Serialize a live fact write with closed-invitation cancellation and reject
+ * stale UI writes after a private registration has been cancelled.
+ */
+export async function writeInviteOnlyGameFactWithinTournamentLock<T>(
+  tournamentId: string,
+  playerId: string,
+  write: (tx: Executor) => Promise<T>
+): Promise<T> {
+  assertPostgresMode();
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as Executor;
+    const locked = await lockTournamentRow(tx, tournamentId);
+    if (!locked) throw new TournamentNotFoundError(tournamentId);
+    if (locked.registrationMode === "invite_only") {
+      const [registration] = await tx.select({ id: registrations.id }).from(registrations).where(and(
+        eq(registrations.tournamentId, tournamentId),
+        eq(registrations.playerId, playerId),
+        inArray(registrations.status, ["registered", "attended"]),
+      )).limit(1);
+      if (!registration) throw new TournamentRosterActionError("Игрок не зарегистрирован в закрытом турнире");
+    }
+    return write(tx);
+  });
+}
+
 export type WalkInParticipantResult = {
   playerId: string;
   registrationId: string;
@@ -1129,6 +1157,9 @@ export async function createWalkInParticipantWithinLock(
     const locked = await lockTournamentRow(tx, tournamentId);
     if (!locked) {
       throw new TournamentNotFoundError(tournamentId);
+    }
+    if (locked.registrationMode === "invite_only") {
+      throw new TournamentRosterActionError("Для закрытого турнира сначала отправьте персональное приглашение");
     }
 
     const state = await readCapacityState(tx, tournamentId, locked.maxPlayers);

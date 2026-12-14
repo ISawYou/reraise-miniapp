@@ -42,6 +42,10 @@ export function mapTournamentRow(row: TournamentRow): Tournament {
     placement_points_multiplier:
       row.placement_points_multiplier != null ? Number(row.placement_points_multiplier) : 1,
     is_final: row.is_final ?? false,
+    registration_mode: row.registration_mode ?? "public",
+    rating_enabled: row.rating_enabled ?? null,
+    max_reentries: row.max_reentries ?? null,
+    reentry_fee_rub: row.reentry_fee_rub ?? null,
   };
 }
 

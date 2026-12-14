@@ -279,6 +279,15 @@ export default function AdminTournamentsPage() {
                         Управление турниром
                       </Link>
 
+                      {tournament.registration_mode === "invite_only" ? (
+                        <Link
+                          href={`/admin/tournaments/${tournament.id}/invitations`}
+                          className="block rounded-xl border border-[#d7b55a]/35 bg-[#d7b55a]/8 px-3 py-2.5 text-center text-[13px] font-semibold text-[#e7ca7b]"
+                        >
+                          Управление персональными приглашениями
+                        </Link>
+                      ) : null}
+
                       {isCompleted ? (
                         <button
                           type="button"
