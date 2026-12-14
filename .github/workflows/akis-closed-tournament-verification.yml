@@ -1,0 +1,82 @@
+name: AKIS Closed Tournament Verification
+
+on:
+  pull_request:
+    branches:
+      - feature/akis-closed-schema-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise_akis_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise_akis_test"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_akis_test
+      AKIS_TOURNAMENT_POSTGRES_TEST_URL: postgres://reraise:test-only-password@localhost:5432/reraise_akis_test
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: local-only-test-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: akis-ci-only-session-secret
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Apply the complete migration chain
+        run: npm run db:migrate
+      - name: Verify the full disposable migration journal and invitation schema
+        run: |
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          import { readFileSync } from "node:fs";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          try {
+            const journal = JSON.parse(readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+            const [m] = await sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`;
+            if (m.count !== journal.entries.length) throw new Error(`Applied ${m.count} migrations; journal contains ${journal.entries.length}`);
+            for (const table of ["tournament_invitations"]) {
+              const [row] = await sql`SELECT to_regclass(${`public.${table}`})::text AS name`;
+              if (!row.name) throw new Error(`Missing ${table}`);
+            }
+            for (const column of ["registration_mode", "rating_enabled", "max_reentries", "reentry_fee_rub"]) {
+              const [row] = await sql`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = ${column}) AS present`;
+              if (!row.present) throw new Error(`Missing tournaments.${column}`);
+            }
+            console.log(`PASS: ${m.count} migrations and AKIS invitation schema`);
+          } finally { await sql.end(); }
+          NODE
+      - name: AKIS transactional PostgreSQL regression tests
+        run: npx vitest run features/__tests__/tournament-invitations.postgres.test.ts lib/__tests__/tournament-creation.test.ts lib/__tests__/tournament-helpers.test.ts app/admin/tournaments/__tests__/boost-multiplier-form.test.tsx
+      - name: TypeScript and scoped ESLint
+        run: |
+          npx tsc --noEmit
+          npx eslint app/admin/tournaments/create/page.tsx 'app/admin/tournaments/[id]/invitations/page.tsx' app/api/admin/tournaments 'app/api/tournaments/[id]/invitation' app/tournaments components/tournaments/tournament-card.tsx components/tournaments/tournament-invitation-card.tsx features/tournament-invitations.ts features/tournament-waitlist-capacity.ts features/tournament-row-lock.ts features/postgres-tournament-completion.ts lib/tournament-creation.ts lib/tournament-helpers.ts lib/repositories/tournament/PostgresTournamentRepository.ts lib/repositories/tournament/SupabaseTournamentRepository.ts lib/telegram-bot-notify.ts
+      - name: Production build
+        run: npm run build
+      - name: Preserve AKIS interface screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: akis-closed-tournament-screenshots
+          path: artifacts/akis/*.png
+          if-no-files-found: error
