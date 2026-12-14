@@ -28,11 +28,11 @@ export type Executor = typeof db;
 export async function lockTournamentRow(
   tx: Executor,
   tournamentId: string
-): Promise<{ maxPlayers: number } | null> {
+): Promise<{ maxPlayers: number; registrationMode: string } | null> {
   const [row] = await tx
-    .select({ id: tournaments.id, maxPlayers: tournaments.maxPlayers })
+    .select({ id: tournaments.id, maxPlayers: tournaments.maxPlayers, registrationMode: tournaments.registrationMode })
     .from(tournaments)
     .where(eq(tournaments.id, tournamentId))
     .for("update");
-  return row ? { maxPlayers: row.maxPlayers } : null;
+  return row ? { maxPlayers: row.maxPlayers, registrationMode: row.registrationMode } : null;
 }

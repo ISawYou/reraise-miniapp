@@ -199,8 +199,8 @@ export class PostgresTournamentLiveStateRepository implements TournamentLiveStat
     return row?.eliminated_at ? row.eliminated_at.toISOString() : null;
   }
 
-  async upsertElimination(row: EliminationUpsert): Promise<void> {
-    await db
+  async upsertElimination(row: EliminationUpsert, tx: AttendanceWriteExecutor = db): Promise<void> {
+    await tx
       .insert(tournamentPlayerEliminations)
       .values({
         tournamentId: row.tournament_id,
@@ -341,8 +341,8 @@ export class PostgresTournamentLiveStateRepository implements TournamentLiveStat
   // addons needs a COALESCE-against-current-value; both are always a
   // straightforward overwrite (last-processed-wins, same accepted
   // cross-tab semantics as attendance).
-  async upsertRebuyState(row: RebuyStateUpsert): Promise<RebuyState> {
-    const write = async (executor: typeof db) => executor
+  async upsertRebuyState(row: RebuyStateUpsert, tx?: AttendanceWriteExecutor): Promise<RebuyState> {
+    const write = async (executor: AttendanceWriteExecutor) => executor
         .insert(tournamentRebuyState)
         .values({
           tournamentId: row.tournament_id,
@@ -360,9 +360,9 @@ export class PostgresTournamentLiveStateRepository implements TournamentLiveStat
         })
         .returning({ rebuys: tournamentRebuyState.rebuys, addons: tournamentRebuyState.addons });
 
-    const rows = row.authorization
-      ? await db.transaction(async (tx) => {
-          await tx.execute(sql`select public.issue_staff_live_edit_permit(
+    const writeAuthorized = async (executor: AttendanceWriteExecutor) => {
+      if (!row.authorization) return write(executor);
+      await executor.execute(sql`select public.issue_staff_live_edit_permit(
             ${row.authorization!.request_id}::uuid,
             ${row.tournament_id}::uuid,
             ${row.player_id}::uuid,
@@ -371,13 +371,18 @@ export class PostgresTournamentLiveStateRepository implements TournamentLiveStat
             ${row.rebuys},
             ${row.addons}
           )`);
-          const result = await write(tx as unknown as typeof db);
-          await tx.update(staffTournamentLiveEdits)
-            .set({ state: "succeeded" })
-            .where(eq(staffTournamentLiveEdits.requestId, row.authorization!.request_id));
-          return result;
-        })
-      : await write(db);
+      const result = await write(executor);
+      await executor.update(staffTournamentLiveEdits)
+        .set({ state: "succeeded" })
+        .where(eq(staffTournamentLiveEdits.requestId, row.authorization!.request_id));
+      return result;
+    };
+
+    const rows = tx
+      ? await writeAuthorized(tx)
+      : row.authorization
+        ? await db.transaction(async (transaction) => writeAuthorized(transaction as unknown as AttendanceWriteExecutor))
+        : await write(db);
 
     const [result] = rows;
 

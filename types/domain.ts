@@ -128,6 +128,10 @@ export type Tournament = {
   // Drives invite-only registration (features/tournaments.ts) and the
   // special Home/detail presentation. Never inferred from title/description.
   is_final: boolean;
+  registration_mode?: "public" | "invite_only";
+  rating_enabled?: boolean | null;
+  max_reentries?: number | null;
+  reentry_fee_rub?: number | null;
 };
 
 export type Registration = {

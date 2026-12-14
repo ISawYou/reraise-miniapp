@@ -166,7 +166,7 @@ export interface TournamentLiveStateRepository {
     tournamentId: string,
     playerId: string
   ): Promise<string | null>;
-  upsertElimination(row: EliminationUpsert): Promise<void>;
+  upsertElimination(row: EliminationUpsert, tx?: AttendanceWriteExecutor): Promise<void>;
 
   // --- tournament_attendance ---
   // Live "Пришёл" state -- see lib/db/schema/tournamentLiveState.ts's doc
@@ -200,5 +200,5 @@ export interface TournamentLiveStateRepository {
 
   // --- tournament_rebuy_state ---
   findRebuyStateByTournamentId(tournamentId: string): Promise<Map<string, RebuyState>>;
-  upsertRebuyState(row: RebuyStateUpsert): Promise<RebuyState>;
+  upsertRebuyState(row: RebuyStateUpsert, tx?: AttendanceWriteExecutor): Promise<RebuyState>;
 }

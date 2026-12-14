@@ -67,11 +67,11 @@ jobs:
           } finally { await sql.end(); }
           NODE
       - name: AKIS transactional PostgreSQL regression tests
-        run: npx vitest run features/__tests__/tournament-invitations.postgres.test.ts lib/__tests__/tournament-creation.test.ts lib/__tests__/tournament-helpers.test.ts app/admin/tournaments/__tests__/boost-multiplier-form.test.tsx
+        run: npx vitest run features/__tests__/tournament-invitations.postgres.test.ts lib/__tests__/tournament-creation.test.ts lib/__tests__/tournament-helpers.test.ts lib/__tests__/telegram-bot-notify.test.ts app/admin/tournaments/__tests__/boost-multiplier-form.test.tsx app/admin/tournaments/__tests__/tournament-actions-ui.test.tsx
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/tournaments/create/page.tsx 'app/admin/tournaments/[id]/invitations/page.tsx' app/api/admin/tournaments 'app/api/tournaments/[id]/invitation' app/tournaments components/tournaments/tournament-card.tsx components/tournaments/tournament-invitation-card.tsx features/tournament-invitations.ts features/tournament-waitlist-capacity.ts features/tournament-row-lock.ts features/postgres-tournament-completion.ts lib/tournament-creation.ts lib/tournament-helpers.ts lib/repositories/tournament/PostgresTournamentRepository.ts lib/repositories/tournament/SupabaseTournamentRepository.ts lib/telegram-bot-notify.ts
+          npx eslint app/admin/tournaments/create/page.tsx 'app/admin/tournaments/[id]/invitations/page.tsx' app/api/admin/tournaments 'app/api/tournaments/[id]/invitation' app/api/tournaments/invitations/route.ts app/tournaments components/tournaments/tournament-card.tsx components/tournaments/tournament-invitation-card.tsx features/tournament-invitations.ts features/tournament-waitlist-capacity.ts features/tournament-row-lock.ts features/postgres-tournament-completion.ts lib/tournament-creation.ts lib/tournament-helpers.ts lib/repositories/tournament/PostgresTournamentRepository.ts lib/repositories/tournament/SupabaseTournamentRepository.ts lib/telegram-bot-notify.ts
       - name: Production build
         run: npm run build
       - name: Preserve AKIS interface screenshots

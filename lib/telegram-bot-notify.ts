@@ -135,6 +135,24 @@ export async function sendTournamentPromotionTelegramNotification(params: {
   );
 }
 
+export async function sendTournamentInvitationTelegramNotification(params: {
+  telegramId: number;
+  tournamentTitle: string;
+  startAt: Date;
+  responseDeadline: Date;
+  tournamentId: string;
+}): Promise<boolean> {
+  const date = (value: Date) => new Intl.DateTimeFormat("ru-RU", {
+    timeZone: "Europe/Moscow", dateStyle: "long", timeStyle: "short",
+  }).format(value);
+  return sendTelegramBotNotification({
+    telegramId: params.telegramId,
+    text: `Вас пригласили на закрытый турнир «${params.tournamentTitle}». Начало: ${date(params.startAt)} МСК. Ответьте до ${date(params.responseDeadline)} МСК.`,
+    buttonText: "Открыть приглашение",
+    path: `/tournaments/${params.tournamentId}`,
+  }, "tournament-invitation");
+}
+
 // Optional staff alert only: never includes the player name or private content.
 export async function sendNativeSupportTelegramNotification(params:{telegramId:number;threadId:string}):Promise<boolean>{
  return sendTelegramBotNotification({telegramId:params.telegramId,text:"Новое обращение в поддержку ReRaise",buttonText:"Открыть поддержку",path:`/admin/support/${params.threadId}`},"native-support",5000);

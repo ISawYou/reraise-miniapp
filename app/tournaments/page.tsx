@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { getExpectedPrizePlaces } from "@/lib/tournament-helpers";
 import { FINAL_BADGE_LABEL, getFinalRegistrationLabel } from "@/lib/tournament-final-policy";
+import { isRatingEligibleTournament } from "@/lib/tournament-helpers";
 import { LIST_ARTWORK_SIZE_CLASSNAME, TournamentVisual } from "@/components/tournaments/tournament-visual";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
@@ -148,6 +149,7 @@ export default function TournamentsPage() {
   const [openTournaments, setOpenTournaments] = useState<Tournament[]>([]);
   const [completedTournaments, setCompletedTournaments] = useState<Tournament[]>([]);
   const [registrationMap, setRegistrationMap] = useState<Record<string, RegistrationStatus>>({});
+  const [invitationMap, setInvitationMap] = useState<Record<string, string>>({});
   const [registrationCounts, setRegistrationCounts] = useState<Record<string, number>>({});
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [loading, setLoading] = useState(true);
@@ -171,10 +173,13 @@ export default function TournamentsPage() {
     currentPlayer: Player,
     options?: { showPromotionToast?: boolean }
   ) {
-    const [tournamentsData, registrations, counts] = await Promise.all([
+    const [tournamentsData, registrations, counts, invitationRows] = await Promise.all([
       getVisibleTournamentsForPlayer(currentPlayer),
       getPlayerRegistrations(currentPlayer.id),
       getTournamentRegistrationCounts(),
+      fetch("/api/tournaments/invitations", { cache: "no-store" })
+        .then(async (response) => response.ok ? (await response.json()).invitations as Array<{ tournamentId: string; status: string }> : [])
+        .catch(() => [] as Array<{ tournamentId: string; status: string }>),
     ]);
 
     const { open: openData, completed: completedData } = tournamentsData;
@@ -209,6 +214,7 @@ export default function TournamentsPage() {
 
     registrationsRef.current = nextRegistrationMap;
     setRegistrationMap(nextRegistrationMap);
+    setInvitationMap(Object.fromEntries(invitationRows.map((row) => [row.tournamentId, row.status])));
     setRegistrationCounts(counts);
     setOpenTournaments(openData);
     setCompletedTournaments(completedData);
@@ -327,18 +333,27 @@ export default function TournamentsPage() {
     const registeredCount = registrationCounts[tournament.id] ?? 0;
     const isLoading = actionLoadingId === tournament.id;
 
-    if ((tournament.is_final || tournament.tournament_type === "qualification_final")) {
+    if ((tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only")) {
       const isPlayerInFinal = currentStatus === "registered" || currentStatus === "waitlist";
+      const label = tournament.is_final || tournament.tournament_type === "qualification_final"
+        ? getFinalRegistrationLabel(isPlayerInFinal)
+        : isPlayerInFinal ? "Участие подтверждено"
+          : invitationMap[tournament.id] === "pending" ? "Подтвердите приглашение"
+            : "Только по приглашению";
+      const needsResponse = tournament.registration_mode === "invite_only"
+        && !isPlayerInFinal && invitationMap[tournament.id] === "pending";
       return (
         <div
           className={`inline-flex min-w-[152px] items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-center text-sm font-semibold ${
             isPlayerInFinal
               ? "border-emerald-400/25 bg-emerald-500/14 text-emerald-200"
-              : "border-white/10 bg-white/[0.05] text-white/60"
+              : needsResponse
+                ? "border-[#d7b55a]/40 bg-[#d7b55a]/15 text-[#f0d98f]"
+                : "border-white/10 bg-white/[0.05] text-white/60"
           }`}
         >
           {isPlayerInFinal ? <CheckIcon /> : null}
-          <span>{getFinalRegistrationLabel(isPlayerInFinal)}</span>
+          <span>{label}</span>
         </div>
       );
     }
@@ -454,7 +469,7 @@ export default function TournamentsPage() {
               </span>
             </div>
 
-            {!(tournament.is_final || tournament.tournament_type === "qualification_final") ? (
+            {isRatingEligibleTournament(tournament) ? (
               <div className="inline-flex items-center rounded-full border border-[#e1bf6b]/25 bg-[#e1bf6b]/10 px-3 py-1.5 text-sm font-semibold text-[#e1bf6b]">
                 🏆 ТОП-{prizePlaces}
               </div>
@@ -465,7 +480,9 @@ export default function TournamentsPage() {
             {formatTournamentCountdown(tournament.start_at)}
           </p>
 
-          <div className="mt-4" onClick={(event) => event.preventDefault()}>
+          <div className="mt-4" onClick={(event) => {
+            if (!tournament.is_final && tournament.tournament_type !== "qualification_final" && tournament.registration_mode !== "invite_only") event.preventDefault();
+          }}>
             {renderActionButton(tournament)}
           </div>
 

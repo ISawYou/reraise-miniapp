@@ -62,11 +62,21 @@ export const tournaments = pgTable("tournaments", {
   // in production; this just brings the Drizzle schema in sync with it.
   isFinal: boolean("is_final").notNull().default(false),
 
+  // Independent tournament axes. NULL on legacy rows preserves their
+  // established behavior; new tournament creation writes explicit values.
+  registrationMode: text("registration_mode").notNull().default("public"),
+  ratingEnabled: boolean("rating_enabled"),
+  maxReEntries: integer("max_reentries"),
+  reentryFeeRub: integer("reentry_fee_rub"),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check("tournaments_title_length", sql`char_length(${table.title}) BETWEEN 1 AND 200`),
   check("tournaments_source_mode",sql`${table.sourceMode} in ('LEGACY_GOOGLE_SHEETS','POSTGRESQL')`),
   check("tournaments_max_players_check", sql`${table.maxPlayers} > 0`),
+  check("tournaments_registration_mode_check", sql`${table.registrationMode} IN ('public', 'invite_only')`),
+  check("tournaments_max_reentries_check", sql`${table.maxReEntries} IS NULL OR ${table.maxReEntries} >= 0`),
+  check("tournaments_reentry_fee_check", sql`${table.reentryFeeRub} IS NULL OR ${table.reentryFeeRub} >= 0`),
   check("tournaments_status_check", sql`${table.status} IN ('draft', 'open', 'closed', 'completed')`),
   check("tournaments_kind_check", sql`${table.kind} IN ('free', 'paid', 'cash')`),
   check(
