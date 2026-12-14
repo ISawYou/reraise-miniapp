@@ -284,6 +284,33 @@ describe("/tournaments open-list loading policy (Phase 2B.2)", () => {
     expect(container.textContent).toContain("Вы записаны");
   });
 
+  it("does not let a poll started before cancellation overwrite the successful action refresh", async () => {
+    let resolveOldPoll!: (rows: Array<{ tournament_id: string; status: string }>) => void;
+    const oldPoll = new Promise<Array<{ tournament_id: string; status: string }>>((resolve) => {
+      resolveOldPoll = resolve;
+    });
+    mocks.getRegistrations.mockResolvedValueOnce([{ tournament_id: "open-1", status: "registered" }]);
+    await renderTournamentsList();
+    mocks.getRegistrations.mockReset()
+      .mockImplementationOnce(() => oldPoll)
+      .mockResolvedValueOnce([]);
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(mocks.getRegistrations).toHaveBeenCalledTimes(1);
+    const cancelButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Вы записаны"));
+    expect(cancelButton).toBeDefined();
+    await act(async () => cancelButton?.click());
+    expect(container.textContent).toContain("Записаться");
+
+    await act(async () => {
+      resolveOldPoll([{ tournament_id: "open-1", status: "registered" }]);
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("Записаться");
+    expect(container.textContent).not.toContain("Вы записаны");
+  });
+
   it("clears account-scoped action, invitation and promotion UI and discards old requests after account switch", async () => {
     let resolveOldPoll!: (rows: Array<{ tournament_id: string; status: string }>) => void;
     let resolveCancel!: () => void;
