@@ -40,6 +40,10 @@ const tournament = (status: "open" | "completed"): Tournament => ({
   rating_guarantee: null,
   placement_points_multiplier: 1,
   is_final: false,
+  registration_mode: "public",
+  rating_enabled: null,
+  max_reentries: null,
+  reentry_fee_rub: null,
 } as Tournament);
 
 let container: HTMLDivElement;
@@ -88,5 +92,11 @@ describe("admin tournament actions", () => {
 
     expect(container.textContent).toContain("Редактировать результаты");
     expect(container.querySelector('a[href="/admin/tournaments/completed-1/control"]')).not.toBeNull();
+  });
+
+  it("keeps invitation management discoverable after returning to the admin tournament list", async () => {
+    mocks.fetchAdminJson.mockResolvedValue({ tournaments: [{ ...tournament("open"), registration_mode: "invite_only" }] });
+    await render();
+    expect(container.querySelector('a[href="/admin/tournaments/active-1/invitations"]')?.textContent).toContain("Управление персональными приглашениями");
   });
 });

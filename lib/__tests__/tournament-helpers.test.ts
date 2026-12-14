@@ -4,6 +4,7 @@ import {
   getRegistrationStatus,
   getTournamentKindGradient,
   getTournamentKindLabel,
+  getTournamentMaxTotalEntries,
   getTournamentTypeBonusLines,
   getTournamentPublicScoringLines,
   getTournamentDescriptionScoringConflict,
@@ -446,6 +447,22 @@ describe("isRatingEligibleTournament", () => {
 
   it("an ordinary tournament (is_final=false) is rating-eligible", () => {
     expect(isRatingEligibleTournament({ is_final: false })).toBe(true);
+  });
+
+  it("keeps rating eligibility independent from invite-only access", () => {
+    expect(isRatingEligibleTournament({ is_final: false, tournament_type: "phoenix", rating_enabled: false })).toBe(false);
+    expect(isRatingEligibleTournament({ is_final: false, tournament_type: "phoenix", rating_enabled: true })).toBe(true);
+  });
+});
+
+describe("getTournamentMaxTotalEntries", () => {
+  it("allows the initial free entry and one paid Phoenix re-entry", () => {
+    expect(getTournamentMaxTotalEntries({ tournament_type: "phoenix", max_reentries: 1 })).toBe(2);
+  });
+
+  it("preserves legacy Phoenix cap and qualification final behavior", () => {
+    expect(getTournamentMaxTotalEntries({ tournament_type: "phoenix" })).toBe(2);
+    expect(getTournamentMaxTotalEntries({ tournament_type: "qualification_final", max_reentries: 5 })).toBe(1);
   });
 });
 

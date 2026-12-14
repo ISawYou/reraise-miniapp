@@ -68,6 +68,10 @@ export async function POST(request: Request) {
       // tournament_type "classic" + is_final true from the admin UI.
       // Absent is treated as false.
       is_final?: boolean;
+      registration_mode?: "public" | "invite_only";
+      rating_enabled?: boolean;
+      max_reentries?: number | null;
+      reentry_fee_rub?: number | null;
     };
 
     if (body.scoring_rules_version !== undefined && body.scoring_rules_version !== "current" && body.scoring_rules_version !== "bounty_rebalance_v1") {
@@ -105,6 +109,10 @@ export async function POST(request: Request) {
         placement_points_multiplier: body.placement_points_multiplier ?? null,
         scoring_rules_version: scoringRulesVersion,
         is_final: body.is_final ?? false,
+        registration_mode: body.registration_mode ?? "public",
+        rating_enabled: body.rating_enabled,
+        max_reentries: body.max_reentries,
+        reentry_fee_rub: body.reentry_fee_rub,
       });
     } catch (err) {
       if (err instanceof NoSeasonForDateError || err instanceof AmbiguousSeasonError) {

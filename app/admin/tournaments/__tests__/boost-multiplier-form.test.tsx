@@ -188,6 +188,18 @@ describe("create screen", () => {
     await flush();
     expect(submittedBody()).toMatchObject({ tournament_type: "bomb_pot", placement_points_multiplier: 1 });
   });
+
+  it("opens invitation management immediately after creating the AKIS closed tournament", async () => {
+    await render();
+    mocks.fetchAdminJson.mockImplementation((url: string) => url === "/api/admin/tournaments"
+      ? Promise.resolve({ tournament: { id: "akis-created" } })
+      : Promise.resolve({ season: { title: "Зима" } }));
+    await click("Заполнить параметры АКИС");
+    await act(async () => setValue(container.querySelector('input[type="time"]')!, "18:00"));
+    await click("Создать турнир");
+    await flush();
+    expect(container.querySelector('a[href="/admin/tournaments/akis-created/invitations"]')?.textContent).toContain("Перейти к приглашениям");
+  });
 });
 
 describe("edit screen", () => {

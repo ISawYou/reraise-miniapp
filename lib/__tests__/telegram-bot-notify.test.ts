@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   sendTeamsTelegramNotification,
+  sendTournamentInvitationTelegramNotification,
   sendTournamentPromotionTelegramNotification,
 } from "@/lib/telegram-bot-notify";
 
@@ -103,5 +104,25 @@ describe("sendTournamentPromotionTelegramNotification", () => {
     await expect(
       sendTournamentPromotionTelegramNotification({ telegramId: 1, text: "x", tournamentId: "t" })
     ).resolves.toBe(false);
+  });
+});
+
+describe("sendTournamentInvitationTelegramNotification", () => {
+  it("opens the tournament detail route where the authenticated player sees their personal card", async () => {
+    await sendTournamentInvitationTelegramNotification({
+      telegramId: 18,
+      tournamentTitle: "АКИС — Финальный турнир",
+      startAt: new Date("2026-12-19T15:00:00.000Z"),
+      responseDeadline: new Date("2026-12-17T20:59:00.000Z"),
+      tournamentId: "80000000-0000-4000-8000-000000000021",
+    });
+
+    const body = sentBody();
+    expect(body.chat_id).toBe(18);
+    expect(body.text).toContain("АКИС — Финальный турнир");
+    expect(body.text).toContain("МСК");
+    const button = (body.reply_markup as { inline_keyboard: { text: string; web_app: { url: string } }[][] }).inline_keyboard[0][0];
+    expect(button.text).toBe("Открыть приглашение");
+    expect(button.web_app.url).toMatch(/\/tournaments\/80000000-0000-4000-8000-000000000021$/);
   });
 });

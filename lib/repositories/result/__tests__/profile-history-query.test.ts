@@ -33,3 +33,29 @@ it("aggregates the original all-time knockout facts without loading historical r
   expect(sql).not.toContain('"tournaments"."status" =');
   expect(params).toEqual(["player"]);
 });
+
+it("selects only completed first-place results for trophy history and orders newest first", async () => {
+  await repo.findCompletedTournamentVictoriesByPlayerId("player");
+  const [sql, params] = m.query.mock.calls[0];
+  expect(sql).toContain('"results"."place" =');
+  expect(sql).toContain('"tournaments"."status" =');
+  expect(sql).toContain('order by "tournaments"."start_at" desc, "tournaments"."id" desc');
+  expect(params).toEqual(["player", 1, "completed"]);
+});
+
+it("groups the trophy summary counts in PostgreSQL without loading event histories", async () => {
+  await repo.countCompletedTournamentVictoriesByPlayerId("player");
+  const [sql, params] = m.query.mock.calls[0];
+  expect(sql).toContain("count(*)::int");
+  expect(sql).toContain('group by "tournaments"."tournament_type"');
+  expect(sql).toContain('"results"."place" =');
+  expect(sql).toContain('"tournaments"."status" =');
+  expect(params).toEqual(["player", 1, "completed"]);
+});
+
+it("filters the selected tournament format before loading individual victories", async () => {
+  await repo.findCompletedTournamentVictoriesByPlayerId("player", "bounty");
+  const [sql, params] = m.query.mock.calls[0];
+  expect(sql).toContain('"tournaments"."tournament_type" =');
+  expect(params).toEqual(["player", 1, "completed", "bounty"]);
+});

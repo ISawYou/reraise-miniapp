@@ -1,6 +1,7 @@
 "use client";
 
 import { BackButton } from "@/components/ui/back-button";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { resolveCurrentPlayer } from "@/lib/current-player";
 import { fetchAdminJson } from "@/lib/client-request";
@@ -39,15 +40,31 @@ export const TOURNAMENT_TYPE_OPTIONS: Array<{ value: TournamentPreset; label: st
 const DEFAULT_TOURNAMENT_TYPE: TournamentPreset = "classic";
 const DEFAULT_TOURNAMENT_TEMPLATE = TOURNAMENT_PRESET_TEMPLATES[DEFAULT_TOURNAMENT_TYPE];
 
+function moscowInstant(local: string) {
+  return new Date(`${local}:00+03:00`).toISOString();
+}
+
 export default function AdminTournamentCreatePage() {
   const [player, setPlayer] = useState<Player | null>(null);
   const [accessChecked, setAccessChecked] = useState(false);
 
   const [title, setTitle] = useState(DEFAULT_TOURNAMENT_TEMPLATE.title);
   const [description, setDescription] = useState(DEFAULT_TOURNAMENT_TEMPLATE.description);
-  const [startAt, setStartAt] = useState("");
+  const [akisScheduleMode, setAkisScheduleMode] = useState(false);
+  const [startDate, setStartDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [localStartAt, setLocalStartAt] = useState("");
+  const startAt = akisScheduleMode
+    ? startDate && startTime ? `${startDate}T${startTime}` : ""
+    : localStartAt;
+  const startAtIso = startAt ? (akisScheduleMode ? moscowInstant(startAt) : new Date(startAt).toISOString()) : "";
   const [lateRegistrationEndsAt, setLateRegistrationEndsAt] = useState("");
   const [maxPlayers, setMaxPlayers] = useState("20");
+  const [registrationMode, setRegistrationMode] = useState<"public" | "invite_only">("public");
+  const [ratingEnabled, setRatingEnabled] = useState(true);
+  const [maxReEntries, setMaxReEntries] = useState("");
+  const [reentryFeeRub, setReentryFeeRub] = useState("");
+  const [createdTournamentId, setCreatedTournamentId] = useState<string | null>(null);
   const [preset, setPreset] = useState<TournamentPreset>(DEFAULT_TOURNAMENT_TYPE);
   const [rebalanceRulesEnabled, setRebalanceRulesEnabled] = useState(false);
   const [scoringRulesLoaded, setScoringRulesLoaded] = useState(false);
@@ -106,9 +123,8 @@ export default function AdminTournamentCreatePage() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const isoStartAt = new Date(startAt).toISOString();
         const data = await fetchAdminJson<{ season: { title: string } }>(
-          `/api/admin/seasons/resolve?start_at=${encodeURIComponent(isoStartAt)}`
+          `/api/admin/seasons/resolve?start_at=${encodeURIComponent(startAtIso)}`
         );
         if (!cancelled) {
           setResolvedSeason(data.season);
@@ -125,7 +141,7 @@ export default function AdminTournamentCreatePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [startAt]);
+  }, [startAt, startAtIso]);
 
   async function handleCreateTournament() {
     if (!title.trim()) {
@@ -166,7 +182,7 @@ export default function AdminTournamentCreatePage() {
 
       const { tournament_type, is_final } = presetToTournamentFields(preset);
 
-      await fetchAdminJson<{ tournament: unknown }>("/api/admin/tournaments", {
+      const created = await fetchAdminJson<{ tournament: { id: string } }>("/api/admin/tournaments", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -175,22 +191,21 @@ export default function AdminTournamentCreatePage() {
           title: title.trim(),
           description: description.trim(),
           location: CLUB_ADDRESS,
-          start_at: new Date(startAt).toISOString(),
+          start_at: startAtIso,
           late_registration_ends_at: lateRegistrationEndsAt ? new Date(lateRegistrationEndsAt).toISOString() : null,
           max_players: Number(maxPlayers),
           tournament_type,
           is_final,
+          registration_mode: registrationMode,
+          rating_enabled: ratingEnabled,
+          max_reentries: maxReEntries === "" ? null : Number(maxReEntries),
+          reentry_fee_rub: reentryFeeRub === "" ? null : Number(reentryFeeRub),
           placement_points_multiplier: parsedPlacementPointsMultiplier,
         }),
       });
 
       setMessage("Турнир создан");
-      setTitle(DEFAULT_TOURNAMENT_TEMPLATE.title);
-      setDescription(DEFAULT_TOURNAMENT_TEMPLATE.description);
-      setStartAt("");
-      setMaxPlayers("20");
-      setPreset(DEFAULT_TOURNAMENT_TYPE);
-      setPlacementPointsMultiplier(String(DEFAULT_BOOST_PLACEMENT_POINTS_MULTIPLIER));
+      setCreatedTournamentId(created.tournament.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка создания турнира");
     } finally {
@@ -268,13 +283,15 @@ export default function AdminTournamentCreatePage() {
             rows={4}
           />
 
-          <label className="mt-4 block text-sm text-white/80">Дата и время</label>
-          <input
-            type="datetime-local"
-            value={startAt}
-            onChange={(e) => setStartAt(e.target.value)}
-            className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 outline-none"
-          />
+          <label className="mt-4 block text-sm text-white/80">Дата и время начала{akisScheduleMode ? " (МСК)" : ""}</label>
+          {akisScheduleMode ? (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <input aria-label="Дата начала" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 outline-none" />
+              <input aria-label="Время начала" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 outline-none" />
+            </div>
+          ) : (
+            <input aria-label="Дата и время начала" type="datetime-local" value={localStartAt} onChange={(e) => setLocalStartAt(e.target.value)} className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 outline-none" />
+          )}
           {startAt ? (
             resolvedSeason ? (
               <p className="mt-1.5 text-xs text-white/50">Сезон: {resolvedSeason.title}</p>
@@ -295,6 +312,14 @@ export default function AdminTournamentCreatePage() {
           />
 
           <label className="mb-4 block text-sm text-white/70">Конец поздней регистрации (местное время устройства)<input type="datetime-local" className="mt-2 block w-full rounded-xl border border-white/15 bg-black p-3 text-white" value={lateRegistrationEndsAt} onChange={e=>setLateRegistrationEndsAt(e.target.value)} disabled={preset==="qualification_final"}/></label>
+          <button type="button" onClick={() => {
+            setTitle("АКИС — Финальный турнир");
+            setDescription("Закрытый финальный турнир АКИС. Игровая механика Phoenix. Первый вход бесплатный. Максимум один re-entry за 1 500 ₽. Турнир не участвует в рейтинге клуба. Подтвердите участие до 17 декабря 2026 года, 23:59 МСК. Поздняя регистрация закрывается администратором вручную.");
+            setAkisScheduleMode(true); setStartDate("2026-12-19"); setStartTime(""); setMaxPlayers("18"); setPreset("phoenix");
+            setRegistrationMode("invite_only"); setRatingEnabled(false); setMaxReEntries("1"); setReentryFeeRub("1500");
+            setLateRegistrationEndsAt(""); setPlacementPointsMultiplier("1"); setCreatedTournamentId(null);
+          }} className="mb-2 rounded-lg border border-[#d7b55a]/40 px-3 py-2 text-sm text-[#e7ca7b]">Заполнить параметры АКИС · 19.12.2026</button>
+
           <label className="mt-4 block text-sm text-white/80">Тип турнира</label>
           <select
             value={preset}
@@ -302,7 +327,9 @@ export default function AdminTournamentCreatePage() {
               const nextPreset = e.target.value as TournamentPreset;
               const template = TOURNAMENT_PRESET_TEMPLATES[nextPreset];
               setPreset(nextPreset);
+              setAkisScheduleMode(false);
               if (nextPreset === "qualification_final") { setMaxPlayers("18"); setLateRegistrationEndsAt(""); }
+              setRatingEnabled(nextPreset !== FINAL_MONTH_PRESET && nextPreset !== "qualification_final");
               setTitle(template.title);
               setDescription(template.description);
               if (nextPreset === "phoenix") setPlacementPointsMultiplier("1");
@@ -318,6 +345,22 @@ export default function AdminTournamentCreatePage() {
               </option>
             ))}
           </select>
+
+          <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-black/20 p-3">
+            <label className="flex items-start gap-2 text-sm text-white/80">
+              <input type="checkbox" checked={registrationMode === "invite_only"} onChange={(event) => setRegistrationMode(event.target.checked ? "invite_only" : "public")} />
+              <span>Закрытый допуск по персональным приглашениям</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-white/80">
+              <input type="checkbox" checked={ratingEnabled} onChange={(event) => setRatingEnabled(event.target.checked)} />
+              <span>Начислять рейтинг клуба</span>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs text-white/65">Максимум re-entry<input type="number" min="0" max={preset === "phoenix" ? "1" : undefined} value={maxReEntries} onChange={(event) => setMaxReEntries(event.target.value)} placeholder="Без ограничения" className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-2 py-2 text-sm text-white" /></label>
+              <label className="text-xs text-white/65">Цена re-entry, ₽<input type="number" min="0" value={reentryFeeRub} onChange={(event) => setReentryFeeRub(event.target.value)} placeholder="Не задана" className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-2 py-2 text-sm text-white" /></label>
+            </div>
+            {registrationMode === "invite_only" ? <p className="text-xs text-white/50">Неприглашённые игроки не смогут записаться. После создания откроется управление приглашениями.</p> : null}
+          </div>
 
           {["bounty", "boss_bounty", "progressive_knockout"].includes(preset) ? (
             <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
@@ -359,6 +402,7 @@ export default function AdminTournamentCreatePage() {
           >
             {loading ? "Создаём..." : "Создать турнир"}
           </button>
+          {createdTournamentId && registrationMode === "invite_only" ? <Link href={`/admin/tournaments/${createdTournamentId}/invitations`} className="mt-3 block w-full rounded-lg border border-[#d7b55a]/40 px-3 py-2.5 text-center text-sm font-semibold text-[#e7ca7b]">Перейти к приглашениям</Link> : null}
         </div>
       </div>
     </main>

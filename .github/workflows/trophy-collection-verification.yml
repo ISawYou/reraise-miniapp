@@ -1,0 +1,102 @@
+name: Tournament Trophy Collection Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/api/players/**/trophies/**"
+      - "app/players/**/trophies/**"
+      - "app/players/[id]/page.tsx"
+      - "components/trophies/**"
+      - "features/tournament-trophies.ts"
+      - "features/__tests__/tournament-trophies.test.ts"
+      - "lib/repositories/result/**"
+      - "public/trophies/**"
+      - "tests/trophy-collection/**"
+      - "docs/TROPHY_COLLECTION_IMPLEMENTATION.md"
+      - "docs/trophy-collection-implementation/**"
+      - ".github/workflows/trophy-collection-verification.yml"
+  push:
+    branches: [feature/trophy-collection-implementation]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: trophy-collection-ci-public-test-key
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: synthetic-trophy-collection-ci-session-secret
+      RERAISE_WINTER_EDITION: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations to disposable PostgreSQL
+        run: npm run db:migrate
+      - name: Focused trophy and canonical query tests
+        run: >-
+          npx vitest run
+          features/__tests__/tournament-trophies.test.ts
+          lib/repositories/result/__tests__/profile-history-query.test.ts
+          app/api/players/\[id\]/trophies/__tests__/route.test.ts
+      - name: TypeScript and scoped lint
+        run: |
+          npx tsc --noEmit
+          npx eslint \
+            'app/api/players/[id]/trophies' \
+            'app/players/[id]/trophies' \
+            'app/players/[id]/page.tsx' \
+            components/trophies \
+            features/tournament-trophies.ts \
+            features/__tests__/tournament-trophies.test.ts \
+            lib/repositories/result \
+            tests/trophy-collection
+      - name: Build production application
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+      - name: Install Chromium for authenticated route screenshots
+        run: |
+          npm install --no-save --package-lock=false @playwright/test
+          npx playwright install --with-deps chromium
+      - name: Prepare standalone production assets
+        run: |
+          mkdir -p .next/standalone/.next/static
+          cp -R .next/static/. .next/standalone/.next/static/
+          cp -R public .next/standalone/public
+      - name: Seed synthetic authenticated profile fixtures
+        run: node tests/trophy-collection/seed.mjs
+      - name: Capture actual authenticated profile and collection routes
+        run: npx playwright test --config tests/trophy-collection/playwright.config.mjs
+      - name: Upload authenticated screenshots and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trophy-collection-authenticated-screenshots
+          path: |
+            artifacts/trophy-collection/screenshots/**
+            test-results/trophy-collection/**
+            playwright-report/trophy-collection/**
+          if-no-files-found: warn

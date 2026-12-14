@@ -29,6 +29,10 @@ export function mapRowToTournament(row: typeof tournaments.$inferSelect): Tourna
     rating_guarantee: row.ratingGuarantee,
     placement_points_multiplier: row.placementPointsMultiplier,
     is_final: row.isFinal ?? false,
+    registration_mode: row.registrationMode as Tournament["registration_mode"],
+    rating_enabled: row.ratingEnabled,
+    max_reentries: row.maxReEntries,
+    reentry_fee_rub: row.reentryFeeRub,
   };
 }
 
@@ -58,6 +62,10 @@ export function tournamentColumnValues(data: TournamentInsert | TournamentPatch)
     values.placementPointsMultiplier = data.placement_points_multiplier;
   }
   if (data.is_final !== undefined) values.isFinal = data.is_final;
+  if (data.registration_mode !== undefined) values.registrationMode = data.registration_mode;
+  if (data.rating_enabled !== undefined) values.ratingEnabled = data.rating_enabled;
+  if (data.max_reentries !== undefined) values.maxReEntries = data.max_reentries;
+  if (data.reentry_fee_rub !== undefined) values.reentryFeeRub = data.reentry_fee_rub;
   return values;
 }
 

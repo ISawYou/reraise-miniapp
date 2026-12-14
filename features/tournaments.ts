@@ -19,7 +19,7 @@ import {
   assertTournamentTypeSupportsFormula,
   calculateRatingPointsForTournament,
 } from "@/features/rating-v2";
-import { isRatingEligibleTournament } from "@/lib/tournament-helpers";
+import { getTournamentMaxTotalEntries, isRatingEligibleTournament } from "@/lib/tournament-helpers";
 import { assertValidResultPlaces } from "@/lib/tournament-results-validation";
 import { computeDerivedEliminationPlaces } from "@/lib/tournament-placement";
 import {
@@ -40,7 +40,7 @@ import {
   createWalkInParticipantWithinLock,
   reconcileTournamentWaitlistCapacity,
   unEliminateTournamentPlayerWithinCapacity,
-  writeAttendanceWithinTournamentLock,
+  writeInviteOnlyGameFactWithinTournamentLock,
 } from "@/features/tournament-waitlist-capacity";
 import {
   findRegistrationNoShowAt,
@@ -142,6 +142,10 @@ function mapTournamentRow(row: TournamentRow): Tournament {
     placement_points_multiplier:
       row.placement_points_multiplier != null ? Number(row.placement_points_multiplier) : 1,
     is_final: row.is_final ?? false,
+    registration_mode: row.registration_mode ?? "public",
+    rating_enabled: row.rating_enabled ?? null,
+    max_reentries: row.max_reentries ?? null,
+    reentry_fee_rub: row.reentry_fee_rub ?? null,
   };
 }
 
@@ -319,7 +323,7 @@ export async function registerPlayerForTournament(
   // function). Checked before any registered/waitlist entry is
   // created/reactivated below -- title/description/tournament_type must
   // never be used to infer this, only tournament.is_final.
-  if (tournament.is_final || tournament.tournament_type === "qualification_final") {
+  if (tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") {
     // An (admin-curated) waitlist row on a final is returned untouched, as
     // before -- no self-service call may change a final's composition.
     if (existingRegistration?.status === "waitlist") {
@@ -386,7 +390,7 @@ export async function cancelPlayerRegistration(
   // A manually-added final participant must not be able to self-remove --
   // only the admin manual-participant flow (removeAdminTournamentParticipant,
   // a separate code path) can change a final's composition.
-  if (tournament.is_final || tournament.tournament_type === "qualification_final") {
+  if (tournament.is_final || tournament.tournament_type === "qualification_final" || tournament.registration_mode === "invite_only") {
     throw new Error(FINAL_CANCELLATION_REJECTED_MESSAGE);
   }
 
@@ -1281,13 +1285,20 @@ export async function setTournamentPlayerElimination(
 
   const eliminatedAt = existingEliminatedAt ?? new Date().toISOString();
 
-  await tournamentLiveStateRepository.upsertElimination({
+  const elimination = {
     tournament_id: tournamentId,
     player_id: playerId,
     eliminated: true,
     eliminated_at: eliminatedAt,
     updated_at: new Date().toISOString(),
-  });
+  };
+  if (process.env.DATABASE_PROVIDER === "postgres") {
+    await writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) =>
+      tournamentLiveStateRepository.upsertElimination(elimination, tx)
+    );
+  } else {
+    await tournamentLiveStateRepository.upsertElimination(elimination);
+  }
 
   // The eliminated player's seat is now free -- hand it to the waitlist
   // (only while Late Registration is open; idempotent, so N calls from a
@@ -1446,7 +1457,7 @@ export async function setTournamentPlayerAttendance(
   // check (see cancelOwnRegistrationWithinLock). Legacy provider: as before.
   const result =
     process.env.DATABASE_PROVIDER === "postgres"
-      ? await writeAttendanceWithinTournamentLock(tournamentId, (tx) =>
+      ? await writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) =>
           tournamentLiveStateRepository.upsertAttendance(row, tx)
         )
       : await tournamentLiveStateRepository.upsertAttendance(row);
@@ -1499,9 +1510,10 @@ export async function setTournamentPlayerRebuyState(
       expectedEntries: rebuys, addons,
     });
   }
-  const maxEntries = tournament.tournament_type === "qualification_final" ? 1 : tournament.tournament_type === "phoenix" ? 2 : null;
-  if (maxEntries !== null && (addons !== 0 || !Number.isInteger(rebuys) || rebuys < 0 || rebuys > maxEntries)) throw new Error("Для этого формата запрещены дополнительные входы и превышение лимита входов");
-  return tournamentLiveStateRepository.upsertRebuyState({
+  const maxEntries = getTournamentMaxTotalEntries(tournament);
+  if (maxEntries !== null && (!Number.isInteger(rebuys) || rebuys < 0 || rebuys > maxEntries)) throw new Error("Превышено ограничение входов для этого турнира");
+  if ((tournament.tournament_type === "qualification_final" || tournament.tournament_type === "phoenix") && addons !== 0) throw new Error("Для этого формата запрещены дополнительные входы");
+  const rebuyState = {
     tournament_id: tournamentId,
     player_id: playerId,
     rebuys,
@@ -1512,7 +1524,10 @@ export async function setTournamentPlayerRebuyState(
         : authorization?.source === "sheet_sync"
           ? { source: "sheet_sync", actor_id: null, request_id: crypto.randomUUID() }
           : undefined,
-  });
+  } satisfies Parameters<typeof tournamentLiveStateRepository.upsertRebuyState>[0];
+  return process.env.DATABASE_PROVIDER === "postgres"
+    ? writeInviteOnlyGameFactWithinTournamentLock(tournamentId, playerId, (tx) => tournamentLiveStateRepository.upsertRebuyState(rebuyState, tx))
+    : tournamentLiveStateRepository.upsertRebuyState(rebuyState);
 }
 
 // Public contract for the read-only Poker Clock integration surface
