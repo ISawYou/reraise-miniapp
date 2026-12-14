@@ -13,6 +13,8 @@ import type {
   ResultAttendanceRow,
   ResultHistoryRow,
   ResultHistoryPage,
+  CompletedTournamentVictoryRow,
+  CompletedTournamentVictoryCountRow,
   SeasonRecapResultRow,
   TeamScoringResultRow,
   PlayerClubDiscountHistoryRow,
@@ -42,6 +44,73 @@ type PlayerLeaderboardJoin = {
 // features/achievements.ts, features/admin.ts (cascading delete) and
 // app/api/leaderboard/route.ts. No new behavior.
 export class SupabaseResultRepository implements ResultRepository {
+  async countCompletedTournamentVictoriesByPlayerId(playerId: string): Promise<CompletedTournamentVictoryCountRow[]> {
+    const supabase = getSupabaseServer();
+    const counts = new Map<string, number>();
+    const pageSize = 1000;
+
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
+        .from("results")
+        .select("tournament_id,tournament:tournaments!inner(tournament_type,status)")
+        .eq("player_id", playerId)
+        .eq("place", 1)
+        .eq("tournament.status", "completed")
+        .order("tournament_id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+
+      const rows = (data ?? []) as Array<{
+        tournament: { tournament_type: string } | Array<{ tournament_type: string }> | null;
+      }>;
+      for (const row of rows) {
+        const tournament = flattenEmbedded(row.tournament);
+        if (tournament) counts.set(tournament.tournament_type, (counts.get(tournament.tournament_type) ?? 0) + 1);
+      }
+      if (rows.length < pageSize) {
+        return Array.from(counts, ([tournament_type, count]) => ({ tournament_type, count }));
+      }
+    }
+  }
+
+  async findCompletedTournamentVictoriesByPlayerId(playerId: string, tournamentType?: string): Promise<CompletedTournamentVictoryRow[]> {
+    const supabase = getSupabaseServer();
+    const victories: CompletedTournamentVictoryRow[] = [];
+    const pageSize = 1000;
+
+    for (let offset = 0; ; offset += pageSize) {
+      let query = supabase
+        .from("results")
+        .select("tournament_id,tournament:tournaments!inner(title,start_at,tournament_type,status)")
+        .eq("player_id", playerId)
+        .eq("place", 1)
+        .eq("tournament.status", "completed");
+      if (tournamentType) query = query.eq("tournament.tournament_type", tournamentType);
+      const { data, error } = await query
+        .order("tournament(start_at)", { ascending: false })
+        .order("tournament_id", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) throw new Error(error.message);
+
+      const rows = (data ?? []) as Array<{
+        tournament_id: string;
+        tournament: { title: string; start_at: string; tournament_type: string } | Array<{ title: string; start_at: string; tournament_type: string }> | null;
+      }>;
+      for (const row of rows) {
+        const tournament = flattenEmbedded(row.tournament);
+        if (!tournament) continue;
+        victories.push({
+          tournament_id: row.tournament_id,
+          tournament_title: tournament.title,
+          tournament_start_at: tournament.start_at,
+          tournament_type: tournament.tournament_type,
+        });
+      }
+      if (rows.length < pageSize) return victories;
+    }
+  }
+
   async countByPlayerId(playerId: string): Promise<number> {
     const supabase = getSupabaseServer();
     const { count, error } = await supabase

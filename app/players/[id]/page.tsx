@@ -34,6 +34,8 @@ import {
   ProfileKpiCell,
 } from "@/components/profile/profile-primitives";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
+import Image from "next/image";
+import { formatVictoryCount } from "@/features/tournament-trophies";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
 import {
   buildAchievementDisplayModel,
@@ -187,6 +189,7 @@ export default function PlayerProfilePage() {
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [featuredKeys, setFeaturedKeys] = useState<string[]>([]);
   const [featuredDraft, setFeaturedDraft] = useState<string[]>([]);
+  const [trophySummary, setTrophySummary] = useState<{ totalVictories: number; trophies: Array<{ slug: string; image: string; count: number }> } | null>(null);
   const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
   const [featuredSaving, setFeaturedSaving] = useState(false);
   const [dealerCard, setDealerCard] = useState<PersonalDealerCardSummary | null>(null);
@@ -315,6 +318,23 @@ export default function PlayerProfilePage() {
     }
 
     loadPage();
+  }, [playerId]);
+
+  useEffect(() => {
+    if (!playerId) return;
+    let cancelled = false;
+    fetch(`/api/players/${playerId}/trophies`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Не удалось загрузить трофеи");
+        return response.json();
+      })
+      .then((data: typeof trophySummary) => {
+        if (!cancelled && data) setTrophySummary(data);
+      })
+      .catch(() => {
+        // Trophy collection is an independent, read-only profile section.
+      });
+    return () => { cancelled = true; };
   }, [playerId]);
 
   // Follow summary: independent of loadPage -- a failure here simply leaves
@@ -694,6 +714,30 @@ export default function PlayerProfilePage() {
         ) : null}
 
         <div className="mt-6 space-y-3">
+          <Link
+            href={`/players/${player.id}/trophies`}
+            className="block rounded-2xl border border-[#c6a551]/25 bg-[linear-gradient(145deg,#17231d_0%,#0b100d_72%)] p-4 text-white"
+            data-testid="profile-trophy-collection"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-lg font-semibold">Трофеи турниров</p>
+                <p className="mt-1 text-xs text-white/55">
+                  {trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 14 форматов` : "Коллекция форматов турниров"}
+                </p>
+              </div>
+              <ArrowRightIcon />
+            </div>
+            <div className="mt-3 flex -space-x-2">
+              {(trophySummary?.trophies.filter((trophy) => trophy.count > 0).slice(0, 4) ?? []).map((trophy) => (
+                <span key={trophy.slug} className="relative h-10 w-10 overflow-hidden rounded-full border border-[#c6a551]/30 bg-[#0b100d]">
+                  <Image src={trophy.image} alt="" fill sizes="40px" className="object-contain" />
+                </span>
+              ))}
+              {trophySummary?.totalVictories === 0 ? <span className="py-2 text-xs text-white/40">Первые медали ждут вас</span> : null}
+              {trophySummary === null ? <span className="py-2 text-xs text-white/40">Победы по форматам</span> : null}
+            </div>
+          </Link>
           <Link
             href={`/players/${player.id}/achievements`}
             className="block rounded-2xl border border-[#8a6a4a]/20 bg-[linear-gradient(160deg,#1c140f_0%,#120d0a_100%)] p-4 text-white"

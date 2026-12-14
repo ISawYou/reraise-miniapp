@@ -14,6 +14,8 @@ import type {
   ResultAttendanceRow,
   ResultHistoryRow,
   ResultHistoryPage,
+  CompletedTournamentVictoryRow,
+  CompletedTournamentVictoryCountRow,
   SeasonRecapResultRow,
   TeamScoringResultRow,
   PlayerClubDiscountHistoryRow,
@@ -39,6 +41,46 @@ function errorMessage(err: unknown): string {
 // unique-constraint conflicts today; that ordering lives in
 // features/tournaments.ts and is untouched here.
 export class PostgresResultRepository implements ResultRepository {
+  async countCompletedTournamentVictoriesByPlayerId(playerId: string): Promise<CompletedTournamentVictoryCountRow[]> {
+    return db
+      .select({
+        tournament_type: tournaments.tournamentType,
+        count: sql<number>`count(*)::int`.mapWith(Number),
+      })
+      .from(results)
+      .innerJoin(tournaments, eq(results.tournamentId, tournaments.id))
+      .where(and(
+        eq(results.playerId, playerId),
+        eq(results.place, 1),
+        eq(tournaments.status, "completed"),
+      ))
+      .groupBy(tournaments.tournamentType);
+  }
+
+  async findCompletedTournamentVictoriesByPlayerId(playerId: string, tournamentType?: string): Promise<CompletedTournamentVictoryRow[]> {
+    const rows = await db
+      .select({
+        tournament_id: results.tournamentId,
+        tournament_title: tournaments.title,
+        tournament_start_at: tournaments.startAt,
+        tournament_type: tournaments.tournamentType,
+      })
+      .from(results)
+      .innerJoin(tournaments, eq(results.tournamentId, tournaments.id))
+      .where(and(
+        eq(results.playerId, playerId),
+        eq(results.place, 1),
+        eq(tournaments.status, "completed"),
+        tournamentType ? eq(tournaments.tournamentType, tournamentType) : undefined,
+      ))
+      .orderBy(desc(tournaments.startAt), desc(tournaments.id));
+
+    return rows.map((row) => ({
+      ...row,
+      tournament_start_at: row.tournament_start_at.toISOString(),
+    }));
+  }
+
   async countByPlayerId(playerId: string): Promise<number> {
     const rows = await db
       .select({ count: sql`count(*)`.mapWith(Number) })

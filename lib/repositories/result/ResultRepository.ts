@@ -111,6 +111,21 @@ export type ResultHistoryRow = {
 // A bounded read of completed results, ordered by tournament date + id.
 export type ResultHistoryPage = { limit: number; offset: number };
 
+// Canonical wins for the public tournament trophy collection. This is a
+// read-only projection of completed result rows joined to their tournament;
+// `place = 1` is the same persisted winner marker used by tournament results.
+export type CompletedTournamentVictoryRow = {
+  tournament_id: string;
+  tournament_title: string;
+  tournament_start_at: string;
+  tournament_type: string;
+};
+
+export type CompletedTournamentVictoryCountRow = {
+  tournament_type: string;
+  count: number;
+};
+
 // RERAISE Finance export (features/finance-export.ts) -- the minimal, raw
 // per-result fields Finance's attendance/reentry/addon aggregation needs
 // for one tournament. `arrived` stays tri-state on purpose (see
@@ -259,6 +274,8 @@ export interface ResultRepository {
   // for season records.
   findSeasonRecapRows(seasonId: string): Promise<SeasonRecapResultRow[]>;
   findHistoryWithTournamentByPlayerId(playerId: string, page?: ResultHistoryPage): Promise<ResultHistoryRow[]>;
+  countCompletedTournamentVictoriesByPlayerId(playerId: string): Promise<CompletedTournamentVictoryCountRow[]>;
+  findCompletedTournamentVictoriesByPlayerId(playerId: string, tournamentType?: string): Promise<CompletedTournamentVictoryRow[]>;
   sumHistoryKnockoutsByPlayerId(playerId: string): Promise<number>;
   findAllForTeamScoring(): Promise<TeamScoringResultRow[]>;
 
