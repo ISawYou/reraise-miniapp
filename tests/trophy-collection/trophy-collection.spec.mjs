@@ -188,7 +188,7 @@ test("synthetic browser logout clears the session and prevents back/refresh acce
   await page.reload();
   await expect(page).toHaveURL(/\/login$/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/login$/);
 
   await page.goto(`/players/${ownerId}`);
   await expect(page.getByTestId("logout-open")).toHaveCount(0);
