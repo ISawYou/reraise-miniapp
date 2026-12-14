@@ -74,8 +74,19 @@ const activeConfigFiles = [
 ];
 for (const file of activeConfigFiles) {
   const source = await readFile(path.join(root, file), "utf8");
-  for (const name of retiredEnvironment.slice(0, 3)) {
-    assert(!source.includes(name), `${file} still configures retired variable ${name}`);
+  for (const name of retiredEnvironment) {
+    assert(!new RegExp(`^\\s*${name}\\s*:`, "m").test(source), `${file} still configures retired variable ${name}`);
+  }
+}
+
+for (const dir of [".github/workflows", "tests"]) {
+  for (const file of await walk(dir)) {
+    if (!/\.(?:yml|yaml|mjs|js|ts)$/.test(file)) continue;
+    const source = await readFile(path.join(root, file), "utf8");
+    assert(
+      !/(?:NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)\s*[:=]/.test(source),
+      `${file} still injects a retired Supabase environment variable`,
+    );
   }
 }
 

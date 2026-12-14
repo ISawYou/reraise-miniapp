@@ -729,7 +729,7 @@ export default function PlayerProfilePage() {
               <ArrowRightIcon />
             </div>
             <div className="mt-3 flex -space-x-2">
-              {(trophySummary?.trophies.filter((trophy) => trophy.count > 0).slice(0, 4) ?? []).map((trophy) => (
+              {(trophySummary?.trophies?.filter((trophy) => trophy.count > 0).slice(0, 4) ?? []).map((trophy) => (
                 <span key={trophy.slug} className="relative h-10 w-10 overflow-hidden rounded-full border border-[#c6a551]/30 bg-[#0b100d]">
                   <Image src={trophy.image} alt="" fill sizes="40px" className="object-contain" />
                 </span>

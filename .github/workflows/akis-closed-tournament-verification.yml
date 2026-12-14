@@ -3,7 +3,7 @@ name: AKIS Closed Tournament Verification
 on:
   pull_request:
     branches:
-      - feature/akis-closed-schema-20261219
+      - main
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,6 @@ jobs:
       DATABASE_PROVIDER: postgres
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise_akis_test
       AKIS_TOURNAMENT_POSTGRES_TEST_URL: postgres://reraise:test-only-password@localhost:5432/reraise_akis_test
-      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: local-only-test-key
       NEXT_PUBLIC_APP_URL: https://preview.invalid
       NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
       SESSION_SECRET: akis-ci-only-session-secret
@@ -71,7 +69,7 @@ jobs:
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/tournaments/create/page.tsx 'app/admin/tournaments/[id]/invitations/page.tsx' app/api/admin/tournaments 'app/api/tournaments/[id]/invitation' app/api/tournaments/invitations/route.ts app/tournaments components/tournaments/tournament-card.tsx components/tournaments/tournament-invitation-card.tsx features/tournament-invitations.ts features/tournament-waitlist-capacity.ts features/tournament-row-lock.ts features/postgres-tournament-completion.ts lib/tournament-creation.ts lib/tournament-helpers.ts lib/repositories/tournament/PostgresTournamentRepository.ts lib/repositories/tournament/SupabaseTournamentRepository.ts lib/telegram-bot-notify.ts
+          npx eslint app/admin/tournaments/create/page.tsx 'app/admin/tournaments/[id]/invitations/page.tsx' app/api/admin/tournaments 'app/api/tournaments/[id]/invitation' app/api/tournaments/invitations/route.ts app/tournaments components/tournaments/tournament-card.tsx components/tournaments/tournament-invitation-card.tsx features/tournament-invitations.ts features/tournament-waitlist-capacity.ts features/tournament-row-lock.ts features/postgres-tournament-completion.ts lib/tournament-creation.ts lib/tournament-helpers.ts lib/repositories/tournament/PostgresTournamentRepository.ts lib/telegram-bot-notify.ts
       - name: Production build
         run: npm run build
       - name: Preserve AKIS interface screenshots

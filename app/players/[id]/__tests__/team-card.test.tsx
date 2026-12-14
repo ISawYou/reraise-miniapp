@@ -146,7 +146,11 @@ describe("Profile V2 composition", () => {
     };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
       ok: true,
-      json: async () => url.endsWith("/profile-v2") ? { mode: own ? "own" : "public", profile } : { visuals: [] },
+      json: async () => url.endsWith("/profile-v2")
+        ? { mode: own ? "own" : "public", profile }
+        : url.endsWith("/trophies")
+          ? { totalVictories: 0, trophies: [] }
+          : { visuals: [] },
     })));
   }
 
@@ -184,7 +188,7 @@ describe("Profile V2 composition", () => {
     expect(container.textContent).toContain("Profile unavailable");
     expect(container.querySelector('[data-testid="profile-hero"]')).toBeNull();
     expect(mocks.legacyPlayerRead).not.toHaveBeenCalled();
-    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url) === "/api/achievement-visuals")).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url).endsWith("/trophies") || String(url) === "/api/achievement-visuals")).toBe(true);
   });
 
   it("orders personal upcoming registrations before My Work and removes missions and tabs", async () => {

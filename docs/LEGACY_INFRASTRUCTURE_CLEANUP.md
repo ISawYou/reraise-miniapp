@@ -4,10 +4,9 @@
 
 This cleanup makes the current VPS architecture explicit and removes
 application/runtime dependencies on retired Vercel and Supabase infrastructure.
-The source-of-truth Graphify graph available during the audit was generated on
-2026-11-11; it showed repository factories and the tournament page's hosted
-Realtime subscriptions. Each dependency was verified against source on the
-cleanup branch before it was changed.
+Graphify was not available in the isolated maintenance environment for this
+final pass. The dependency inventory was checked against current source,
+workflow, package and deployment files.
 
 | Area | Cleanup |
 |---|---|
@@ -29,6 +28,24 @@ Published `lib/db/migrations/` files and snapshots are unchanged. No production
 data, VPS configuration, external resource, or shared service was modified.
 
 ## External cleanup checklist
+
+### Read-only production storage audit (2026-12-15)
+
+The owner authorized one bounded, read-only SSH audit. PostgreSQL reads used a
+read-only transaction with a 10-second `statement_timeout`; file checks used
+the running container's actual bind mount `/opt/reraise/storage` →
+`/app/public/storage`. The report contains aggregates only:
+
+- 355 unique persistent URL paths; 398 files are present in persistent storage.
+- `missing=0`, `outside_storage=0`, `retired_refs=0`.
+- The paths cover 341 custom player avatars, 6 team avatars, 1 activity image,
+  and 7 persisted tournament artwork URLs. Tournament and achievement artwork
+  references shipped as static assets were checked against paths in the running
+  image (4 tournament originals, 4 derivatives, 12 achievement visuals).
+- 504 external Telegram avatar references remain Telegram CDN URLs; they do
+  not reference Supabase or Vercel storage.
+
+No database, file, container or server setting was changed.
 
 Do not perform these deletions until the replacement release is merged,
 deployed, and verified in production.
