@@ -86,6 +86,12 @@ if args[0] == "pull":
     if os.environ["DEPLOY_TEST_MODE"] == "candidate_tampered_after_pull":
         (base / "docker-compose.deploy.123.1.yml").write_text("tampered after pull\n")
     sys.exit(0)
+if args[0] == "images":
+    print(old + " " + os.environ.get("PREVIOUS_SHA", "b" * 40))
+    if os.environ["DEPLOY_TEST_MODE"] == "ambiguous_source": print(old + " " + "d" * 40)
+    print(pair + " " + os.environ.get("PAIR_SHA", "c" * 40))
+    print(new + " " + "a" * 40)
+    sys.exit(0)
 if args[0] == "tag":
     if args[2].endswith(":deploy-recovery"): (base / "recovery_tag").write_text(args[1])
     if args[2].endswith(":rollback-previous"):
@@ -99,6 +105,8 @@ if args[0] == "image":
         sys.exit(0)
     ref = args[2]
     if ref == os.environ.get("PAIR_IMAGE") and os.environ["DEPLOY_TEST_MODE"] == "missing_pair_image": sys.exit(1)
+    if ref.endswith(":" + os.environ.get("PREVIOUS_SHA", "b" * 40)) and os.environ["DEPLOY_TEST_MODE"] == "source_ref_mismatch":
+        print(pair); sys.exit(0)
     if ref.endswith(":rollback-previous"):
         if "rollback_tag" not in state: sys.exit(1)
         print(state["rollback_tag"]); sys.exit(0)
@@ -107,7 +115,7 @@ if args[0] == "image":
 if args[0] == "inspect":
     fmt = args[args.index("--format") + 1]
     if "json .State" in fmt: print(json.dumps(state))
-    elif "Config.Image" in fmt: print("ghcr.io/isawyou/re-raise:" + os.environ.get("PREVIOUS_SHA", "b" * 40))
+    elif "Config.Image" in fmt: print(state.get("ConfigImage", "ghcr.io/isawyou/re-raise:" + os.environ.get("PREVIOUS_SHA", "b" * 40)))
     else: print(state["Image"])
     sys.exit(0)
 if args[0] == "compose":
@@ -118,6 +126,7 @@ if args[0] == "compose":
         is_new = image.endswith(":" + "a" * 40)
         if not is_new and os.environ["DEPLOY_TEST_MODE"] == "runtime_unavailable": sys.exit(1)
         state["Image"] = new if is_new else old
+        state["ConfigImage"] = image
         state["Status"] = "created" if is_new else "running"
         state["Health"]["Status"] = "starting" if is_new else "healthy"
         state_file.write_text(json.dumps(state))
@@ -154,6 +163,7 @@ def run_case(mode):
         newer_candidate.write_text("newer candidate\n")
         state = base / "state.json"
         state.write_text(json.dumps({"Status": "running", "Health": {"Status": "healthy"}, "Image": OLD,
+                                     "ConfigImage": OLD if mode == "ambiguous_source" else "ghcr.io/isawyou/re-raise:" + PREVIOUS_SHA,
                                      "rollback_tag": OLD if mode == "pair_tag_mismatch" else PAIR_IMAGE}))
         pair_id = PAIR_SHA + ".1.1"
         subprocess.run([sys.executable, str(ROOT / "rollback-pair.py"), "create", str(base), pair_id,
@@ -171,7 +181,7 @@ def run_case(mode):
             "DEPLOY_TEST_DIR": str(base), "DEPLOY_TEST_MODE": mode,
             "DEPLOY_COMPOSE_SECONDS": "1", "DEPLOY_DOCKER_SECONDS": "2",
             "DEPLOY_HEALTH_SECONDS": "2", "DEPLOY_PULL_SECONDS": "2",
-            "OLD_IMAGE": OLD, "NEW_IMAGE": NEW, "PAIR_IMAGE": PAIR_IMAGE,
+            "OLD_IMAGE": OLD, "NEW_IMAGE": NEW, "PAIR_IMAGE": PAIR_IMAGE, "PAIR_SHA": PAIR_SHA,
             "PREVIOUS_SHA": PREVIOUS_SHA,
         }
         checksum = hashlib.sha256(candidate.read_bytes()).hexdigest()
@@ -188,7 +198,7 @@ def run_case(mode):
             assert json.loads(state.read_text())["Status"] == "created", "forward recreate was not reached"
             process.send_signal(signal.SIGTERM)
         output, _ = process.communicate(timeout=10)
-        if mode in ("success", "stale_marker", "rotation"):
+        if mode in ("success", "stale_marker", "rotation", "success_manual_rollback"):
             assert process.returncode == 0, output
             assert json.loads(state.read_text())["Image"] == NEW, output
             assert canonical.read_text() == "new compose\n", output
@@ -199,6 +209,27 @@ def run_case(mode):
             assert (base / "rollback-pairs" / current_pair / "docker-compose.yml").read_text() == "old compose\n"
             assert json.loads(state.read_text())["rollback_tag"] == OLD
             assert not (base / "rollback-pairs" / pair_id).exists()
+            if mode == "success_manual_rollback":
+                manual = subprocess.run(["bash", str(ROOT / "rollback-production.sh")], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                assert manual.returncode == 0, manual.stdout + manual.stderr
+                rolled_state = json.loads(state.read_text())
+                assert rolled_state["Image"] == OLD and rolled_state["ConfigImage"] == OLD, rolled_state
+                assert canonical.read_text() == "old compose\n"
+                next_candidate = base / "docker-compose.deploy.123.2.yml"
+                next_tool = base / "rollback-pair.123.2.py"
+                shutil.copy2(ROOT / "rollback-pair.py", next_tool)
+                next_checksum = hashlib.sha256(next_candidate.read_bytes()).hexdigest()
+                next_tool_checksum = hashlib.sha256(next_tool.read_bytes()).hexdigest()
+                next_run = subprocess.run(["bash", str(SCRIPT), SHA, "ghcr.io/isawyou/re-raise", "123.2",
+                                           next_checksum, str(next_tool), next_tool_checksum], env=env,
+                                          capture_output=True, text=True, timeout=10)
+                assert next_run.returncode == 0, next_run.stdout + next_run.stderr
+                assert json.loads(state.read_text())["ConfigImage"] == "ghcr.io/isawyou/re-raise:" + SHA
+                rotated = json.loads(subprocess.run([sys.executable, str(ROOT / "rollback-pair.py"), "validate",
+                                                     str(base), (base / "rollback-current").read_text().strip()],
+                                                    capture_output=True, text=True, check=True).stdout)
+                assert rotated["image_id"] == OLD and rotated["source_release_sha"] == PREVIOUS_SHA, rotated
         elif mode == "runtime_unavailable":
             assert process.returncode != 0, output
             recovery = json.loads((base / ".deploy-recovery-state").read_text())
@@ -206,7 +237,7 @@ def run_case(mode):
             assert (base / "docker-compose.rollback.yml").read_text() == "old compose\n", output
             assert canonical.read_text() == "old compose\n", output
             assert (base / "recovery_tag").read_text() == OLD, output
-        elif mode in ("checksum_mismatch", "candidate_tampered_after_pull", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch"):
+        elif mode in ("checksum_mismatch", "candidate_tampered_after_pull", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch", "source_ref_mismatch", "ambiguous_source"):
             assert process.returncode != 0, output
             assert json.loads(state.read_text())["Image"] == OLD, output
             assert canonical.read_text() == "old compose\n", output
@@ -239,14 +270,31 @@ def run_case(mode):
             assert canonical.read_text() == "old compose\n", (mode, output)
             assert not (base / ".deploy-recovery-state").exists(), (mode, output)
             assert not (base / "docker-compose.rollback.yml").exists(), (mode, output)
+            if mode in ("failure", "interrupted"):
+                recovered_state = json.loads(state.read_text())
+                assert recovered_state["ConfigImage"] == OLD, recovered_state
+                env["DEPLOY_TEST_MODE"] = "success"
+                next_candidate = base / "docker-compose.deploy.123.2.yml"
+                next_tool = base / "rollback-pair.123.2.py"
+                shutil.copy2(ROOT / "rollback-pair.py", next_tool)
+                next_checksum = hashlib.sha256(next_candidate.read_bytes()).hexdigest()
+                next_tool_checksum = hashlib.sha256(next_tool.read_bytes()).hexdigest()
+                next_run = subprocess.run(["bash", str(SCRIPT), SHA, "ghcr.io/isawyou/re-raise", "123.2",
+                                           next_checksum, str(next_tool), next_tool_checksum], env=env,
+                                          capture_output=True, text=True, timeout=10)
+                assert next_run.returncode == 0, next_run.stdout + next_run.stderr
+                assert json.loads(state.read_text())["ConfigImage"] == "ghcr.io/isawyou/re-raise:" + SHA
         if mode == "restore_interrupted":
             assert candidate.read_text() == "new compose\n", mode
+        elif mode in ("success_manual_rollback", "failure", "interrupted"):
+            assert not newer_candidate.exists(), mode
+            assert canonical.read_text() == "newer candidate\n", mode
         else:
             assert newer_candidate.read_text() == "newer candidate\n", mode
         print(f"PASS {mode}")
 
 
-for scenario in ("success", "failure", "timeout", "interrupted", "stale_marker", "runtime_unavailable", "checksum_mismatch", "candidate_tampered_after_pull", "restore_interrupted", "rotation", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch"):
+for scenario in ("success", "success_manual_rollback", "failure", "timeout", "interrupted", "stale_marker", "runtime_unavailable", "checksum_mismatch", "candidate_tampered_after_pull", "restore_interrupted", "rotation", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch", "source_ref_mismatch", "ambiguous_source"):
     run_case(scenario)
 
 

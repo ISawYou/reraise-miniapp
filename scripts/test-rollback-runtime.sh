@@ -7,11 +7,15 @@ NETWORK="reraise-rollback-test-$RANDOM-$$"
 PG="reraise-rollback-pg-$RANDOM-$$"
 OLD_APP="reraise-rollback-old-$RANDOM-$$"
 NEW_APP="reraise-rollback-new-$RANDOM-$$"
+REPRO_PROJECT="reraise-image-id-repro-$RANDOM-$$"
+REPRO_DIR="$(mktemp -d)"
 DB_PASSWORD="synthetic-test-password"
 DATABASE_URL="postgres://postgres:${DB_PASSWORD}@${PG}:5432/reraise"
 cleanup() {
+  docker compose -p "$REPRO_PROJECT" -f "$REPRO_DIR/docker-compose.yml" down --remove-orphans >/dev/null 2>&1 || true
   docker rm -f "$NEW_APP" "$OLD_APP" "$PG" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
+  rm -rf "$REPRO_DIR"
 }
 trap cleanup EXIT
 
@@ -33,6 +37,32 @@ docker run --rm --network "$NETWORK" -e DATABASE_PROVIDER=postgres -e DATABASE_U
 # Exercise the old production image with its legacy-compatible environment
 # plus PostgreSQL. All values below are synthetic and are not logged.
 docker pull "$ROLLBACK_IMAGE_REF" >/dev/null
+
+# Reproduce the exact Compose metadata transition used by recovery: first use
+# the immutable SHA tag, then recreate the same image by its sha256 image ID.
+cat > "$REPRO_DIR/docker-compose.yml" <<'YAML'
+services:
+  app:
+    image: ${RERAISE_IMAGE}
+    entrypoint: ["node", "-e", "setInterval(() => {}, 1000)"]
+YAML
+RERAISE_IMAGE="$ROLLBACK_IMAGE_REF" docker compose --project-directory "$REPRO_DIR" -p "$REPRO_PROJECT" \
+  -f "$REPRO_DIR/docker-compose.yml" up -d >/dev/null
+REPRO_CONTAINER="$(docker compose --project-directory "$REPRO_DIR" -p "$REPRO_PROJECT" -f "$REPRO_DIR/docker-compose.yml" ps -q app)"
+TAG_CONFIG_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$REPRO_CONTAINER")"
+OLD_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$REPRO_CONTAINER")"
+[ "$TAG_CONFIG_IMAGE" = "$ROLLBACK_IMAGE_REF" ] || { echo 'Tagged compose Config.Image did not preserve the release SHA reference' >&2; exit 1; }
+docker compose --project-directory "$REPRO_DIR" -p "$REPRO_PROJECT" -f "$REPRO_DIR/docker-compose.yml" down >/dev/null
+RERAISE_IMAGE="$OLD_IMAGE_ID" docker compose --project-directory "$REPRO_DIR" -p "$REPRO_PROJECT" \
+  -f "$REPRO_DIR/docker-compose.yml" up -d >/dev/null
+REPRO_CONTAINER="$(docker compose --project-directory "$REPRO_DIR" -p "$REPRO_PROJECT" -f "$REPRO_DIR/docker-compose.yml" ps -q app)"
+ID_CONFIG_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$REPRO_CONTAINER")"
+if [ "$ID_CONFIG_IMAGE" != "$OLD_IMAGE_ID" ]; then
+  echo "Unexpected Config.Image after image-ID recreate: $ID_CONFIG_IMAGE" >&2
+  exit 1
+fi
+echo "PASS real Docker Compose Config.Image changes from SHA ref to image ID after ID-based recreate"
+
 docker run -d --name "$OLD_APP" --network "$NETWORK" -e PORT=3000 \
   -e NEXT_PUBLIC_TELEGRAM_BOT_ID=synthetic-bot -e NEXT_PUBLIC_APP_URL=https://example.invalid \
   -e DATABASE_PROVIDER=postgres -e DATABASE_URL="$DATABASE_URL" \

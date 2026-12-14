@@ -71,6 +71,38 @@ sync_rollback_tag() {
     docker_bounded image rm "$IMAGE:rollback-previous" >/dev/null || true
   fi
 }
+resolve_source_sha() {
+  local image_id="$1" config_image="$2" sha resolved tags
+  if [ -n "$PREVIOUS_PAIR_ID" ]; then
+    local pair_image
+    pair_image="$(python3 "$PAIR_TOOL" get-image "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID")"
+    if [ "$pair_image" = "$image_id" ]; then
+      sha="$(python3 "$PAIR_TOOL" get-source-sha "$DEPLOY_ROOT" "$PREVIOUS_PAIR_ID")"
+      [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  fi
+  if [[ "$config_image" == "$IMAGE:"* ]]; then
+    sha="${config_image#"$IMAGE:"}"
+    if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+      resolved="$(docker_bounded image inspect "$IMAGE:$sha" --format '{{.Id}}')" || return 1
+      if [ "$resolved" = "$image_id" ]; then
+        printf '%s\n' "$sha"
+        return 0
+      fi
+    fi
+  fi
+  # Compose recreations from an image ID set Config.Image to that ID on
+  # Docker. Recover the release SHA from a locally retained immutable GHCR
+  # SHA tag, requiring exactly one unique tag that resolves to this image ID.
+  tags="$(docker_bounded images --no-trunc --format '{{.ID}} {{.Tag}}' "$IMAGE")" || return 1
+  sha="$(python3 -c 'import re,sys; image=sys.argv[1]; found=sorted({tag for row in sys.stdin.read().splitlines() if len((parts:=row.split())) == 2 for image_id,tag in [parts] if image_id == image and re.fullmatch(r"[0-9a-f]{40}", tag)}); print(found[0] if len(found)==1 else "")' "$image_id" <<<"$tags")"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Cannot uniquely resolve source release SHA for running image ID' >&2; return 1; }
+  resolved="$(docker_bounded image inspect "$IMAGE:$sha" --format '{{.Id}}')" || return 1
+  [ "$resolved" = "$image_id" ] || { echo 'Source release SHA does not resolve to running image ID' >&2; return 1; }
+  printf '%s\n' "$sha"
+}
 finish_recovery() {
   local rotate_old_pair="${1:-no}"
   python3 "$PAIR_TOOL" recovery-clear "$DEPLOY_ROOT"
@@ -196,8 +228,7 @@ PREVIOUS_IMAGE_ID="$(docker_bounded inspect re-raise --format '{{.Image}}')"
 [[ "$PREVIOUS_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 docker_bounded image inspect "$PREVIOUS_IMAGE_ID" --format '{{.Id}}' >/dev/null
 PREVIOUS_SOURCE_REF="$(docker_bounded inspect re-raise --format '{{.Config.Image}}')"
-PREVIOUS_SOURCE_SHA="${PREVIOUS_SOURCE_REF##*:}"
-[[ "$PREVIOUS_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Cannot identify previous image source release SHA; refusing deploy.' >&2; exit 1; }
+PREVIOUS_SOURCE_SHA="$(resolve_source_sha "$PREVIOUS_IMAGE_ID" "$PREVIOUS_SOURCE_REF")" || { echo 'Cannot identify previous image source release SHA; refusing deploy.' >&2; exit 1; }
 cp -p "$CANONICAL_COMPOSE" "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID"
 mv -f "$BACKUP_COMPOSE.tmp.$CANDIDATE_ID" "$BACKUP_COMPOSE"
 python3 "$PAIR_TOOL" recovery-write "$DEPLOY_ROOT" "$PREVIOUS_IMAGE_ID" "$PREVIOUS_PAIR_ID"

@@ -108,6 +108,8 @@ def main():
         print(json.dumps(manifest, sort_keys=True))
     elif command == "get-image":
         print(validate(root, args[0])["image_id"])
+    elif command == "get-source-sha":
+        print(validate(root, args[0])["source_release_sha"])
     elif command == "check-environment":
         manifest = validate(root, args[0])
         available = {line.partition("=")[0] for line in sys.stdin.read().splitlines() if "=" in line}
