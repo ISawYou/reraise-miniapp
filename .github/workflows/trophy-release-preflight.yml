@@ -46,7 +46,9 @@ jobs:
           [ "$health_body" = '{"ok":true}' ] || { echo 'FAIL: public health response unexpected' >&2; exit 1; }
           echo "PASS: production app running/healthy; current_image=$current_image rollback_image=$rollback_image; public health OK"
 
-          metrics="$(docker exec -i poker-clock-db sh -c 'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" -XAtq -v ON_ERROR_STOP=1' <<'SQL'
+          database_name="$(docker exec re-raise node -e 'const url = new URL(process.env.DATABASE_URL); process.stdout.write(decodeURIComponent(url.pathname.slice(1)))')"
+          [ -n "$database_name" ] || { echo 'FAIL: application database name unavailable' >&2; exit 1; }
+          metrics="$(docker exec -i poker-clock-db sh -c 'psql --username="$POSTGRES_USER" --dbname="$1" -XAtq -v ON_ERROR_STOP=1' sh "$database_name" <<'SQL'
           BEGIN READ ONLY;
           SELECT count(*)::int FROM drizzle.__drizzle_migrations;
           SELECT count(DISTINCT t.id)::int
