@@ -1,7 +1,6 @@
 export * from "./players";
 export * from "./seasons";
 export * from "./tournaments";
-export * from "./tournamentInvitations";
 export * from "./registrations";
 export * from "./results";
 export * from "./achievements";
