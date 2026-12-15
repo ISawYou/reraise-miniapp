@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { adminShifts } from "@/lib/db/schema";
 import { extractPostgresError } from "@/lib/db/postgres-error";
@@ -185,6 +185,20 @@ export class PostgresAdminShiftRepository implements AdminShiftRepository {
       .from(adminShifts)
       .orderBy(desc(adminShifts.startedAt))
       .limit(limit);
+    return rows.map(mapShiftRow);
+  }
+
+  async listShiftsStartedBetween(startInclusive: string, endExclusive: string): Promise<AdminShiftRow[]> {
+    const rows = await db.select().from(adminShifts).where(and(
+      gte(adminShifts.startedAt, new Date(startInclusive)),
+      lt(adminShifts.startedAt, new Date(endExclusive)),
+    )).orderBy(desc(adminShifts.startedAt));
+    return rows.map(mapShiftRow);
+  }
+
+  async listOpenShifts(): Promise<AdminShiftRow[]> {
+    const rows = await db.select().from(adminShifts).where(isNull(adminShifts.endedAt))
+      .orderBy(desc(adminShifts.startedAt));
     return rows.map(mapShiftRow);
   }
 

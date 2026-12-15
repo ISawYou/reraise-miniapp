@@ -115,6 +115,7 @@ export interface DealerRepository {
   // feeds both "Сегодня" (one club-local day) and any future date-range
   // need, without baking "today" into the repository itself.
   listShiftsStartedBetween(startInclusive: string, endExclusive: string): Promise<DealerShiftRow[]>;
+  listOpenShifts(): Promise<DealerShiftRow[]>;
   listRecentCompletedShifts(limit: number): Promise<DealerShiftRow[]>;
   // All shifts for one dealer -- feeds the player-facing personal
   // "Моя работа" area (a later task) and is reused here for per-dealer

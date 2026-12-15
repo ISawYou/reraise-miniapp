@@ -262,6 +262,12 @@ export class PostgresDealerRepository implements DealerRepository {
     return rows.map(mapShiftRow);
   }
 
+  async listOpenShifts(): Promise<DealerShiftRow[]> {
+    const rows = await db.select().from(dealerShifts)
+      .where(isNull(dealerShifts.endedAt)).orderBy(desc(dealerShifts.startedAt));
+    return rows.map(mapShiftRow);
+  }
+
   async listRecentCompletedShifts(limit: number): Promise<DealerShiftRow[]> {
     const rows = await db
       .select()

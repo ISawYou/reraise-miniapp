@@ -3,6 +3,8 @@ name: Deploy
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch: {}
 
 env:
@@ -41,6 +43,10 @@ jobs:
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: npx tsc --noEmit
+
+      - name: Unit tests on pull requests
+        if: github.event_name == 'pull_request'
+        run: npm test -- --run features/__tests__/weekly-staff-payout.test.ts app/api/admin/payroll/weekly/route.test.ts
 
   # Builds the production image ONCE, on the runner's own isolated
   # resources — never on the shared production VPS (see the 2026-08-22

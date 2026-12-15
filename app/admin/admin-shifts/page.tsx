@@ -523,6 +523,7 @@ export default function AdminAdminShiftsPage() {
             Добавить прошлую смену
           </button>
         </div>
+        <a href="/admin/payroll/weekly" className="mt-3 inline-flex rounded-lg border border-white/15 px-3 py-2 text-sm text-white/80">Сводка выплат за неделю</a>
 
         {error ? (
           <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
