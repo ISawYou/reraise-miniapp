@@ -76,7 +76,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   vi.mocked(getTelegramUser).mockReturnValue(null);
-  vi.mocked(getTelegramInitData).mockResolvedValue(null);
+  vi.mocked(getTelegramInitData).mockResolvedValue(null as never);
   vi.mocked(ensurePlayerFromTelegramUser).mockReset();
   snapshot.mockResolvedValue({ registrations: [], tournaments, counts: { t1: 7 } });
   pending = new Map();
@@ -184,7 +184,7 @@ describe("Home critical vs secondary loading", () => {
       username: "p1",
     } as never);
     vi.mocked(getTelegramInitData)
-      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null as never)
       .mockResolvedValue("synthetic-init-data");
     vi.mocked(ensurePlayerFromTelegramUser).mockResolvedValue(player);
 
