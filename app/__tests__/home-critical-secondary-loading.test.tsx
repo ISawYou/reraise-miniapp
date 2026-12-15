@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Player, Tournament } from "@/types/domain";
+import { ACHIEVEMENTS_CATALOG } from "@/config/achievements";
 import { ensurePlayerFromTelegramUser } from "@/features/auth";
 import { getTelegramInitData, getTelegramUser } from "@/lib/telegram";
 
@@ -170,6 +171,52 @@ describe("Home critical vs secondary loading", () => {
     expect(container.textContent).toContain("Critical Cup");
     expect(ratingSection().textContent).toContain("Рейтинг сезона пока пуст.");
   });
+
+  it("shows labeled achievement and trophy groups at full compact size without clipping", async () => {
+    await act(async () => root.render(<HomePage />));
+    await flush();
+
+    type TieredDefinition = Extract<(typeof ACHIEVEMENTS_CATALOG)[number], { family: string; tier: string; target: number }>;
+    const earnedDefinition = ACHIEVEMENTS_CATALOG.find((item): item is TieredDefinition => "family" in item && "tier" in item && Boolean(item.tier))!;
+    respond("/api/players/p1/achievements", [{ achievement_code: earnedDefinition.code, current_value: earnedDefinition.target, completed_at: "2026-12-01T00:00:00.000Z" }]);
+    respond("/api/players/p1/featured-achievements", { keys: [earnedDefinition.family] });
+    respond("/api/achievement-visuals", { visuals: [] });
+    respond("/api/players/p1/trophies", {
+      totalVictories: 3,
+      trophies: ["classic", "bounty", "phoenix"].map((slug) => ({
+        slug, name: slug, image: `/trophies/formats/${slug}.png`, type: slug, count: 1, earned: true,
+      })),
+    });
+    await flush();
+
+    const card = container.querySelector('[data-testid="home-profile-card"]')!;
+    expect(card.className).toContain("min-h-[112px]");
+    expect(card.textContent).toContain("Достижения");
+    expect(card.textContent).toContain("Трофеи");
+    expect(card.querySelectorAll('[aria-label="Избранные достижения"] .h-9.w-9')).toHaveLength(1);
+    const trophyGroup = card.querySelector('[aria-label="Полученные трофеи"]')!;
+    expect(trophyGroup.querySelectorAll("img")).toHaveLength(3);
+    expect(trophyGroup.querySelectorAll(".w-9")).toHaveLength(3);
+    expect([...trophyGroup.querySelectorAll("*")].some((element) => element.className.toString().includes("overflow-hidden"))).toBe(false);
+  });
+
+  it("omits the award row when the player has no featured awards", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url === "/api/tournament-visuals") return Promise.resolve({ ok: true, json: async () => ({ visuals: [] }) });
+      if (url === "/api/players/p1/achievements") return Promise.resolve({ ok: true, json: async () => [] });
+      if (url === "/api/players/p1/featured-achievements") return Promise.resolve({ ok: true, json: async () => ({ keys: [] }) });
+      if (url === "/api/achievement-visuals") return Promise.resolve({ ok: true, json: async () => ({ visuals: [] }) });
+      if (url === "/api/players/p1/trophies") return Promise.resolve({ ok: true, json: async () => ({ totalVictories: 0, trophies: [] }) });
+      return Promise.reject(new TypeError("network down"));
+    }));
+    await act(async () => root.render(<HomePage />));
+    await flush();
+    const card = container.querySelector('[data-testid="home-profile-card"]')!;
+    expect(card.textContent).not.toContain("Достижения");
+    expect(card.textContent).not.toContain("Трофеи");
+    expect(card.className).not.toContain("min-h-[112px]");
+  });
+
   it("discards the previous account's pending Home trophy summary after an account merge", async () => {
     const mergedPlayer: Player = {
       ...player,
@@ -258,6 +305,7 @@ describe("Home critical vs secondary loading", () => {
 
     expect(container.querySelector('[data-testid="home-profile-card"]')?.textContent).toContain("Player Two");
     expect(pending.has("/api/players/p2/trophies")).toBe(true);
+    expect(container.querySelector('[aria-label="Полученные трофеи"]')).toBeNull();
 
     respond("/api/players/p2/trophies", {
       totalVictories: 1,

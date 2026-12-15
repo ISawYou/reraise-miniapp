@@ -50,12 +50,18 @@ try {
   await context.addCookies([{ name: "reraise_session", value: signedSession(SCENARIOS.collector.id), url: BASE_URL, httpOnly: true, sameSite: "Lax" }]);
   await page.goto(BASE_URL, { waitUntil: "networkidle", timeout: 60000 });
   const collectorCard = page.getByTestId("home-profile-card");
-  const awardGroupCounts = await collectorCard.getByRole("group").evaluateAll((groups) => groups.map((group) => group.children.length));
+  const awardGroupCounts = await collectorCard.getByRole("group").evaluateAll((groups) => groups.map((group) => {
+    const artworkRow = [...group.children].find((child) => child.classList.contains("flex"));
+    return artworkRow?.children.length ?? 0;
+  }));
   assert.deepEqual(awardGroupCounts, [3, 3], "collector Home shows at most three original achievement artworks and three earned medals");
-  const awardRects = await collectorCard.getByRole("group").evaluateAll((groups) => groups.flatMap((group) => [...group.children].map((item) => {
-    const { left, right, top, bottom } = item.getBoundingClientRect();
-    return { left, right, top, bottom };
-  })));
+  const awardRects = await collectorCard.getByRole("group").evaluateAll((groups) => groups.flatMap((group) => {
+    const artworkRow = [...group.children].find((child) => child.classList.contains("flex"));
+    return [...(artworkRow?.children ?? [])].map((item) => {
+      const { left, right, top, bottom } = item.getBoundingClientRect();
+      return { left, right, top, bottom };
+    });
+  }));
   for (let i = 0; i < awardRects.length; i++) for (let j = i + 1; j < awardRects.length; j++) {
     const a = awardRects[i], b = awardRects[j];
     assert.ok(a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5, "compact awards do not overlap");

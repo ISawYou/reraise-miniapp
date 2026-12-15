@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 20245)
+Total output lines: 2015
+
 ﻿"use client";
 
 import Link from "next/link";
@@ -43,9 +46,10 @@ import { Podium } from "@/components/leaderboard/podium";
 import { Avatar as TeamAvatar, TeamIdentity } from "@/components/teams/team-ui";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
-import { WinterDivider, WinterEvergreenCorners, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
+import { WinterEvergreenCorners, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
 import { TrophyMedal } from "@/components/trophies/trophy-medal";
 import type { TournamentTrophy } from "@/features/tournament-trophies";
+import { selectPlayerScopedValue, type PlayerScopedValue } from "@/lib/player-scoped-state";
 
 type HomeTeamStandingRow = {
   team_id: string;
@@ -238,8 +242,8 @@ export default function HomePage() {
   const [mergeLoading, setMergeLoading] = useState(false);
   const [telegramLoginLoading, setTelegramLoginLoading] = useState(false);
   const [activeTournamentIndex, setActiveTournamentIndex] = useState(0);
-  const [featuredAchievements, setFeaturedAchievements] = useState<ReturnType<typeof resolveFeaturedAchievements>>([]);
-  const [homeTrophySummary, setHomeTrophySummary] = useState<HomeTrophySummary | null>(null);
+  const [featuredAchievementsState, setFeaturedAchievementsState] = useState<PlayerScopedValue<ReturnType<typeof resolveFeaturedAchievements>> | null>(null);
+  const [homeTrophySummaryState, setHomeTrophySummaryState] = useState<PlayerScopedValue<HomeTrophySummary> | null>(null);
   const [achievementVisuals, setAchievementVisuals] = useState<Record<string, AchievementVisualConfig>>({});
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [seasonTitle, setSeasonTitle] = useState("Активный сезон");
@@ -437,7 +441,7 @@ export default function HomePage() {
       .catch(() => null)
       .then((summary) => {
         if (!isCurrent()) return;
-        setHomeTrophySummary(summary);
+        setHomeTrophySummaryState(summary ? { playerId: currentPlayer.id, value: summary } : null);
       });
 
     void fetch("/api/leaderboard")
@@ -514,7 +518,10 @@ export default function HomePage() {
         .catch(() => ({ visuals: [] })),
     ]).then(([achievementRows, featuredData, visualsData]) => {
       if (!isCurrent()) return;
-      setFeaturedAchievements(resolveFeaturedAchievements(achievementRows as AchievementProgressRow[], featuredData.keys ?? []));
+      setFeaturedAchievementsState({
+        playerId: currentPlayer.id,
+        value: resolveFeaturedAchievements(achievementRows as AchievementProgressRow[], featuredData.keys ?? []),
+      });
       setAchievementVisuals(Object.fromEntries((visualsData.visuals ?? []).map((config: AchievementVisualConfig) => [config.visualKey, config])));
     });
 
@@ -833,7 +840,7 @@ export default function HomePage() {
         // The player identity can change after a merge. Clear the previous
         // account's awards immediately and refresh with a new request generation
         // so an older trophy response cannot repopulate the Home card.
-        setHomeTrophySummary(null);
+        setHomeTrophySummaryState(null);
         setPlayer(payload.player);
       }
 
@@ -1082,41 +1089,8 @@ export default function HomePage() {
   // infinite "Загружаем..." loader. Re-runs whenever `initializing`
   // changes: the moment it turns false (normal boot completed), the
   // cleanup below clears the pending timer, so a fast normal boot never
-  // sets `bootTimedOut` at all.
-  useEffect(() => {
-    if (!initializing) return;
-
-    const timer = window.setTimeout(() => {
-      setBootTimedOut(true);
-    }, HOME_BOOT_WATCHDOG_MS);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [initializing]);
-
-  useEffect(() => {
-    if (!bootTimedOut) return;
-
-    try {
-      logEvent("client_boot_timeout", {
-        metadata: {
-          source: "home_boot_watchdog",
-          phase: "home_initializing",
-        },
-      });
-    } catch {}
-  }, [bootTimedOut]);
-
-  const greetingName = useMemo(() => {
-    if (player?.display_name) return player.display_name;
-    if (user?.first_name) return user.first_name;
-    return "игрок";
-  }, [player?.display_name, user?.first_name]);
-
-  const homeAvatarUrl =
-    player?.custom_avatar_url ?? player?.telegram_avatar_url ?? null;
-  const homeAvatarFallback = greetingName.trim()[0]?.toUpperCase() ?? "?";
+  // …245 tokens truncated…ySummaryState, player?.id);
+  const featuredAchievements = selectPlayerScopedValue(featuredAchievementsState, player?.id) ?? [];
   const homeEarnedTrophies = homeTrophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 3) ?? [];
   const showAnyTournamentCard = homeTournaments.length > 0;
   const topThreeRows = leaderboardRows.slice(0, 3);
@@ -1551,47 +1525,49 @@ export default function HomePage() {
     <main className={`relative min-h-screen bg-[#080808] px-4 py-6 pb-28 text-white ${winterAppearance.enabled ? "winter-premium-home" : ""}`}>
       <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 h-72 bg-[radial-gradient(ellipse_90%_50%_at_50%_-5%,#c9a84c0a,transparent)]" />
       <div className="relative mx-auto max-w-md">
-        {winterAppearance.garlands ? <><WinterGarland /><WinterEvergreenCorners /></> : null}
-        <WinterDivider />
+        <header className="relative z-[2] mb-3 flex h-8 items-start justify-center" data-testid="home-brand-header">
+          {winterAppearance.garlands ? <><WinterGarland className="home-header-garland" /><WinterEvergreenCorners className="home-header-evergreen" /></> : null}
+          <p className="relative rounded-full bg-[#080b09]/75 px-3 py-1 text-[11px] font-semibold tracking-[.2em] text-[#d8bd78]">
+            РЕРЕЙЗ <span className="ml-1 text-[8px] font-normal tracking-[.18em] text-white/55">ПОКЕРНЫЙ КЛУБ</span>
+          </p>
+        </header>
         {player ? (
           <Link
             href={`/players/${player.id}`}
             aria-label={`Открыть профиль ${greetingName}`}
             data-testid="home-profile-card"
-            className={`mb-5 flex min-h-[72px] items-center gap-3 rounded-[22px] border border-white/10 bg-[radial-gradient(ellipse_at_100%_0%,rgba(50,91,62,.3),transparent_55%),linear-gradient(145deg,#151d18,#0b100d_75%)] p-3 shadow-[0_16px_40px_rgba(0,0,0,.22)] transition hover:border-[#d5b867]/25 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}
+            className={`mb-5 grid min-h-[68px] grid-cols-[56px_minmax(0,1fr)] items-center gap-2.5 rounded-[22px] border border-white/10 bg-[radial-gradient(ellipse_at_100%_0%,rgba(50,91,62,.3),transparent_55%),linear-gradient(145deg,#151d18,#0b100d_75%)] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,.22)] transition hover:border-[#d5b867]/25 ${featuredAchievements.length > 0 || homeEarnedTrophies.length > 0 ? "min-h-[112px]" : ""} ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}
           >
-            <WinterAvatarDecoration className="h-12 w-12 shrink-0" testId="winter-home-avatar">
-              {homeAvatarUrl ? <img src={homeAvatarUrl} alt="" className="h-12 w-12 rounded-2xl border border-white/10 object-cover" /> : <div aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[radial-gradient(circle_at_30%_20%,#46674c,#17221a_72%)] text-lg font-semibold text-[#f0d98f]">{homeAvatarFallback}</div>}
+            <WinterAvatarDecoration className="h-14 w-14 shrink-0" testId="winter-home-avatar">
+              {homeAvatarUrl ? <img src={homeAvatarUrl} alt="" className="h-14 w-14 rounded-full border border-white/10 object-cover" /> : <div aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-[radial-gradient(circle_at_30%_20%,#46674c,#17221a_72%)] text-lg font-semibold text-[#f0d98f]">{homeAvatarFallback}</div>}
             </WinterAvatarDecoration>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-base font-bold text-white">{greetingName}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-lg font-bold leading-tight text-white">{greetingName}</span>
               {featuredAchievements.length > 0 || homeEarnedTrophies.length > 0 ? (
-                <span className="mt-1 flex min-h-7 min-w-0 items-center gap-1">
+                <span className={`mt-1.5 grid min-w-0 gap-1 ${featuredAchievements.length > 0 && homeEarnedTrophies.length > 0 ? "grid-cols-[max-content_max-content]" : "grid-cols-[max-content]"}`}>
                   {featuredAchievements.length > 0 ? (
-                    <span role="group" aria-label="Избранные достижения" className="flex shrink-0 items-center gap-1">
+                    <span role="group" aria-label="Избранные достижения" className="min-w-0">
+                      <span className="mb-0.5 block text-[10px] leading-none text-white/55">Достижения</span>
+                      <span className="flex items-center">
                       {featuredAchievements.slice(0, 3).map((item) => (
-                        <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-7 w-7 shrink-0" assetVariant="thumbnail" />
+                          <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-9 w-9 shrink-0" assetVariant="thumbnail" />
                       ))}
+                      </span>
                     </span>
                   ) : null}
-                  {featuredAchievements.length > 0 && homeEarnedTrophies.length > 0 ? (
-                    <span aria-hidden="true" className="mx-1 h-5 shrink-0 border-l border-white/20" />
-                  ) : null}
                   {homeEarnedTrophies.length > 0 ? (
-                    <span role="group" aria-label="Полученные трофеи" className="flex shrink-0 items-center gap-0.5">
+                    <span role="group" aria-label="Полученные трофеи" className="min-w-0 border-l border-white/15 pl-1">
+                      <span className="mb-0.5 block text-[10px] leading-none text-white/55">Трофеи</span>
+                      <span className="flex items-center">
                       {homeEarnedTrophies.map((trophy) => (
-                        <span key={trophy.slug} className="relative h-7 w-7 shrink-0 overflow-hidden">
-                          <span className="origin-top-left scale-[.7]">
-                            <TrophyMedal image={trophy.image} name={trophy.name} earned size="compact" />
-                          </span>
-                        </span>
+                          <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />
                       ))}
+                      </span>
                     </span>
                   ) : null}
                 </span>
               ) : null}
             </span>
-            <span aria-hidden="true" className="shrink-0 text-lg text-white/40">→</span>
           </Link>
         ) : null}
 

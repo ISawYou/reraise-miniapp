@@ -54,7 +54,7 @@ const LIGHTS = [
   { x: 81, y: 31, color: "amber" }, { x: 93, y: 21, color: "ivory" },
 ];
 
-export function WinterGarland() {
+export function WinterGarland({ className = "" }: { className?: string }) {
   const { garlands } = useWinterAppearance();
   const instanceId = useId().replaceAll(":", "");
   const [visible, setVisible] = useState(false);
@@ -67,7 +67,7 @@ export function WinterGarland() {
 
   if (!garlands) return null;
   return (
-    <div aria-hidden="true" className={`winter-garland ${visible ? "is-visible" : ""}`}>
+    <div aria-hidden="true" className={`winter-garland ${className} ${visible ? "is-visible" : ""}`}>
       <svg viewBox="0 0 390 64" preserveAspectRatio="none">
         <defs>
           <linearGradient id={`garland-wire-${instanceId}`} x1="0" x2="1" y1="0" y2="0">
@@ -104,13 +104,13 @@ export function WinterGarland() {
   );
 }
 
-export function WinterEvergreenCorners() {
+export function WinterEvergreenCorners({ className = "" }: { className?: string }) {
   const { garlands } = useWinterAppearance();
   const instanceId = useId().replaceAll(":", "");
   if (!garlands) return null;
 
   return (
-    <div aria-hidden="true" className="winter-evergreen-corners">
+    <div aria-hidden="true" className={`winter-evergreen-corners ${className}`}>
       <svg viewBox="0 0 390 68" preserveAspectRatio="none">
         <defs>
           <linearGradient id={`winter-evergreen-needles-${instanceId}`} x1="0" x2="1" y1="0" y2="1">
