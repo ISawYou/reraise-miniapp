@@ -264,8 +264,8 @@ describe("Home critical vs secondary loading", () => {
       trophies: [{ slug: "classic", name: "New account", image: "/trophies/new-account.png", type: "classic", count: 1, earned: true }],
     });
     await flush();
-    expect(container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src"))
-      .toBe("/trophies/new-account.png");
+    expect(container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src") ?? "")
+      .toContain(encodeURIComponent("/trophies/new-account.png"));
 
     // The old request resolves last. It must not replace the new account's award.
     respond("/api/players/p1/trophies", {
@@ -273,8 +273,9 @@ describe("Home critical vs secondary loading", () => {
       trophies: [{ slug: "bounty", name: "Old account", image: "/trophies/old-account.png", type: "bounty", count: 1, earned: true }],
     });
     await flush();
-    expect(container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src"))
-      .toBe("/trophies/new-account.png");
+    const currentTrophyImage = container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src") ?? "";
+    expect(currentTrophyImage).toContain(encodeURIComponent("/trophies/new-account.png"));
+    expect(currentTrophyImage).not.toContain(encodeURIComponent("/trophies/old-account.png"));
   });
 
 });
