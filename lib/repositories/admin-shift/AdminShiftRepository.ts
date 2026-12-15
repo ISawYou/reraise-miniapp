@@ -117,6 +117,8 @@ export interface AdminShiftRepository {
   // limit (same "no pagination needed at this club's volume" assumption as
   // DealerRepository.listRecentCompletedShifts).
   listRecentShifts(limit: number): Promise<AdminShiftRow[]>;
+  // Half-open start-time range for read-only Finance payroll export.
+  listShiftsStartedBetween(startInclusive: string, endExclusive: string): Promise<AdminShiftRow[]>;
   // All shifts linked to one tournament (tournament_id = this id) --
   // NEVER includes "Без турнира" (tournament_id NULL) shifts. Feeds the
   // RERAISE Finance export's admin-payroll aggregation
