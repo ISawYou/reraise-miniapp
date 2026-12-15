@@ -1,12 +1,16 @@
-# Player Experience V3 local preview
+# Player Experience V3.2 local preview
 
 This helper is only for a local disposable PostgreSQL instance. It uses synthetic accounts and the actual Next.js Home/profile routes. Do not point it at a shared, staging, or production database.
 
-For the owner's local review, double-click `Open-Player-Experience-V3.command` in Finder. It starts or reuses the dedicated local PostgreSQL cluster, applies the repository's existing migrations, seeds synthetic accounts, starts the built app on loopback, and opens a browser with the account/screen switcher. The switcher supports Home/profile and the visitor's view of the collector profile. Keep the Terminal window open while reviewing.
+For the owner's local review, double-click `Open-Player-Experience-V3.2.command` in Finder. It starts or reuses an isolated local PostgreSQL cluster/database (`reraise_v3_2`), applies the repository's existing migrations, seeds synthetic accounts, starts the built app on loopback at port 3043, and opens a browser with account/screen and Winter ON/OFF controls. The switcher supports Home, own/public profiles, and the visitor's view of the collector profile. Keep the Terminal window open while reviewing.
 
 ## Start
 
-From the repository root, set a disposable `DATABASE_URL`, a local-only `SESSION_SECRET`, and `DATABASE_PROVIDER=postgres`. Apply the repository's existing migrations, then seed:
+The Finder command supplies a disposable `DATABASE_URL`, a local-only `SESSION_SECRET`, `DATABASE_PROVIDER=postgres`, and synthetic placeholder integration settings. It intentionally leaves the emergency winter override unset so the local database switch can turn the theme on and off. It never uses production credentials or data.
+
+The focused production build compiles the real Home/Profile routes, their existing achievement/trophy/result/team/tournament destinations, Home navigation destinations, and all API routes. A repository-wide Next build currently encounters the unchanged `OPERATOR_SECTIONS` named export in `app/admin/page.tsx`; the preview launcher scopes its build to the routes under review rather than changing unrelated admin code.
+
+For manual startup, set those local values, apply the repository's existing migrations, then seed:
 
 ```sh
 npm run db:migrate
@@ -16,13 +20,13 @@ node tools/player-experience-v3-preview/seed.mjs
 Build and start the application with the same environment:
 
 ```sh
-npm run build
-npm run start -- --hostname 127.0.0.1 --port 3036
+npm exec next -- build --webpack --debug-build-paths 'app/page.tsx,app/players/[id]/page.tsx,app/players/[id]/achievements/page.tsx,app/players/[id]/trophies/page.tsx,app/players/[id]/trophies/[format]/page.tsx,app/players/[id]/results/page.tsx,app/tournaments/page.tsx,app/tournaments/[id]/page.tsx,app/teams/page.tsx,app/teams/[id]/page.tsx,app/dealer/page.tsx,app/academy/page.tsx,app/leaderboard/page.tsx,app/faq/page.tsx,app/qualifications/[slug]/page.tsx,app/api/**/route.ts'
+npm run start -- --hostname 127.0.0.1 --port 3043
 ```
 
-Open `http://127.0.0.1:3036`. The local preview controller is provided by the screenshot runner (not an application route); it switches synthetic signed sessions and Home/profile targets. The synthetic identities are printed by `seed.mjs`. For an own profile, sign in as the selected account. For the visitor scenario, sign in as `v3_visitor` and open the collector profile.
+Open `http://127.0.0.1:3043`. The browser-side local preview controller is provided by Playwright, not by an application route; it switches synthetic signed sessions, Home/profile targets, and the local `seasonal_appearance` setting. The synthetic identities are printed by `seed.mjs`. For an own profile, sign in as the selected account. For the visitor scenario, sign in as `v3_visitor` and open the collector profile. The controller writes only to the dedicated disposable `reraise_v3_2` database.
 
-`DATABASE_PROVIDER=postgres` keeps this preview on PostgreSQL. Winter presentation uses the local database settings/default-OFF behavior and is independent of the synthetic account fixtures. All session signing keys and external-service values are synthetic local-only placeholders.
+`DATABASE_PROVIDER=postgres` keeps this preview on PostgreSQL. Winter presentation uses local database settings and is independent of the synthetic account fixtures. All session signing keys and external-service values are synthetic local-only placeholders.
 
 ## Screenshots and checks
 

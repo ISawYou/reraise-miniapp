@@ -165,7 +165,7 @@ describe("Profile V2 composition", () => {
     expect(results()).toHaveLength(6);
   });
 
-  it("keeps identity, 2x2 statistics and awards in separate modules with one trophy destination", async () => {
+  it("keeps awards inside the identity card and preserves the compact stats and single trophy destination", async () => {
     useReadModel(true);
     await render();
 
@@ -175,7 +175,30 @@ describe("Profile V2 composition", () => {
     expect(hero.nextElementSibling?.getAttribute("data-testid")).toBe("profile-kpis");
     expect(container.querySelector('[data-testid="profile-kpis"]')?.className).toContain("grid-cols-2");
     expect(container.querySelectorAll('a[href="/players/viewer-1/trophies"]')).toHaveLength(1);
-    expect(container.textContent?.match(/Место и очки — сезон · Турниры и нокауты — всё время/g)).toHaveLength(1);
+    expect(container.querySelector('[data-testid="profile-featured-showcase"]')).toBeNull();
+    expect(container.querySelector('[data-testid="profile-achievements-link"]')).not.toBeNull();
+    expect(container.textContent?.match(/Место и очки — сезон · турниры и нокауты — за всё время/g)).toHaveLength(1);
+  });
+
+  it("keeps the profile avatar, winter wrapper and edit anchor on the same 84/96px geometry", async () => {
+    useReadModel(true);
+    await render();
+
+    const anchor = container.querySelector('[data-testid="profile-avatar-anchor"]')!;
+    const winterAvatar = container.querySelector('[data-testid="winter-profile-avatar"]')!;
+    const avatar = container.querySelector('[data-testid="profile-avatar-image"]')!;
+    const edit = container.querySelector('[data-testid="profile-avatar-edit-anchor"]')!;
+    expect(winterAvatar.className).toContain("h-[84px] w-[84px] sm:h-24 sm:w-24");
+    expect(avatar.className).toContain("h-full w-full");
+    expect(edit.parentElement).toBe(anchor);
+    expect(anchor.querySelector('[aria-label="Сменить аватар"]')).not.toBeNull();
+  });
+
+  it("does not render avatar editing controls on another player's profile", async () => {
+    useReadModel(false);
+    await render();
+    expect(container.querySelector('[data-testid="profile-avatar-edit-anchor"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Сменить аватар"]')).toBeNull();
   });
 
   it("shows the authorized positive legacy balance only on the own profile", async () => {
@@ -204,13 +227,13 @@ describe("Profile V2 composition", () => {
     expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url).endsWith("/trophies") || String(url) === "/api/achievement-visuals")).toBe(true);
   });
 
-  it("orders personal upcoming registrations before My Work and removes missions and tabs", async () => {
+  it("keeps personal navigation, dealer work and upcoming registrations accessible", async () => {
     useReadModel(true);
     await render();
     const text = container.textContent!;
-    expect(text.indexOf("Ближайшие турниры")).toBeLessThan(text.indexOf("Моя работа"));
     expect(text.indexOf("Достижения")).toBeLessThan(text.indexOf("Ближайшие турниры"));
-    expect(text.indexOf("Моя работа")).toBeLessThan(text.indexOf("Последняя форма"));
+    expect(container.querySelector('[data-testid="profile-dealer-link"] a[href="/dealer"]')).not.toBeNull();
+    expect(text.indexOf("Ближайшие турниры")).toBeLessThan(text.indexOf("Последняя форма"));
     expect(container.querySelector('#profile-results')?.nextElementSibling).toBeNull();
     expect(container.querySelector('a[href="/tournaments/upcoming"]')).not.toBeNull();
     expect(text).not.toContain("Задания недели");
@@ -251,7 +274,8 @@ describe("own profile", () => {
     teamBadgeResponse = { team: null };
     await render();
 
-    expect(container.textContent).toContain("Нет команды · Создать");
+    expect(container.textContent).toContain("Найти команду или создать");
+    expect(container.textContent).toContain("Команда");
     const link = Array.from(container.querySelectorAll("a")).find((a) => a.getAttribute("href") === "/teams");
     expect(link).toBeDefined();
   });

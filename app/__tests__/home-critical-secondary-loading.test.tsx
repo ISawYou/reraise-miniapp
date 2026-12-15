@@ -193,10 +193,10 @@ describe("Home critical vs secondary loading", () => {
     expect(card.className).toContain("min-h-[112px]");
     expect(card.textContent).toContain("Достижения");
     expect(card.textContent).toContain("Трофеи");
-    expect(card.querySelectorAll('[aria-label="Избранные достижения"] .h-9.w-9')).toHaveLength(1);
+    expect(card.querySelectorAll('[aria-label="Избранные достижения"] .h-\\[34px\\].w-\\[34px\\]')).toHaveLength(1);
     const trophyGroup = card.querySelector('[aria-label="Полученные трофеи"]')!;
     expect(trophyGroup.querySelectorAll("img")).toHaveLength(3);
-    expect(trophyGroup.querySelectorAll(".w-9")).toHaveLength(3);
+    expect(trophyGroup.querySelectorAll('[class*="w-[34px]"]')).toHaveLength(3);
     expect([...trophyGroup.querySelectorAll("*")].some((element) => element.className.toString().includes("overflow-hidden"))).toBe(false);
   });
 

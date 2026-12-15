@@ -47,6 +47,7 @@ import { WinterEvergreenCorners, WinterGarland } from "@/components/winter-editi
 import { TrophyMedal } from "@/components/trophies/trophy-medal";
 import type { TournamentTrophy } from "@/features/tournament-trophies";
 import { selectPlayerScopedValue, type PlayerScopedValue } from "@/lib/player-scoped-state";
+import { PROFILE_SURFACE, ProfileArrowIcon } from "@/components/profile/profile-primitives";
 
 type HomeTeamStandingRow = {
   team_id: string;
@@ -1557,10 +1558,10 @@ export default function HomePage() {
     <main className={`relative min-h-screen bg-[#080808] px-4 py-6 pb-28 text-white ${winterAppearance.enabled ? "winter-premium-home" : ""}`}>
       <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 h-72 bg-[radial-gradient(ellipse_90%_50%_at_50%_-5%,#c9a84c0a,transparent)]" />
       <div className="relative mx-auto max-w-md">
-        <header className="relative z-[2] mb-3 flex h-8 items-start justify-center" data-testid="home-brand-header">
+        <header className="relative z-[2] mb-3 flex h-8 -translate-y-2 items-start justify-center" data-testid="home-brand-header">
           {winterAppearance.garlands ? <><WinterGarland className="home-header-garland" /><WinterEvergreenCorners className="home-header-evergreen" /></> : null}
           <p className="relative rounded-full bg-[#080b09]/75 px-3 py-1 text-[11px] font-semibold tracking-[.2em] text-[#d8bd78]">
-            РЕРЕЙЗ <span className="ml-1 text-[8px] font-normal tracking-[.18em] text-white/55">ПОКЕРНЫЙ КЛУБ</span>
+            РЕРЕЙЗ <span className="ml-1 text-[8px] font-normal tracking-[.18em] text-white/55">СПОРТИВНЫЙ ПОКЕР</span>
           </p>
         </header>
         {player ? (
@@ -1568,7 +1569,7 @@ export default function HomePage() {
             href={`/players/${player.id}`}
             aria-label={`Открыть профиль ${greetingName}`}
             data-testid="home-profile-card"
-            className={`mb-5 grid min-h-[68px] grid-cols-[56px_minmax(0,1fr)] items-center gap-2.5 rounded-[22px] border border-white/10 bg-[radial-gradient(ellipse_at_100%_0%,rgba(50,91,62,.3),transparent_55%),linear-gradient(145deg,#151d18,#0b100d_75%)] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,.22)] transition hover:border-[#d5b867]/25 ${featuredAchievements.length > 0 || homeEarnedTrophies.length > 0 ? "min-h-[112px]" : ""} ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}
+            className={`mb-5 grid min-h-[68px] grid-cols-[56px_minmax(0,1fr)_20px] items-center gap-2.5 ${PROFILE_SURFACE.identity} p-2.5 shadow-[0_16px_40px_rgba(0,0,0,.22)] transition hover:border-[#d5b867]/35 ${featuredAchievements.length > 0 || homeEarnedTrophies.length > 0 ? "min-h-[112px]" : ""} ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}
           >
             <WinterAvatarDecoration className="h-14 w-14 shrink-0" testId="winter-home-avatar">
               {homeAvatarUrl ? <img src={homeAvatarUrl} alt="" className="h-14 w-14 rounded-full border border-white/10 object-cover" /> : <div aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-[radial-gradient(circle_at_30%_20%,#46674c,#17221a_72%)] text-lg font-semibold text-[#f0d98f]">{homeAvatarFallback}</div>}
@@ -1582,7 +1583,7 @@ export default function HomePage() {
                       <span className="mb-0.5 block text-[10px] leading-none text-white/55">Достижения</span>
                       <span className="flex items-center">
                       {featuredAchievements.slice(0, 3).map((item) => (
-                          <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-9 w-9 shrink-0" assetVariant="thumbnail" />
+                          <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-[34px] w-[34px] shrink-0" assetVariant="thumbnail" />
                       ))}
                       </span>
                     </span>
@@ -1600,6 +1601,7 @@ export default function HomePage() {
                 </span>
               ) : null}
             </span>
+            <span data-testid="home-profile-arrow" aria-hidden="true" className="flex h-8 w-5 items-center justify-center rounded-full text-[#d8bd78]"><ProfileArrowIcon /></span>
           </Link>
         ) : null}
 

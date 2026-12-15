@@ -32,7 +32,9 @@ import type { TournamentVisualConfig } from "@/config/tournament-visuals";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
 import {
   ContentCard,
+  PROFILE_SURFACE,
   ProfileKpiCell,
+  ProfileNavigationRow,
 } from "@/components/profile/profile-primitives";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
 import { formatVictoryCount } from "@/features/tournament-trophies";
@@ -40,9 +42,7 @@ import { useWinterAppearance } from "@/components/winter-edition/winter-edition-
 import {
   buildAchievementDisplayModel,
   getEarnedFeaturedOptions,
-  LEGENDARY_SORT_PRIORITY,
   resolveFeaturedAchievements,
-  TIER_SORT_PRIORITY,
   type AchievementProgressRow,
 } from "@/lib/achievement-display";
 import type {
@@ -111,7 +111,7 @@ function EditBadge({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="relative inline-flex h-7 w-7 after:absolute after:-inset-2 after:rounded-full appearance-none items-center justify-center rounded-full border-0 bg-black/60 text-white outline-none ring-0"
+      className={PROFILE_SURFACE.editControl}
     >
       <PencilIcon />
     </button>
@@ -140,20 +140,20 @@ function TrophyIcon() {
   );
 }
 
-function ArrowRightIcon() {
+function TeamIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-[18px] w-7"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M3.5 12h15.5" />
-      <path d="m14 7 5 5-5 5" />
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3.1 2.4-4.7 5.5-4.7s5 1.6 5.5 4.7" />
+      <path d="M16 5.4a3 3 0 0 1 0 5.6M17 14.6c2.1.6 3.2 2 3.5 4.4" />
+    </svg>
+  );
+}
+
+function BriefcaseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="7.5" width="18" height="12" rx="2" />
+      <path d="M8 7.5V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1.5M3 12.5h18" />
     </svg>
   );
 }
@@ -462,14 +462,6 @@ export default function PlayerProfilePage() {
   const featuredAchievements = resolveFeaturedAchievements(achievementRows, featuredKeys);
   const earnedFamiliesCount = achievementModel.families.filter((card) => card.currentTier).length;
   const earnedLegendaryCount = achievementModel.legendary.filter((card) => card.earned).length;
-  const profileAchievementCards = [
-    ...achievementModel.families.filter((card) => card.currentTier),
-    ...achievementModel.legendary.filter((card) => card.earned),
-  ].sort((left, right) => {
-    const leftPriority = "currentTier" in left ? TIER_SORT_PRIORITY[left.currentTier!] : LEGENDARY_SORT_PRIORITY;
-    const rightPriority = "currentTier" in right ? TIER_SORT_PRIORITY[right.currentTier!] : LEGENDARY_SORT_PRIORITY;
-    return rightPriority - leftPriority;
-  }).slice(0, 4);
   // The trophy API returns deterministic wins-first ordering. Until an
   // explicit persisted showcase preference exists, expose the top three
   // earned formats as a read-only preview.
@@ -602,13 +594,13 @@ export default function PlayerProfilePage() {
           </div>
         </div>
 
-        <div data-testid="profile-hero" className={`relative overflow-hidden rounded-[30px] border border-[#c6a551]/25 bg-[radial-gradient(ellipse_at_100%_0%,rgba(48,88,60,.38),transparent_48%),linear-gradient(145deg,#17271d_0%,#0d1511_57%,#090d0b_100%)] p-4 shadow-[0_20px_52px_rgba(0,0,0,.32)] sm:p-5 ${winterAppearance.enabled ? "winter-profile-hero" : ""}`}>
+        <div data-testid="profile-hero" className={`relative overflow-visible rounded-[30px] ${PROFILE_SURFACE.identity} p-4 shadow-[0_20px_52px_rgba(0,0,0,.32)] sm:p-5 ${winterAppearance.enabled ? "winter-profile-hero" : ""}`}>
           <div className="flex items-center gap-4 sm:gap-5">
-            <div className="relative shrink-0">
+            <div data-testid="profile-avatar-anchor" className="relative flex shrink-0">
               <WinterAvatarDecoration className="h-[84px] w-[84px] sm:h-24 sm:w-24" testId="winter-profile-avatar">
-                <PlayerAvatarImage player={player} />
+                <PlayerAvatarImage player={player} className="h-full w-full" testId="profile-avatar-image" />
               </WinterAvatarDecoration>
-              {isOwnProfile ? <div className="absolute -bottom-1 -right-1"><EditBadge onClick={() => avatarInputRef.current?.click()} label="Сменить аватар" /></div> : null}
+              {isOwnProfile ? <div data-testid="profile-avatar-edit-anchor" className="absolute bottom-1 right-1 z-10"><EditBadge onClick={() => avatarInputRef.current?.click()} label="Сменить аватар" /></div> : null}
             </div>
             <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarFileChange} disabled={avatarLoading} />
             <div className="min-w-0 flex-1">
@@ -633,38 +625,44 @@ export default function PlayerProfilePage() {
             </div>
           ) : null}
 
+          {featuredAchievements.length > 0 || featuredTrophies.length > 0 ? (
+            <div data-testid="profile-featured-showcase" className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[.09] pt-3">
+              {featuredAchievements.length > 0 ? (
+                <div role="group" aria-label="Избранные достижения" className={`min-w-0 ${featuredTrophies.length === 0 ? "col-span-2" : ""}`}>
+                  <p className={`${PROFILE_SURFACE.sectionEyebrow} mb-1.5`}>Достижения</p>
+                  <div className="flex items-center gap-1">
+                    {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-9 w-9 shrink-0" assetVariant="thumbnail" />)}
+                  </div>
+                </div>
+              ) : null}
+              {featuredTrophies.length > 0 ? (
+                <div role="group" aria-label="Полученные трофеи" className={`min-w-0 ${featuredAchievements.length > 0 ? "border-l border-white/[.09] pl-3" : "col-span-2"}`}>
+                  <p className={`${PROFILE_SURFACE.sectionEyebrow} mb-1.5`}>Трофеи</p>
+                  <div className="flex items-center gap-1">
+                    {featuredTrophies.slice(0, 3).map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {isOwnProfile && dealerCard?.dealer ? (
+            <ProfileNavigationRow
+              href="/dealer"
+              icon={<BriefcaseIcon />}
+              title="Моя работа · Дилер"
+              subtitle={dealerCard.monthSummary.completedShiftCount > 0 ? dealerCard.monthSummary.completedShiftCount + " смен · " + formatWholeHours(dealerCard.monthSummary.workedMinutes) + " · " + formatRub(dealerCard.monthSummary.payoutRub) : "В этом месяце смен ещё не было"}
+              testId="profile-dealer-link"
+            />
+          ) : null}
         </div>
 
-        <section data-testid="profile-kpis" className={`mt-3 grid w-full grid-cols-2 gap-2 rounded-[24px] border border-white/[.09] bg-[linear-gradient(145deg,rgba(20,31,24,.82),rgba(9,13,10,.88))] p-3 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
-          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Статус" : "Место сезона"} value={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} /></div>
-          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Очки сезона" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" /></div>
-          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Турниры" value={playedCount} /></div>
-          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Нокауты" value={totalKnockouts} /></div>
+        <section data-testid="profile-kpis" className={`mt-3 grid w-full grid-cols-2 gap-2 ${PROFILE_SURFACE.card} p-3 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
+          <div className={`${PROFILE_SURFACE.muted} px-2 py-2.5 text-center`}><ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Статус" : "Место сезона"} value={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} /></div>
+          <div className={`${PROFILE_SURFACE.muted} px-2 py-2.5 text-center`}><ProfileKpiCell label="Очки сезона" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" /></div>
+          <div className={`${PROFILE_SURFACE.muted} px-2 py-2.5 text-center`}><ProfileKpiCell label="Турниры" value={playedCount} /></div>
+          <div className={`${PROFILE_SURFACE.muted} px-2 py-2.5 text-center`}><ProfileKpiCell label="Нокауты" value={totalKnockouts} /></div>
         </section>
-        <p className="mt-2 px-1 text-[11px] leading-relaxed text-white/55">Место и очки — сезон · Турниры и нокауты — всё время</p>
-
-        <div id="profile-awards" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <section className="min-w-0 rounded-[22px] border border-white/[.09] bg-[linear-gradient(145deg,rgba(20,31,24,.78),rgba(9,13,10,.84))] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Витрина игрока</p><h3 className="mt-0.5 text-sm font-semibold text-white">Достижения</h3></div>
-              {isOwnProfile ? <button type="button" aria-label="Изменить достижения" onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[.04] text-white/60"><PencilIcon /></button> : null}
-            </div>
-            <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1.5">
-              {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-10 w-10 shrink-0" />)}
-              {featuredAchievements.length === 0 ? <span className="text-xs text-white/40">{isOwnProfile ? "Выберите полученные достижения" : "Нет отмеченных достижений"}</span> : null}
-            </div>
-            {isOwnProfile ? <p className="mt-1 text-[10px] text-white/35">Ваш выбор сохраняется в профиле</p> : null}
-          </section>
-          <Link href={`/players/${player.id}/trophies`} data-testid="profile-trophy-collection" className="min-w-0 rounded-[22px] border border-[#c6a551]/20 bg-[linear-gradient(145deg,rgba(32,48,35,.58),rgba(8,12,9,.5))] p-3.5 transition hover:border-[#c6a551]/40">
-            <p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Коллекция</p>
-            <div className="mt-0.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Трофеи турниров</h3><span className="text-xs text-[#e2c675]">Все →</span></div>
-            <div className="mt-2 flex min-h-9 flex-wrap items-center gap-1">
-              {featuredTrophies.map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
-              {featuredTrophies.length === 0 ? <span className="text-xs text-white/40">Первые победы откроют медали</span> : null}
-            </div>
-            <p className="mt-1 text-[10px] text-white/40">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по форматам"}</p>
-          </Link>
-        </div>
+        <p className="mt-2 px-1 text-[11px] leading-relaxed text-white/55">Место и очки — сезон · турниры и нокауты — за всё время</p>
         {isOwnProfile && (player.free_reentries_balance ?? 0) > 0 ? (
           <p data-testid="free-reentries-balance" className="mt-2 px-1 text-xs text-[#d5b867]">Бесплатные повторные входы: {player.free_reentries_balance}</p>
         ) : null}
@@ -725,57 +723,43 @@ export default function PlayerProfilePage() {
           </div>
         ) : null}
 
-        <div className="mt-6 space-y-3">
-          <Link
+        <div className={`${PROFILE_SURFACE.panel} mt-4`} data-testid="profile-navigation">
+          <ProfileNavigationRow
             href={`/players/${player.id}/achievements`}
-            className="block rounded-2xl border border-[#8a6a4a]/20 bg-[linear-gradient(160deg,#1c140f_0%,#120d0a_100%)] p-4 text-white"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-lg font-semibold text-white">Достижения</p>
-              <ArrowRightIcon />
-            </div>
-
-            <div className="mt-3 flex items-center justify-between gap-4">
-              <div className="flex -space-x-2">
-                {profileAchievementCards.map((card) => (
-                  <AchievementVisual key={"family" in card ? card.family : card.code} visualKey={card.visualKey} tier={"currentTier" in card ? card.currentTier : null} configs={achievementVisuals} className="h-10 w-10 rounded-full bg-[#0b100d]" />
-                ))}
-                {earnedFamiliesCount + earnedLegendaryCount === 0 ? <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.07] text-white/60"><TrophyIcon /></div> : null}
-              </div>
-              <div className="text-right text-xs text-white/50">
-                <p>Группы: {earnedFamiliesCount}/{achievementModel.families.length}</p>
-                <p className="mt-1">Легендарные: {earnedLegendaryCount}/{achievementModel.legendary.length}</p>
-              </div>
-            </div>
-          </Link>
-
+            icon={<svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>}
+            title="Достижения"
+            subtitle={`Группы ${earnedFamiliesCount}/${achievementModel.families.length} · легендарные ${earnedLegendaryCount}/${achievementModel.legendary.length}`}
+            testId="profile-achievements-link"
+            action={isOwnProfile ? <EditBadge onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} label="Изменить достижения" /> : null}
+          />
+          <ProfileNavigationRow
+            href={`/players/${player.id}/trophies`}
+            icon={<TrophyIcon />}
+            title="Коллекция трофеев"
+            subtitle={trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "История побед по форматам"}
+            testId="profile-trophy-collection"
+          />
           {teamBadge ? (
-            <Link
+            <ProfileNavigationRow
               href={`/teams/${teamBadge.team_id}`}
-              className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
-            >
-              <TeamIdentity team={teamBadge} className="h-11 w-11 text-2xl" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-white">{teamBadge.name}</p>
-                <p className="mt-0.5 text-xs text-white/50">
-                  {teamBadge.rank != null ? `#${teamBadge.rank} в командном рейтинге` : "Командный рейтинг"}
-                </p>
-              </div>
-              <ArrowRightIcon />
-            </Link>
+              icon={<TeamIdentity team={teamBadge} className="h-6 w-6 text-base" />}
+              title={teamBadge.name}
+              subtitle={teamBadge.rank != null ? `#${teamBadge.rank} в командном рейтинге` : "Командный рейтинг"}
+              testId="profile-team-link"
+            />
           ) : isOwnProfile && teamInvites.length > 0 ? (
             // A pending invitation is a stronger, more actionable signal
             // than a generic "no team" prompt -- shown directly on the
             // profile with accept/decline, per the Teams v1 invitation
             // visibility spec. Several invitations show as a compact list,
             // not just the first one.
-            <div className="rounded-3xl border border-[#d5b867]/30 bg-[#d5b867]/[0.06] p-4">
-              <p className="text-sm font-semibold text-white/85">
+            <div className="p-3">
+              <p className={`${PROFILE_SURFACE.navTitle} px-1`}>
                 {teamInvites.length > 1 ? "Приглашения в команду" : "Приглашение в команду"}
               </p>
               <div className="mt-3 space-y-3">
                 {teamInvites.map((invite) => (
-                  <div key={invite.invitation_id} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-3">
+                <div key={invite.invitation_id} className="mt-2 flex items-center gap-3 rounded-xl border border-white/[.08] bg-white/[.025] p-3">
                     <TeamIdentity team={{ emblem: invite.team_emblem, avatar_url: invite.team_avatar_url }} className="h-10 w-10 text-lg" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-white">{invite.team_name}</p>
@@ -807,27 +791,22 @@ export default function PlayerProfilePage() {
               ) : null}
             </div>
           ) : isOwnProfile && teamOutgoingRequests.length > 0 ? (
-            <Link
+            <ProfileNavigationRow
               href="/teams?tab=my-team"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
-            >
-              <div>
-                <p className="text-sm font-semibold text-white">Команды</p>
-                <p className="mt-0.5 text-xs text-white/50">Мои заявки: {teamOutgoingRequests.length}</p>
-              </div>
-              <ArrowRightIcon />
-            </Link>
+              icon={<TeamIcon />}
+              title="Команды"
+              subtitle={`Мои заявки: ${teamOutgoingRequests.length}`}
+              testId="profile-team-link"
+            />
           ) : isOwnProfile ? (
-            <Link
+            <ProfileNavigationRow
               href="/teams"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/55"
-            >
-              <span>Нет команды · Создать</span>
-              <ArrowRightIcon />
-            </Link>
+              icon={<TeamIcon />}
+              title="Команда"
+              subtitle="Найти команду или создать"
+              testId="profile-team-link"
+            />
           ) : null}
-
-
         </div>
 
         {isOwnProfile ? (
@@ -841,16 +820,6 @@ export default function PlayerProfilePage() {
               </div>
             )}
           </section>
-        ) : null}
-
-        {isOwnProfile && dealerCard?.dealer ? (
-          <Link href="/dealer" className="mt-6 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-white">Моя работа <span className="ml-1 font-normal text-white/45">· Дилер</span></p>
-              <p className="mt-1 text-xs text-white/50">{dealerCard.monthSummary.completedShiftCount > 0 ? dealerCard.monthSummary.completedShiftCount + " смен · " + formatWholeHours(dealerCard.monthSummary.workedMinutes) + " · " + formatRub(dealerCard.monthSummary.payoutRub) : "В этом месяце смен ещё не было"}</p>
-            </div>
-            <ArrowRightIcon />
-          </Link>
         ) : null}
 
         <section id="profile-results" className="mt-6">

@@ -36,7 +36,10 @@ vi.mock("@/components/teams/team-ui", () => ({ TeamIdentity: () => <div /> }));
 vi.mock("@/components/profile/profile-upcoming-row", () => ({ ProfileUpcomingRow: () => <div /> }));
 vi.mock("@/components/profile/profile-result-row", () => ({ ProfileResultRow: () => <div /> }));
 vi.mock("@/components/follows/follow-list-modal", () => ({ FollowListModal: () => <div /> }));
-vi.mock("@/components/profile/profile-primitives", () => ({ ContentCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, ProfileKpiCell: () => <div /> }));
+vi.mock("@/components/profile/profile-primitives", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/profile/profile-primitives")>();
+  return { ...actual, ContentCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, ProfileKpiCell: () => <div /> };
+});
 vi.mock("@/lib/achievement-display", () => ({
   buildAchievementDisplayModel: () => ({ families: [], legendary: [] }),
   getEarnedFeaturedOptions: () => [],
