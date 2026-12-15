@@ -1,0 +1,121 @@
+name: Player Experience V3 Verification
+
+on:
+  push:
+    branches: [feature/player-experience-v3]
+  pull_request:
+    branches:
+      - main
+      - feature/player-experience-v2
+    paths:
+      - ".github/workflows/player-experience-v3-verification.yml"
+      - "app/page.tsx"
+      - "app/players/**"
+      - "app/api/players/**"
+      - "app/__tests__/home-*.test.tsx"
+      - "components/profile/**"
+      - "components/trophies/**"
+      - "features/tournament-trophies.ts"
+      - "tools/player-experience-v3-preview/**"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3036
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: synthetic-player-experience-v3-ci-session-secret
+      RERAISE_WINTER_EDITION: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Apply existing schema to disposable PostgreSQL
+        run: npm run db:migrate
+      - name: Focused Home, profile, trophy and logout tests
+        run: >-
+          npx vitest run
+          app/__tests__/home-critical-secondary-loading.test.tsx
+          app/__tests__/home-achievement-thumbnails.test.ts
+          app/api/players/\[id\]/trophies/__tests__/route.test.ts
+          app/players/\[id\]/__tests__/follow-ui.test.tsx
+          app/players/\[id\]/__tests__/team-card.test.tsx
+          app/players/\[id\]/__tests__/logout-visibility.test.tsx
+          components/profile/__tests__/profile-logout.test.tsx
+      - name: TypeScript and scoped lint
+        run: |
+          npx tsc --noEmit
+          npx eslint \
+            app/page.tsx \
+            'app/players/[id]/page.tsx' \
+            app/__tests__/home-critical-secondary-loading.test.tsx \
+            app/__tests__/home-achievement-thumbnails.test.ts \
+            'app/players/[id]/__tests__/follow-ui.test.tsx' \
+            'app/players/[id]/__tests__/team-card.test.tsx' \
+            'app/players/[id]/__tests__/logout-visibility.test.tsx' \
+            components/profile/__tests__/profile-logout.test.tsx
+      - name: Build production application in PostgreSQL-only mode
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+      - name: Authenticated Home and Profile QA on production build
+        run: |
+          npm install --no-save --package-lock=false @playwright/test
+          npx playwright install --with-deps chromium
+          mkdir -p .next/standalone/.next/static artifacts/player-experience-v3
+          cp -R .next/static/. .next/standalone/.next/static/
+          cp -R public .next/standalone/public
+          node tools/player-experience-v3-preview/seed.mjs
+          cd .next/standalone
+          HOSTNAME=127.0.0.1 PORT=3036 node server.js > server.log 2>&1 &
+          server_pid=$!
+          cd "$GITHUB_WORKSPACE"
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3036/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3036/api/health >/dev/null
+          capture() {
+            PREVIEW_BASE_URL=http://127.0.0.1:3036 \
+            PREVIEW_SCENARIO="$1" \
+            PREVIEW_WIDTHS="$2" \
+            PREVIEW_ROUTES="$3" \
+            SCREENSHOT_DIR="artifacts/player-experience-v3/$4" \
+            node tools/player-experience-v3-preview/capture.mjs
+          }
+          capture collector 360,390,430 home collector-home
+          capture collector 390 profile collector-profile
+          capture empty 390 home,profile empty-account
+          capture newbie 390 home,profile newbie
+          SESSION_SECRET="$SESSION_SECRET" PREVIEW_BASE_URL=http://127.0.0.1:3036 \
+            node tools/player-experience-v3-preview/interactive-qa.mjs
+      - name: Upload focused authenticated screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-experience-v3-authenticated-preview
+          path: artifacts/player-experience-v3/**
+          if-no-files-found: warn

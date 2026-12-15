@@ -470,6 +470,10 @@ export default function PlayerProfilePage() {
     const rightPriority = "currentTier" in right ? TIER_SORT_PRIORITY[right.currentTier!] : LEGENDARY_SORT_PRIORITY;
     return rightPriority - leftPriority;
   }).slice(0, 4);
+  // The trophy API returns deterministic wins-first ordering. Until an
+  // explicit persisted showcase preference exists, expose the top three
+  // earned formats as a read-only preview.
+  const featuredTrophies = trophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 3) ?? [];
 
   async function saveFeaturedAchievements() {
     if (!player) return;
@@ -598,57 +602,66 @@ export default function PlayerProfilePage() {
           </div>
         </div>
 
-        <div data-testid="profile-hero" className={`rounded-[28px] border border-[#7f9b8c]/15 bg-[linear-gradient(160deg,#15231b_0%,#0d1512_55%,#0a0f0c_100%)] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.25)] ${winterAppearance.enabled ? "winter-profile-hero" : ""}`}>
-          <div className="flex items-center gap-4">
+        <div data-testid="profile-hero" className={`relative overflow-hidden rounded-[30px] border border-[#c6a551]/25 bg-[radial-gradient(ellipse_at_100%_0%,rgba(48,88,60,.38),transparent_48%),linear-gradient(145deg,#17271d_0%,#0d1511_57%,#090d0b_100%)] p-4 shadow-[0_20px_52px_rgba(0,0,0,.32)] sm:p-5 ${winterAppearance.enabled ? "winter-profile-hero" : ""}`}>
+          <div className="flex items-center gap-4 sm:gap-5">
             <div className="relative shrink-0">
-              <WinterAvatarDecoration className="h-[72px] w-[72px]" testId="winter-profile-avatar">
+              <WinterAvatarDecoration className="h-[84px] w-[84px] sm:h-24 sm:w-24" testId="winter-profile-avatar">
                 <PlayerAvatarImage player={player} />
               </WinterAvatarDecoration>
               {isOwnProfile ? <div className="absolute -bottom-1 -right-1"><EditBadge onClick={() => avatarInputRef.current?.click()} label="Сменить аватар" /></div> : null}
             </div>
             <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarFileChange} disabled={avatarLoading} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1">
-                <h2 title={player.display_name} className="min-w-0 break-words text-xl font-bold leading-tight [overflow-wrap:anywhere]">{player.display_name}</h2>
-                {isOwnProfile ? <span className="shrink-0"><EditBadge onClick={() => { setIsEditingNickname((prev) => !prev); setNicknameError(null); setNickname(player.pending_display_name ?? player.display_name); }} label="Сменить ник" /></span> : null}
+              <p className="mb-1 text-[10px] font-semibold uppercase tracking-[.2em] text-[#d4b768]">{isOwnProfile ? "Ваш профиль игрока" : "Профиль игрока"}</p>
+              <div className="flex items-start gap-1.5">
+                <h2 title={player.display_name} className="min-w-0 break-words text-[23px] font-bold leading-tight tracking-tight text-white [overflow-wrap:anywhere] sm:text-[27px]">{player.display_name}</h2>
+                {isOwnProfile ? <span className="mt-0.5 shrink-0"><EditBadge onClick={() => { setIsEditingNickname((prev) => !prev); setNicknameError(null); setNickname(player.pending_display_name ?? player.display_name); }} label="Сменить ник" /></span> : null}
               </div>
               {player.username ? <p className="mt-1 truncate text-xs text-white/45">@{player.username}</p> : null}
-              {teamBadge ? (
-                <Link href={"/teams/" + teamBadge.team_id} className="mt-1 inline-flex max-w-full items-center gap-1.5 text-xs text-white/65">
-                  <TeamIdentity team={teamBadge} className="h-5 w-5 text-xs" />
-                  <span className="truncate">{teamBadge.name}</span>
-                  {teamBadge.rank != null ? <span className="shrink-0 text-[#d5b867]">#{teamBadge.rank}</span> : null}
-                </Link>
-              ) : null}
               {showFollowButton && follow ? (
-                <button type="button" onClick={() => void handleFollowToggle()} disabled={followBusy} className={"mt-1 block rounded-full border px-3 py-1 text-xs font-semibold transition disabled:opacity-50 " + (follow.isFollowing ? "border-white/15 bg-white/[0.05] text-white/75" : "border-[#d7b55a] bg-[#d7b55a] text-black")}>
+                <button type="button" onClick={() => void handleFollowToggle()} disabled={followBusy} className={"mt-2 inline-flex min-h-9 items-center rounded-full border px-3.5 text-xs font-semibold transition disabled:opacity-50 " + (follow.isFollowing ? "border-white/15 bg-white/[0.05] text-white/75" : "border-[#d7b55a] bg-[#d7b55a] text-black")}>
                   {followBusy ? "..." : follow.isFollowing ? "Отписаться" : "Подписаться"}
                 </button>
               ) : null}
             </div>
           </div>
 
-          <div className="mt-2 flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            {follow && (follow.followers !== null || follow.following !== null) ? (
-              <div className="flex items-center gap-2 text-[11px] text-white/60">
-                {follow.followers !== null ? <button type="button" data-testid="follow-followers" aria-haspopup="dialog" onClick={() => playerId && setFollowList({ playerId, mode: "followers" })} className="flex items-baseline gap-1"><span className="tabular-nums text-white/70">{follow.followers}</span><span>Подписчики</span></button> : null}
-                {follow.followers !== null && follow.following !== null ? <span aria-hidden="true">·</span> : null}
-                {follow.following !== null ? <button type="button" data-testid="follow-following" aria-haspopup="dialog" onClick={() => playerId && setFollowList({ playerId, mode: "following" })} className="flex items-baseline gap-1"><span className="tabular-nums text-white/70">{follow.following}</span><span>Подписки</span></button> : null}
-              </div>
-            ) : null}
-            {featuredAchievements.length > 0 || isOwnProfile ? (
-              <div className="flex shrink-0 items-center gap-1">
-                {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-8 w-8 shrink-0" />)}
-                {isOwnProfile ? <button type="button" aria-label="Изменить достижения" onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} className="relative ml-1 inline-flex h-8 w-8 after:absolute after:-inset-1.5 after:rounded-full items-center justify-center rounded-full text-white/45"><PencilIcon /></button> : null}
-              </div>
-            ) : null}
-          </div>
+          {follow && (follow.followers !== null || follow.following !== null) ? (
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/[.08] pt-3 text-xs text-white/55">
+              {follow.followers !== null ? <button type="button" data-testid="follow-followers" aria-haspopup="dialog" onClick={() => playerId && setFollowList({ playerId, mode: "followers" })} className="flex items-baseline gap-1.5"><span className="tabular-nums text-white/85">{follow.followers}</span><span>Подписчики</span></button> : null}
+              {follow.following !== null ? <button type="button" data-testid="follow-following" aria-haspopup="dialog" onClick={() => playerId && setFollowList({ playerId, mode: "following" })} className="flex items-baseline gap-1.5"><span className="tabular-nums text-white/85">{follow.following}</span><span>Подписки</span></button> : null}
+            </div>
+          ) : null}
 
-          <div data-testid="profile-kpis" className={`mt-2 grid w-full grid-cols-4 divide-x divide-white/10 border-t border-white/10 pt-2 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
-            <ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : "Место"} value={ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} />
-            <ProfileKpiCell label="Очки" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" />
-            <ProfileKpiCell label="Турниры" value={playedCount} />
-            <ProfileKpiCell label="Нокауты" value={totalKnockouts} />
+          <div data-testid="profile-kpis" className={`mt-4 grid w-full grid-cols-2 gap-2 border-t border-white/[.09] pt-4 sm:grid-cols-4 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
+            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Статус" : "Место сезона"} value={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} /></div>
+            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Очки сезона" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" /></div>
+            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Турниры" value={playedCount} /></div>
+            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Нокауты" value={totalKnockouts} /></div>
+          </div>
+          <p className="mt-2 px-1 text-[10px] text-white/40">Очки и место — текущий сезон · остальные показатели — за всё время</p>
+
+          <div id="profile-awards" className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[.09] pt-4 sm:grid-cols-2">
+            <section className="min-w-0 rounded-2xl border border-white/[.07] bg-black/10 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Витрина игрока</p><h3 className="mt-0.5 text-sm font-semibold text-white">Достижения</h3></div>
+                {isOwnProfile ? <button type="button" aria-label="Изменить достижения" onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[.04] text-white/60"><PencilIcon /></button> : null}
+              </div>
+              <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1.5">
+                {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-10 w-10 shrink-0" />)}
+                {featuredAchievements.length === 0 ? <span className="text-xs text-white/40">{isOwnProfile ? "Выберите полученные достижения" : "Нет отмеченных достижений"}</span> : null}
+              </div>
+              {isOwnProfile ? <p className="mt-1 text-[10px] text-white/35">Ваш выбор сохраняется в профиле</p> : null}
+            </section>
+            <Link href={`/players/${player.id}/trophies`} className="min-w-0 rounded-2xl border border-[#c6a551]/20 bg-[linear-gradient(145deg,rgba(32,48,35,.58),rgba(8,12,9,.5))] p-3.5 transition hover:border-[#c6a551]/40">
+              <p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Коллекция</p>
+              <div className="mt-0.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Трофеи турниров</h3><span className="text-xs text-[#e2c675]">Все →</span></div>
+              <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1">
+                {featuredTrophies.map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
+                {featuredTrophies.length === 0 ? <span className="text-xs text-white/40">Первые победы откроют медали</span> : null}
+              </div>
+              <p className="mt-1 text-[10px] text-white/40">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по форматам"}</p>
+            </Link>
           </div>
         </div>
 
@@ -716,25 +729,14 @@ export default function PlayerProfilePage() {
         <div className="mt-6 space-y-3">
           <Link
             href={`/players/${player.id}/trophies`}
-            className="block rounded-2xl border border-[#c6a551]/25 bg-[linear-gradient(145deg,#17231d_0%,#0b100d_72%)] p-4 text-white"
+            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-[#c6a551]/20 bg-white/[.025] px-4 py-3 text-white transition hover:border-[#c6a551]/40"
             data-testid="profile-trophy-collection"
           >
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-lg font-semibold">Трофеи турниров</p>
-                <p className="mt-1 text-xs text-white/55">
-                  {trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Коллекция форматов турниров"}
-                </p>
-              </div>
-              <ArrowRightIcon />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Полная коллекция трофеев</p>
+              <p className="mt-0.5 text-xs text-white/50">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по турнирным форматам"}</p>
             </div>
-            <div className="mt-3 flex flex-wrap gap-1">
-              {(trophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 4) ?? []).map((trophy) => (
-                <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />
-              ))}
-              {trophySummary?.totalVictories === 0 ? <span className="py-2 text-xs text-white/40">Первые медали ждут вас</span> : null}
-              {trophySummary === null ? <span className="py-2 text-xs text-white/40">Победы по форматам</span> : null}
-            </div>
+            <ArrowRightIcon />
           </Link>
           <Link
             href={`/players/${player.id}/achievements`}

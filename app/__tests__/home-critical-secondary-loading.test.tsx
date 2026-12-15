@@ -6,6 +6,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Player, Tournament } from "@/types/domain";
+import { ensurePlayerFromTelegramUser } from "@/features/auth";
+import { getTelegramInitData, getTelegramUser } from "@/lib/telegram";
 
 vi.mock("@/features/auth", () => ({
   ensurePlayerFromTelegramUser: vi.fn(),
@@ -73,6 +75,9 @@ function respond(key: string, payload: unknown) {
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
+  vi.mocked(getTelegramUser).mockReturnValue(null);
+  vi.mocked(getTelegramInitData).mockResolvedValue(null as never);
+  vi.mocked(ensurePlayerFromTelegramUser).mockReset();
   snapshot.mockResolvedValue({ registrations: [], tournaments, counts: { t1: 7 } });
   pending = new Map();
   fetchCalls = [];
@@ -113,7 +118,8 @@ describe("Home critical vs secondary loading", () => {
     expect(container.querySelector('button[aria-label="Показать турнир: Critical Cup"]')).not.toBeNull();
     // Secondary: still loading, independently.
     expect(ratingSection().textContent).toContain("Загружаем...");
-    expect(container.textContent).toContain("— достижений");
+    expect(container.textContent).not.toContain("достижений");
+    expect(container.querySelector('[data-testid="home-profile-card"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Все события");
 
     // Releasing ONE secondary source updates only its own section.
@@ -149,6 +155,7 @@ describe("Home critical vs secondary loading", () => {
       "/api/club-activity?limit=3": 1,
       "/api/players/p1/achievements": 1,
       "/api/players/p1/featured-achievements": 1,
+      "/api/players/p1/trophies": 1,
       "/api/achievement-visuals": 1,
     });
   });
@@ -163,4 +170,112 @@ describe("Home critical vs secondary loading", () => {
     expect(container.textContent).toContain("Critical Cup");
     expect(ratingSection().textContent).toContain("Рейтинг сезона пока пуст.");
   });
+  it("discards the previous account's pending Home trophy summary after an account merge", async () => {
+    const mergedPlayer: Player = {
+      ...player,
+      id: "p2",
+      telegram_id: 2,
+      username: "p2",
+      display_name: "Player Two",
+    };
+    vi.mocked(getTelegramUser).mockReturnValue({
+      id: 1,
+      first_name: "Player One",
+      username: "p1",
+    } as never);
+    vi.mocked(getTelegramInitData)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValue("synthetic-init-data");
+    vi.mocked(ensurePlayerFromTelegramUser).mockResolvedValue(player);
+
+    const jsonResponse = (ok: boolean, payload: unknown) =>
+      Promise.resolve({ ok, json: async () => payload } as Response);
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      fetchCalls.push(url);
+      const path = url.split("?")[0];
+      if (path === "/api/tournament-visuals") {
+        return jsonResponse(true, { visuals: [] });
+      }
+      if (path === "/api/settings") {
+        return jsonResponse(true, { show_email_link_prompt: true });
+      }
+      if (path === "/api/auth/telegram/mini-app-session") {
+        return jsonResponse(true, { ok: true });
+      }
+      if (path === "/api/auth/email/request-code") {
+        return jsonResponse(true, { retryAfterSeconds: 0 });
+      }
+      if (path === "/api/auth/email/verify-code") {
+        return jsonResponse(false, {
+          canMerge: true,
+          mergeIntentId: "synthetic-merge-intent",
+          detail: "Synthetic merge available",
+        });
+      }
+      if (path === "/api/auth/email/merge") {
+        return jsonResponse(true, { player: mergedPlayer });
+      }
+      return new Promise((resolve) => pending.set(path, { resolve }));
+    }));
+
+    await act(async () => root.render(<HomePage />));
+    await flush();
+    expect(pending.has("/api/players/p1/trophies")).toBe(true);
+
+    const emailInput = container.querySelector<HTMLInputElement>('input[placeholder="your@email.com"]');
+    expect(emailInput).not.toBeNull();
+    const setInputValue = (input: HTMLInputElement, value: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(async () => setInputValue(emailInput!, "player@example.test"));
+    const emailForm = emailInput!.closest("form");
+    await act(async () => {
+      emailForm!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await flush();
+
+    const codeInput = container.querySelector<HTMLInputElement>('input[inputmode="numeric"]');
+    expect(codeInput).not.toBeNull();
+    await act(async () => setInputValue(codeInput!, "123456"));
+    const codeForm = codeInput!.closest("form");
+    await act(async () => {
+      codeForm!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await flush();
+
+    const mergeButton = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Объединить аккаунты")
+    );
+    expect(mergeButton).toBeDefined();
+    await act(async () => {
+      mergeButton!.click();
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(container.querySelector('[data-testid="home-profile-card"]')?.textContent).toContain("Player Two");
+    expect(pending.has("/api/players/p2/trophies")).toBe(true);
+
+    respond("/api/players/p2/trophies", {
+      totalVictories: 1,
+      trophies: [{ slug: "classic", name: "New account", image: "/trophies/new-account.png", type: "classic", count: 1, earned: true }],
+    });
+    await flush();
+    expect(container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src") ?? "")
+      .toContain(encodeURIComponent("/trophies/new-account.png"));
+
+    // The old request resolves last. It must not replace the new account's award.
+    respond("/api/players/p1/trophies", {
+      totalVictories: 1,
+      trophies: [{ slug: "bounty", name: "Old account", image: "/trophies/old-account.png", type: "bounty", count: 1, earned: true }],
+    });
+    await flush();
+    const currentTrophyImage = container.querySelector('[aria-label="Полученные трофеи"] img')?.getAttribute("src") ?? "";
+    expect(currentTrophyImage).toContain(encodeURIComponent("/trophies/new-account.png"));
+    expect(currentTrophyImage).not.toContain(encodeURIComponent("/trophies/old-account.png"));
+  });
+
 });

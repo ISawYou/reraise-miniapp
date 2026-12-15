@@ -54,9 +54,9 @@ vi.mock("@/lib/client-request", () => ({
 
 vi.mock("@/lib/telegram", () => ({
   getTelegramWebApp: vi.fn(() => null),
+  isTelegramMiniAppContext: vi.fn(() => false),
   subscribeToTelegramContext: vi.fn(() => () => {}),
   detectTelegramMiniAppContext: vi.fn(async () => false),
-  isTelegramMiniAppContext: vi.fn(() => false),
 }));
 vi.mock("@/lib/activity-client", () => ({ logEvent: vi.fn() }));
 vi.mock("@/lib/tournament-visuals-client", () => ({ fetchTournamentVisualConfigs: vi.fn().mockResolvedValue([]) }));
