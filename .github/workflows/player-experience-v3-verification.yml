@@ -4,7 +4,21 @@ on:
   push:
     branches: [feature/player-experience-v3]
   pull_request:
-    branches: [feature/player-experience-v2]
+    branches:
+      - main
+      - feature/player-experience-v2
+    paths:
+      - ".github/workflows/player-experience-v3-verification.yml"
+      - "app/page.tsx"
+      - "app/players/**"
+      - "app/api/players/**"
+      - "app/__tests__/home-*.test.tsx"
+      - "components/profile/**"
+      - "components/trophies/**"
+      - "features/tournament-trophies.ts"
+      - "tools/player-experience-v3-preview/**"
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read

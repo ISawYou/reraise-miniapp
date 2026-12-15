@@ -830,6 +830,10 @@ export default function HomePage() {
       }
 
       if (payload?.player) {
+        // The player identity can change after a merge. Clear the previous
+        // account's awards immediately and refresh with a new request generation
+        // so an older trophy response cannot repopulate the Home card.
+        setHomeTrophySummary(null);
         setPlayer(payload.player);
       }
 
@@ -837,6 +841,12 @@ export default function HomePage() {
       // referral_count, free_reentries_balance) -- resolveCurrentPlayer()'s
       // module-level cache must not keep serving the pre-merge snapshot.
       invalidateCurrentPlayerCache();
+
+      if (payload?.player) {
+        void refreshHomeData(payload.player, { showPromotionToast: false }).catch((error) => {
+          console.error("Home data load error after account merge:", error);
+        });
+      }
 
       logEvent("email_link_merge_completed");
       setMergeIntentId(null);
