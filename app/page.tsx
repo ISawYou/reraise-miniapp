@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 20245)
-Total output lines: 2015
-
 ﻿"use client";
 
 import Link from "next/link";
@@ -1089,7 +1086,42 @@ export default function HomePage() {
   // infinite "Загружаем..." loader. Re-runs whenever `initializing`
   // changes: the moment it turns false (normal boot completed), the
   // cleanup below clears the pending timer, so a fast normal boot never
-  // …245 tokens truncated…ySummaryState, player?.id);
+  // sets `bootTimedOut` at all.
+  useEffect(() => {
+    if (!initializing) return;
+
+    const timer = window.setTimeout(() => {
+      setBootTimedOut(true);
+    }, HOME_BOOT_WATCHDOG_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [initializing]);
+
+  useEffect(() => {
+    if (!bootTimedOut) return;
+
+    try {
+      logEvent("client_boot_timeout", {
+        metadata: {
+          source: "home_boot_watchdog",
+          phase: "home_initializing",
+        },
+      });
+    } catch {}
+  }, [bootTimedOut]);
+
+  const greetingName = useMemo(() => {
+    if (player?.display_name) return player.display_name;
+    if (user?.first_name) return user.first_name;
+    return "игрок";
+  }, [player?.display_name, user?.first_name]);
+
+  const homeAvatarUrl =
+    player?.custom_avatar_url ?? player?.telegram_avatar_url ?? null;
+  const homeAvatarFallback = greetingName.trim()[0]?.toUpperCase() ?? "?";
+  const homeTrophySummary = selectPlayerScopedValue(homeTrophySummaryState, player?.id);
   const featuredAchievements = selectPlayerScopedValue(featuredAchievementsState, player?.id) ?? [];
   const homeEarnedTrophies = homeTrophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 3) ?? [];
   const showAnyTournamentCard = homeTournaments.length > 0;
