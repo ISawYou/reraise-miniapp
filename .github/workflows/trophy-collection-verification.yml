@@ -45,8 +45,6 @@ jobs:
     env:
       DATABASE_PROVIDER: postgres
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: trophy-collection-ci-public-test-key
       NEXT_PUBLIC_APP_URL: https://preview.invalid
       NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
       SESSION_SECRET: synthetic-trophy-collection-ci-session-secret
@@ -91,7 +89,7 @@ jobs:
       - name: Install Chromium for authenticated route screenshots
         run: |
           npm install --no-save --package-lock=false @playwright/test
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
       - name: Capture interactive design concepts and responsive screenshots
         run: |
           node tools/player-experience-v2-preview/serve.mjs &

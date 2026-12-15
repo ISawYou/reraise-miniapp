@@ -19,12 +19,7 @@ beforeEach(() => {
 });
 
 describe("GET /api/leaderboard", () => {
-  // Regression guard for the fix that removed `export const revalidate = 60`
-  // (which made `next build` execute this handler -- and therefore a real
-  // Supabase query requiring SUPABASE_SERVICE_ROLE_KEY -- at image build
-  // time). If this ever flips back to a value that makes the route eligible
-  // for static generation, the GHCR build job's build-time Supabase
-  // dependency comes back with it.
+  // Guard against reintroducing build-time data access for this route.
   it("is force-dynamic, never statically generated at build time", () => {
     expect(dynamic).toBe("force-dynamic");
   });

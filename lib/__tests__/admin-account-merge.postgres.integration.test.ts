@@ -165,8 +165,6 @@ describePostgres("Super-Admin account merge (PostgreSQL, real locks/indexes)", (
     process.env.DATABASE_URL = TEST_DATABASE_URL!;
     process.env.SESSION_SECRET = "admin-merge-integration-session-secret";
     process.env.TELEGRAM_BOT_TOKEN = BOT_TOKEN;
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "integration-test-dummy";
     client = postgres(TEST_DATABASE_URL!, { max: 5 });
     merge = await import("@/lib/player-merge");
     repositories = await import("@/lib/repositories");

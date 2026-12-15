@@ -49,9 +49,8 @@ jobs:
   # every other app on it offline for the duration of the build). Tagged
   # immutably by commit SHA -- `latest` is also pushed for
   # convenience/manual pulls, but the deploy job below always pulls the SHA
-  # tag specifically, never `latest`. No SUPABASE_SERVICE_ROLE_KEY build
-  # arg: app/api/leaderboard/route.ts is force-dynamic, so nothing in the
-  # app touches a database during `next build`.
+  # tag specifically, never `latest`. Production data access happens at
+  # runtime; no database secret is required to build the image.
   build:
     needs: checks
     runs-on: ubuntu-latest
@@ -73,8 +72,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           missing=""
-          [ -z "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" ] && missing="$missing NEXT_PUBLIC_SUPABASE_URL"
-          [ -z "${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}" ] && missing="$missing NEXT_PUBLIC_SUPABASE_ANON_KEY"
           [ -z "${{ secrets.NEXT_PUBLIC_TELEGRAM_BOT_ID }}" ] && missing="$missing NEXT_PUBLIC_TELEGRAM_BOT_ID"
           [ -z "${{ secrets.NEXT_PUBLIC_APP_URL }}" ] && missing="$missing NEXT_PUBLIC_APP_URL"
           if [ -n "$missing" ]; then
@@ -103,8 +100,6 @@ jobs:
           context: .
           push: true
           build-args: |
-            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
             NEXT_PUBLIC_TELEGRAM_BOT_ID=${{ secrets.NEXT_PUBLIC_TELEGRAM_BOT_ID }}
             NEXT_PUBLIC_APP_URL=${{ secrets.NEXT_PUBLIC_APP_URL }}
           tags: |
@@ -173,13 +168,19 @@ jobs:
         run: |
           set -Eeuo pipefail
           CANDIDATE_COMPOSE="/opt/reraise/docker-compose.deploy.${{ github.run_id }}.${{ github.run_attempt }}.yml"
+          PAIR_HELPER="/opt/reraise/rollback-pair.${{ github.run_id }}.${{ github.run_attempt }}.py"
 
           scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=10 \
             docker-compose.yml \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$CANDIDATE_COMPOSE"
-          echo "Transferred candidate $CANDIDATE_COMPOSE"
+          scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT || 22 }}" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
+            scripts/rollback-pair.py \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$PAIR_HELPER"
+          echo "Transferred candidate $CANDIDATE_COMPOSE and rollback metadata helper"
 
       # The remote script bounds Docker pull/recreation and reserves enough of
       # this job's 30-minute budget for one bounded recovery attempt. Signals
@@ -190,6 +191,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           CHECKSUM="$(sha256sum docker-compose.yml | awk '{print $1}')"
+          PAIR_HELPER_CHECKSUM="$(sha256sum scripts/rollback-pair.py | awk '{print $1}')"
+          PAIR_HELPER="/opt/reraise/rollback-pair.${{ github.run_id }}.${{ github.run_attempt }}.py"
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=10 \
@@ -197,4 +200,4 @@ jobs:
             -o ServerAliveCountMax=6 \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             bash -s -- "${{ github.sha }}" "${{ env.IMAGE }}" \
-              "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" < scripts/deploy-production.sh
+              "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" "$PAIR_HELPER" "$PAIR_HELPER_CHECKSUM" < scripts/deploy-production.sh

@@ -21,11 +21,8 @@ function getDb(): DrizzleDb {
 }
 
 // Lazy proxy — defers DATABASE_URL validation to first query, not module
-// load time. Nothing imports this yet (DATABASE_PROVIDER isn't read
-// anywhere), but when a PostgresXxxRepository eventually does, this must not
-// throw at startup in any environment that still lacks DATABASE_URL (every
-// environment today) — same reasoning lib/database/supabase/server.ts
-// applies to getSupabaseServer().
+// load time. This keeps static build and import-time checks independent of
+// runtime database credentials.
 export const db = new Proxy({} as DrizzleDb, {
   get(_target, prop) {
     const client = getDb();

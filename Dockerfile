@@ -16,33 +16,21 @@ COPY . .
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 # NEXT_PUBLIC_* vars are baked into the client JS bundle at build time.
-# They MUST be supplied here — runtime injection does not affect the client.
-ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+# Runtime injection does not affect the client.
 ARG NEXT_PUBLIC_TELEGRAM_BOT_ID
 ARG NEXT_PUBLIC_APP_URL
-ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
-ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
 ENV NEXT_PUBLIC_TELEGRAM_BOT_ID=$NEXT_PUBLIC_TELEGRAM_BOT_ID
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 
-# No database credentials needed here: app/api/leaderboard/route.ts is
-# `force-dynamic` (see that file), so nothing in the app queries a database
-# during `next build` -- SUPABASE_SERVICE_ROLE_KEY and DATABASE_URL are
-# runtime-only env vars (see docker-compose.yml's `environment:`), never
-# build args.
+# Database credentials are runtime-only; the image build does not connect to
+# PostgreSQL or require production secrets.
 RUN npm run build
 
 # ── Stage 3: migrator ────────────────────────────────────────────────────────
 # Runs Drizzle Kit (generate/migrate/push/studio) against Postgres. Extends
-# `deps`, NOT `builder` — unlike poker-clock, Re-raise's /api/leaderboard
-# uses `revalidate`, which makes Next.js actually execute it (a real fetch
-# against Supabase) during `next build`'s static generation. That means
-# `builder` only succeeds with a genuine, working SUPABASE_SERVICE_ROLE_KEY
-# baked in as a build arg — acceptable for the real app image (it needs a
-# working build anyway), but not for a throwaway migrator image, which has
-# no reason to require production Supabase credentials just to run Drizzle
-# migrations. Building from `deps` instead skips `next build` entirely — the
+# `deps`, NOT `builder`, so migration tooling does not run the application
+# build or require a database connection. Building from `deps` instead skips
+# `next build` entirely — the
 # migrator only ever needs node_modules (devDependencies included, so
 # drizzle-kit is present) plus the raw source (drizzle.config.ts, lib/db/).
 # Placed BEFORE `runner` so `runner` stays the last stage —

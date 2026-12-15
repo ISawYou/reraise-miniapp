@@ -1,4 +1,11 @@
-# Architecture Overview
+# Architecture Overview — historical migration snapshot
+
+This document records an early stage of the Supabase-to-PostgreSQL migration
+and is retained as audit history. References below to dual adapters, a
+provider fallback, and removed files no longer describe the active runtime.
+See [`docs/architecture.md`](architecture.md) for the current topology and
+[`docs/ACHIEVEMENT_SYSTEM.md`](ACHIEVEMENT_SYSTEM.md) for the active achievement
+flow.
 
 Система достижений в RERAISE — узкий, полностью серверный модуль без своей конфигурации в БД. Список достижений (5 штук) — это **жёстко закодированный TypeScript-объект** `ACHIEVEMENT_TARGETS` в `features/achievements.ts`. Никакого enum, JSON-конфига или таблицы "справочник достижений" не существует — есть только таблица прогресса `player_achievements`.
 

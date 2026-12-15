@@ -36,8 +36,6 @@ jobs:
     env:
       DATABASE_PROVIDER: postgres
       DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key-public-only
       NEXT_PUBLIC_APP_URL: https://preview.invalid
       NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
     steps:
@@ -77,6 +75,6 @@ jobs:
       - name: TypeScript and scoped lint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/seasons/page.tsx app/api/admin/seasons/next/route.ts features/seasons.ts lib/season-transition.ts lib/repositories/season/SeasonRepository.ts lib/repositories/season/PostgresSeasonRepository.ts lib/repositories/season/SupabaseSeasonRepository.ts lib/__tests__/season-transition.test.ts features/__tests__/season-transition-preview.test.ts features/__tests__/season-transition.postgres.test.ts
+          npx eslint app/admin/seasons/page.tsx app/api/admin/seasons/next/route.ts features/seasons.ts lib/season-transition.ts lib/repositories/season/SeasonRepository.ts lib/repositories/season/PostgresSeasonRepository.ts lib/__tests__/season-transition.test.ts features/__tests__/season-transition-preview.test.ts features/__tests__/season-transition.postgres.test.ts
       - name: Production build
         run: npm run build

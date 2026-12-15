@@ -141,8 +141,6 @@ describePostgres("Registration invariants: arrival-cancel + Late Registration cl
     assertSafeTestDatabaseUrl(TEST_DATABASE_URL!);
     process.env.DATABASE_PROVIDER = "postgres";
     process.env.DATABASE_URL = TEST_DATABASE_URL!;
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "integration-test-dummy";
     client = postgres(TEST_DATABASE_URL!, { max: 5 });
     capacity = await import("@/features/tournament-waitlist-capacity");
     tournaments = await import("@/features/tournaments");

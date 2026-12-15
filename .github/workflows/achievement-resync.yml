@@ -122,21 +122,11 @@ jobs:
           [ "$target" = "reraise|poker-clock-db|5432|reraise" ] \
             || { echo "STOP: unexpected production database target" >&2; exit 1; }
 
-          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY; do
-            value="$(docker exec "$APP_CONTAINER" printenv "$name" 2>/dev/null | tr -d '\r')"
-            [ -n "$value" ] || { echo "STOP: required runtime variable $name is missing" >&2; exit 1; }
-            export "$name=$value"
-          done
-          unset value name
-
           docker pull "$IMAGE"
           docker run --rm \
             --network "$DOCKER_NETWORK" \
             --env DATABASE_PROVIDER \
             --env DATABASE_URL \
-            --env NEXT_PUBLIC_SUPABASE_URL \
-            --env NEXT_PUBLIC_SUPABASE_ANON_KEY \
-            --env SUPABASE_SERVICE_ROLE_KEY \
             --env ACHIEVEMENT_RESYNC_OPERATION="$OPERATION" \
             --env NODE_PATH=/app/node_modules/next/dist/compiled \
             "$IMAGE" node --conditions=react-server --import tsx scripts/resync-achievements.ts

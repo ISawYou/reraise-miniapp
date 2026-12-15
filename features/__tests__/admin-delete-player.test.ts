@@ -1,49 +1,45 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
-const { mockFrom } = vi.hoisted(() => ({ mockFrom: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  findById: vi.fn(),
+  hasMergeSources: vi.fn(),
+  deletePlayer: vi.fn(),
+  deleteLiveEntries: vi.fn(),
+  deleteAchievements: vi.fn(),
+  deleteResults: vi.fn(),
+  deleteRegistrations: vi.fn(),
+}));
 
-vi.mock("@/lib/supabase", () => ({
-  supabase: { from: mockFrom },
+vi.mock("@/lib/repositories", () => ({
+  playerRepository: {
+    findById: mocks.findById,
+    hasMergeSources: mocks.hasMergeSources,
+    delete: mocks.deletePlayer,
+  },
+  tournamentLiveStateRepository: { deleteLiveEntriesByPlayerId: mocks.deleteLiveEntries },
+  achievementRepository: { deleteByPlayerId: mocks.deleteAchievements },
+  resultRepository: { deleteByPlayerId: mocks.deleteResults },
+  registrationRepository: { deleteByPlayerId: mocks.deleteRegistrations },
 }));
 
 import { deleteManualPlayer } from "@/features/admin";
 
-type ChainResult = { data?: unknown; error?: unknown };
-
-function makeChain(result: ChainResult) {
-  const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "delete"]) {
-    chain[method] = vi.fn().mockReturnValue(chain);
-  }
-  chain.single = vi.fn().mockResolvedValue(result);
-  chain.then = (resolve: (value: ChainResult) => void, reject: (reason?: unknown) => void) =>
-    Promise.resolve(result).then(resolve, reject);
-  return chain;
-}
-
-beforeEach(() => mockFrom.mockReset());
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.findById.mockResolvedValue({ id: "player-1", telegram_id: 123456789, role: "player" });
+  mocks.hasMergeSources.mockResolvedValue(false);
+});
 
 describe("deleteManualPlayer", () => {
   it("deletes Telegram players and their related records", async () => {
-    mockFrom
-      .mockImplementationOnce(() =>
-        makeChain({ data: { id: "player-1", telegram_id: 123456789 }, error: null })
-      )
-      .mockImplementationOnce(() => makeChain({ error: null }))
-      .mockImplementationOnce(() => makeChain({ error: null }))
-      .mockImplementationOnce(() => makeChain({ error: null }))
-      .mockImplementationOnce(() => makeChain({ error: null }))
-      .mockImplementationOnce(() => makeChain({ error: null }));
-
     await expect(deleteManualPlayer("player-1")).resolves.toBeUndefined();
 
-    expect(mockFrom.mock.calls.map(([table]) => table)).toEqual([
-      "players",
-      "tournament_live_entries",
-      "player_achievements",
-      "results",
-      "registrations",
-      "players",
-    ]);
+    expect(mocks.findById).toHaveBeenCalledWith("player-1");
+    expect(mocks.hasMergeSources).toHaveBeenCalledWith("player-1");
+    expect(mocks.deleteLiveEntries).toHaveBeenCalledWith("player-1");
+    expect(mocks.deleteAchievements).toHaveBeenCalledWith("player-1");
+    expect(mocks.deleteResults).toHaveBeenCalledWith("player-1");
+    expect(mocks.deleteRegistrations).toHaveBeenCalledWith("player-1");
+    expect(mocks.deletePlayer).toHaveBeenCalledWith("player-1");
   });
 });

@@ -19,11 +19,7 @@ vi.mock("@/features/achievements", () => ({
   syncPlayerAchievements: vi.fn(),
 }));
 
-// Avoids pulling in the real repository barrel (@/lib/repositories
-// re-exports every domain, including Supabase implementations that read
-// NEXT_PUBLIC_SUPABASE_URL at import time) -- none of the tests below
-// exercise createMergeIntent(), the one function that actually calls
-// playerMergeIntentRepository.
+// Avoids loading unrelated repository implementations in this unit suite.
 vi.mock("@/lib/repositories", () => ({
   playerMergeIntentRepository: { create: vi.fn(), findById: vi.fn(), listConflicts: vi.fn() },
 }));
@@ -88,6 +84,7 @@ function makeFakeExecutor(selectResponses: unknown[][]) {
   }
 
   const executor = {
+    execute: vi.fn().mockResolvedValue([]),
     select: () => selectChain(),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
