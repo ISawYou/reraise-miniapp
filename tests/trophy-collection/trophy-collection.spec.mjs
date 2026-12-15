@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import postgres from "postgres";
-import { expect, test } from "@playwright/test";
+import { expect, test, webkit } from "@playwright/test";
 
 const ownerId = "00000000-0000-4000-8000-000000000721";
 const visitorId = "00000000-0000-4000-8000-000000000722";
@@ -94,4 +94,110 @@ test("authenticated own and visitor profiles show the actual canonical trophy co
   } finally {
     await sql.end();
   }
+});
+
+test("mobile logout visibility follows the real web versus Mini App context", async ({ page, browser }) => {
+  await mkdir(screenshotDir, { recursive: true });
+
+  await authenticateAs(page, ownerId);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/players/${ownerId}`);
+  await expect(page.getByTestId("logout-open")).toBeVisible();
+  await page.screenshot({ path: `${screenshotDir}/profile-logout-chrome-390.png` });
+  await page.getByTestId("logout-open").click();
+  await expect(page.getByRole("dialog")).toContainText("снова войти по email");
+  await page.screenshot({ path: `${screenshotDir}/profile-logout-confirm-390.png` });
+
+  const telegramBrowser = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 TelegramWebView",
+  });
+  try {
+    const telegramPage = await telegramBrowser.newPage();
+    await authenticateAs(telegramPage, ownerId);
+    await telegramPage.goto(`/players/${ownerId}`);
+    await expect(telegramPage.getByTestId("logout-open")).toBeVisible();
+    await telegramPage.screenshot({ path: `${screenshotDir}/profile-logout-telegram-browser-390.png` });
+  } finally {
+    await telegramBrowser.close();
+  }
+
+  const miniApp = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await miniApp.addInitScript(() => {
+      window.Telegram = {
+        WebApp: {
+          initData: "query_id=synthetic-mini-app&auth_date=1797379200&hash=synthetic",
+          initDataUnsafe: { user: { id: 721, first_name: "Synthetic" } },
+        },
+      };
+    });
+    const miniAppPage = await miniApp.newPage();
+    await authenticateAs(miniAppPage, ownerId);
+    await miniAppPage.goto(`/players/${ownerId}`);
+    await expect(miniAppPage.getByTestId("logout-open")).toHaveCount(0);
+    await miniAppPage.screenshot({ path: `${screenshotDir}/profile-logout-mini-app-390.png` });
+  } finally {
+    await miniApp.close();
+  }
+
+  const safari = await webkit.launch();
+  try {
+    const safariContext = await safari.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    });
+    const safariPage = await safariContext.newPage();
+    await authenticateAs(safariPage, ownerId);
+    await safariPage.goto(`/players/${ownerId}`);
+    await expect(safariPage.getByTestId("logout-open")).toBeVisible();
+    await safariPage.screenshot({ path: `${screenshotDir}/profile-logout-safari-390.png` });
+    await safariContext.close();
+  } finally {
+    await safari.close();
+  }
+});
+
+test("synthetic browser logout clears the session and prevents back/refresh access", async ({ page }) => {
+  await page.route("**/api/auth/logout", async route => {
+    const headers = { ...route.request().headers(), origin: "https://preview.invalid" };
+    const response = await route.fetch({ headers });
+    return route.fulfill({ response });
+  });
+
+  await page.goto("/login");
+  await authenticateAs(page, ownerId);
+  await page.goto(`/players/${ownerId}`);
+  await expect(page.getByTestId("logout-open")).toBeVisible();
+  await page.getByTestId("logout-open").click();
+  await page.getByTestId("logout-confirm").click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect.poll(async () =>
+    (await page.context().cookies()).some(cookie => cookie.name === "reraise_session")
+  ).toBe(false);
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/login$/);
+
+  await page.goto(`/players/${ownerId}`);
+  await expect(page.getByTestId("logout-open")).toHaveCount(0);
+  await expect(page.getByText("owner@example.invalid")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("logout-open")).toHaveCount(0);
+
+  // Re-issue a synthetic signed session to model a later successful web login.
+  await authenticateAs(page, ownerId);
+  await page.reload();
+  await expect(page.getByTestId("logout-open")).toBeVisible();
 });

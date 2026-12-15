@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ReRaise
 
-## Getting Started
+ReRaise is the web application and Telegram Mini App for the Don't Worry Club.
+It uses Next.js, TypeScript, PostgreSQL, the Telegram Bot API, and local avatar
+storage.
 
-First, run the development server:
+## Production architecture
+
+- PostgreSQL on the shared VPS Docker network is the only runtime database.
+- GitHub Actions builds immutable application images and publishes them to GHCR.
+- Docker Compose runs the application on the VPS; Nginx serves HTTPS and local
+  avatar files.
+- The web application and Telegram Mini App use the same deployment.
+- Vercel and Supabase are retired and are not required to build or run the app.
+
+## Local development
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set `DATABASE_URL` to a disposable PostgreSQL database for database-backed
+features. `docker-compose.postgres.yml` is available for local-only development;
+check its environment values before starting it.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run lint
+npm test
+npm run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Builds do not require database credentials or retired provider variables.
+Published Drizzle migrations under `lib/db/migrations/` are immutable; create
+new schema changes with `npm run db:generate` and apply them with the migration
+workflow appropriate to the target environment.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See [current architecture](docs/architecture.md),
+[repository layer](docs/REPOSITORY_LAYER_ARCHITECTURE.md), and
+[legacy infrastructure cleanup record](docs/LEGACY_INFRASTRUCTURE_CLEANUP.md).

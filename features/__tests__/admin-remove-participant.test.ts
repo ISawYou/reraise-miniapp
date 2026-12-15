@@ -6,8 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // (features/tournament-waitlist-capacity.ts, covered against a stateful
 // fake db in tournament-waitlist-capacity.test.ts / waitlist.test.ts).
 //
-// (Previously this file drove the legacy Supabase query-builder chain and
-// failed at import time with "NEXT_PUBLIC_SUPABASE_URL is not set".)
+// Repository calls share the in-memory state set up below.
 const mocks = vi.hoisted(() => ({
   assertServerActorRole: vi.fn(),
   findStatusAndTournamentById: vi.fn(),

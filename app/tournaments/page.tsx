@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { BackButton } from "@/components/ui/back-button";
 import { PromotionToast } from "@/components/promotion-toast";
 import { RESTRICTED_WAITLIST_JOINED_MESSAGE } from "@/lib/registration-policy-copy";
-import { resolveCurrentPlayer } from "@/lib/current-player";
+import { resolveCurrentPlayer, subscribeToAuthState } from "@/lib/current-player";
 import { logEvent } from "@/lib/activity-client";
 import {
   cancelPlayerRegistration,
@@ -14,7 +14,6 @@ import {
   getPlayerRegistrations,
   getTournamentRegistrationCounts,
 } from "@/features/tournaments";
-import { supabase } from "@/lib/supabase";
 import { getExpectedPrizePlaces } from "@/lib/tournament-helpers";
 import { FINAL_BADGE_LABEL, getFinalRegistrationLabel } from "@/lib/tournament-final-policy";
 import { isRatingEligibleTournament } from "@/lib/tournament-helpers";
@@ -158,6 +157,13 @@ export default function TournamentsPage() {
   const [promotionToast, setPromotionToast] = useState<string | null>(null);
 
   const registrationsRef = useRef<Record<string, RegistrationStatus>>({});
+  const playerIdRef = useRef<string | null>(null);
+  const dataRevisionRef = useRef(0);
+  const dataRefreshEpochRef = useRef(0);
+  const refreshRequestRef = useRef(0);
+  const lastAppliedRefreshRequestRef = useRef(0);
+  const actionsInFlightRef = useRef(new Map<string, number>());
+  const [authRefreshKey, setAuthRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!promotionToast) return;
@@ -171,8 +177,10 @@ export default function TournamentsPage() {
 
   async function refreshPageData(
     currentPlayer: Player,
-    options?: { showPromotionToast?: boolean }
+    options?: { showPromotionToast?: boolean; isCurrent?: () => boolean }
   ) {
+    const refreshEpoch = dataRefreshEpochRef.current;
+    const requestId = ++refreshRequestRef.current;
     const [tournamentsData, registrations, counts, invitationRows] = await Promise.all([
       getVisibleTournamentsForPlayer(currentPlayer),
       getPlayerRegistrations(currentPlayer.id),
@@ -181,6 +189,14 @@ export default function TournamentsPage() {
         .then(async (response) => response.ok ? (await response.json()).invitations as Array<{ tournamentId: string; status: string }> : [])
         .catch(() => [] as Array<{ tournamentId: string; status: string }>),
     ]);
+
+    // Discard responses that completed after an account switch or effect cleanup.
+    if (
+      (options?.isCurrent && !options.isCurrent())
+      || refreshEpoch !== dataRefreshEpochRef.current
+      || requestId < lastAppliedRefreshRequestRef.current
+    ) return;
+    lastAppliedRefreshRequestRef.current = requestId;
 
     const { open: openData, completed: completedData } = tournamentsData;
     const nextRegistrationMap: Record<string, RegistrationStatus> = {};
@@ -221,84 +237,177 @@ export default function TournamentsPage() {
   }
 
   useEffect(() => {
+    let active = true;
+    const revision = dataRevisionRef.current;
     async function init() {
       try {
         const currentPlayer: Player = await resolveCurrentPlayer();
+        if (!active || revision !== dataRevisionRef.current) return;
 
+        playerIdRef.current = currentPlayer.id;
         setPlayer(currentPlayer);
         setPlayerId(currentPlayer.id);
         logEvent("page_view_tournaments");
 
-        void fetchTournamentVisualConfigs().then(setTournamentVisuals);
-        await refreshPageData(currentPlayer, { showPromotionToast: false });
+        void fetchTournamentVisualConfigs().then((visuals) => {
+          if (active && revision === dataRevisionRef.current) setTournamentVisuals(visuals);
+        });
+        await refreshPageData(currentPlayer, {
+          showPromotionToast: false,
+          isCurrent: () => active && revision === dataRevisionRef.current && playerIdRef.current === currentPlayer.id,
+        });
       } catch (err) {
+        if (!active || revision !== dataRevisionRef.current) return;
         const nextError =
           err instanceof Error ? err.message : "Ошибка загрузки турниров";
         setError(nextError);
       } finally {
-        setLoading(false);
+        if (active && revision === dataRevisionRef.current) setLoading(false);
       }
     }
 
     init();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeToAuthState(() => {
+      const revision = ++dataRevisionRef.current;
+      dataRefreshEpochRef.current += 1;
+      playerIdRef.current = null;
+      registrationsRef.current = {};
+      setPlayer(null);
+      setPlayerId(null);
+      setRegistrationMap({});
+      setInvitationMap({});
+      setRegistrationCounts({});
+      setOpenTournaments([]);
+      setCompletedTournaments([]);
+      setActionLoadingId(null);
+      setPromotionToast(null);
+      setError(null);
+      setLoading(true);
+      void (async () => {
+        try {
+          const currentPlayer = await resolveCurrentPlayer();
+          if (!active || revision !== dataRevisionRef.current) return;
+
+          playerIdRef.current = currentPlayer.id;
+          registrationsRef.current = {};
+          setRegistrationMap({});
+          setInvitationMap({});
+          setRegistrationCounts({});
+          setOpenTournaments([]);
+          setCompletedTournaments([]);
+          setActionLoadingId(null);
+          setPromotionToast(null);
+          setError(null);
+          setLoading(true);
+          setPlayer(currentPlayer);
+          setPlayerId(currentPlayer.id);
+          setAuthRefreshKey((key) => key + 1);
+
+          await refreshPageData(currentPlayer, {
+            showPromotionToast: false,
+            isCurrent: () => active && revision === dataRevisionRef.current && playerIdRef.current === currentPlayer.id,
+          });
+          if (active && revision === dataRevisionRef.current) setLoading(false);
+        } catch (err) {
+          if (!active || revision !== dataRevisionRef.current) return;
+          playerIdRef.current = null;
+          registrationsRef.current = {};
+          setPlayer(null);
+          setPlayerId(null);
+          setRegistrationMap({});
+          setInvitationMap({});
+          setRegistrationCounts({});
+          setOpenTournaments([]);
+          setCompletedTournaments([]);
+          setActionLoadingId(null);
+          setPromotionToast(null);
+          setError(err instanceof Error ? err.message : "Необходимо войти в систему");
+          setLoading(false);
+          setAuthRefreshKey((key) => key + 1);
+        }
+      })();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
     if (!playerId || !player) return;
 
-    const registrationsChannel = supabase
-      .channel(`registrations-realtime-${playerId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "registrations",
-        },
-        async () => {
-          try {
-            await refreshPageData(player, { showPromotionToast: true });
-          } catch (err) {
-            console.error("Registrations realtime refresh error:", err);
-          }
-        }
-      )
-      .subscribe();
-
-    const tournamentsChannel = supabase
-      .channel(`tournaments-realtime-${playerId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "tournaments",
-        },
-        async () => {
-          try {
-            await refreshPageData(player, { showPromotionToast: false });
-          } catch (err) {
-            console.error("Tournaments realtime refresh error:", err);
-          }
-        }
-      )
-      .subscribe();
+    let active = true;
+    let refreshInProgress = false;
+    let interval: number | null = null;
+    const revision = dataRevisionRef.current;
+    const refresh = async (showPromotionToast: boolean) => {
+      if (!active || document.visibilityState !== "visible" || refreshInProgress || actionsInFlightRef.current.has(player.id)) return;
+      refreshInProgress = true;
+      try {
+        await refreshPageData(player, {
+          showPromotionToast,
+          isCurrent: () => active && revision === dataRevisionRef.current && playerIdRef.current === player.id && document.visibilityState === "visible",
+        });
+      } catch (err) {
+        console.error("Tournament list refresh error:", err);
+      } finally {
+        refreshInProgress = false;
+      }
+    };
+    const startPolling = () => {
+      if (interval === null) interval = window.setInterval(() => void refresh(true), 10_000);
+    };
+    const stopPolling = () => {
+      if (interval !== null) {
+        window.clearInterval(interval);
+        interval = null;
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        startPolling();
+        void refresh(true);
+      } else {
+        stopPolling();
+      }
+    };
+    if (document.visibilityState === "visible") startPolling();
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
 
     return () => {
-      supabase.removeChannel(registrationsChannel);
-      supabase.removeChannel(tournamentsChannel);
+      active = false;
+      stopPolling();
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [player, playerId]);
+  }, [player, playerId, authRefreshKey]);
 
   async function handleRegister(tournamentId: string) {
     if (!playerId || !player) return;
 
+    const revision = dataRevisionRef.current;
+    const registeredPlayerId = player.id;
+    const isCurrent = () => revision === dataRevisionRef.current && playerIdRef.current === registeredPlayerId;
+    actionsInFlightRef.current.set(registeredPlayerId, (actionsInFlightRef.current.get(registeredPlayerId) ?? 0) + 1);
+    dataRefreshEpochRef.current += 1;
     try {
       setActionLoadingId(tournamentId);
       const outcome = await registerPlayerForTournamentAction(playerId, tournamentId);
+      if (!isCurrent()) return;
       if (!outcome.ok) { setPromotionToast(outcome.error); return; }
       const result = outcome.registration;
-      await refreshPageData(player, { showPromotionToast: false });
+      await refreshPageData(player, { showPromotionToast: false, isCurrent });
+      if (!isCurrent()) return;
       // No-show policy: a restricted player's registration is a SUCCESSFUL
       // waitlist entry -- explain it rather than leaving it unexplained.
       if (
@@ -310,21 +419,33 @@ export default function TournamentsPage() {
     } catch (err) {
       console.error("Register error:", err);
     } finally {
-      setActionLoadingId(null);
+      const actionsLeft = (actionsInFlightRef.current.get(registeredPlayerId) ?? 1) - 1;
+      if (actionsLeft > 0) actionsInFlightRef.current.set(registeredPlayerId, actionsLeft);
+      else actionsInFlightRef.current.delete(registeredPlayerId);
+      if (isCurrent()) setActionLoadingId(null);
     }
   }
 
   async function handleCancel(tournamentId: string) {
     if (!playerId || !player) return;
 
+    const revision = dataRevisionRef.current;
+    const cancelledPlayerId = player.id;
+    const isCurrent = () => revision === dataRevisionRef.current && playerIdRef.current === cancelledPlayerId;
+    actionsInFlightRef.current.set(cancelledPlayerId, (actionsInFlightRef.current.get(cancelledPlayerId) ?? 0) + 1);
+    dataRefreshEpochRef.current += 1;
     try {
       setActionLoadingId(tournamentId);
       await cancelPlayerRegistration(playerId, tournamentId);
-      await refreshPageData(player, { showPromotionToast: false });
+      if (!isCurrent()) return;
+      await refreshPageData(player, { showPromotionToast: false, isCurrent });
     } catch (err) {
       console.error("Cancel error:", err);
     } finally {
-      setActionLoadingId(null);
+      const actionsLeft = (actionsInFlightRef.current.get(cancelledPlayerId) ?? 1) - 1;
+      if (actionsLeft > 0) actionsInFlightRef.current.set(cancelledPlayerId, actionsLeft);
+      else actionsInFlightRef.current.delete(cancelledPlayerId);
+      if (isCurrent()) setActionLoadingId(null);
     }
   }
 

@@ -27,7 +27,7 @@ function isUserUploadedUrl(url: string | null | undefined): boolean {
 }
 
 /**
- * Скачивает аватар из Telegram и кладёт его в Supabase Storage.
+ * Скачивает аватар из Telegram и сохраняет его в локальном хранилище приложения.
  * Вызывается при каждом Telegram-логине; пропускает работу если копия уже есть.
  *
  * Пропускает если:

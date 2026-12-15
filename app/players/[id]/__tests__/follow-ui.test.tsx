@@ -52,7 +52,12 @@ vi.mock("@/lib/client-request", () => ({
   getAdminHeaders: async () => ({ "X-Telegram-Init-Data": "signed-init-data" }),
 }));
 
-vi.mock("@/lib/telegram", () => ({ getTelegramWebApp: vi.fn(() => null) }));
+vi.mock("@/lib/telegram", () => ({
+  getTelegramWebApp: vi.fn(() => null),
+  subscribeToTelegramContext: vi.fn(() => () => {}),
+  detectTelegramMiniAppContext: vi.fn(async () => false),
+  isTelegramMiniAppContext: vi.fn(() => false),
+}));
 vi.mock("@/lib/activity-client", () => ({ logEvent: vi.fn() }));
 vi.mock("@/lib/tournament-visuals-client", () => ({ fetchTournamentVisualConfigs: vi.fn().mockResolvedValue([]) }));
 

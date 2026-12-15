@@ -55,15 +55,15 @@ unique original/derivative files before publishing their URLs atomically. A fail
 upload/publication can leave unreferenced files; existing artwork is not deleted
 or overwritten. There is no automatic reupload or cleanup.
 
-## Providers and other settings consumers
+## Runtime provider and other settings consumers
 
-`DATABASE_PROVIDER=postgres` enables the transaction path. The existing Supabase
-repository checks `{ error }` and requires a confirmed upsert result for CRUD.
-It rejects atomic artwork mutations with 503: separate PostgREST requests cannot
-provide the required transaction. No unsafe get/set fallback or privileged RPC
-is installed. Environments using the default Supabase provider must explicitly
-use PostgreSQL before enabling artwork editing; reads and ordinary feature-flag
-CRUD remain available.
+PostgreSQL is the only runtime database provider. `AppSettingsRepository` and
+the tournament artwork feature use PostgreSQL transactions in every deployed
+environment; there is no Supabase adapter or provider fallback. `DATABASE_PROVIDER=postgres`
+is retained as a deployment invariant and does not select a second backend.
+Built-in tournament artwork is shipped in the application image. Admin uploads
+are stored under the persistent `/storage/tournament-assets/` mount and their
+URLs are committed to `app_settings` only after upload succeeds.
 
 Other shared settings consumers: public feature-flag reads now return 500 on
 outage, retaining false defaults only for genuine absence. Admin flag writes
@@ -89,5 +89,4 @@ first-write races, interleaved surface/type saves and same-surface ordering.
 A test-only deferred constraint rejects COMMIT after UPDATE to verify commit
 failure propagation. No production database or settings may be used for this suite.
 
-References: [PostgreSQL 16 row locking](https://www.postgresql.org/docs/16/explicit-locking.html),
-[Supabase maybeSingle response/error contract](https://supabase.com/docs/reference/javascript/maybesingle).
+References: [PostgreSQL 16 row locking](https://www.postgresql.org/docs/16/explicit-locking.html).

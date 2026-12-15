@@ -40,6 +40,7 @@ function makeFakeExecutor(selectResponses: unknown[][]) {
   let selectIndex = 0;
   const updateCalls: Array<{ table: unknown; values: Record<string, unknown> }> = [];
   const executor = {
+    execute: vi.fn().mockResolvedValue([]),
     select: () => {
       const result = Promise.resolve(selectResponses[selectIndex++] ?? []);
       return {

@@ -1,5 +1,4 @@
 import { PostgresAcademyProgressRepository } from "./PostgresAcademyProgressRepository";
-import { SupabaseAcademyProgressRepository } from "./SupabaseAcademyProgressRepository";
 import type { AcademyProgressRepository } from "./AcademyProgressRepository";
 
 export type {
@@ -10,8 +9,4 @@ export type {
   RecordAcademyAttemptResult,
 } from "./AcademyProgressRepository";
 
-const usePostgres = process.env.DATABASE_PROVIDER === "postgres";
-
-export const academyProgressRepository: AcademyProgressRepository = usePostgres
-  ? new PostgresAcademyProgressRepository()
-  : new SupabaseAcademyProgressRepository();
+export const academyProgressRepository: AcademyProgressRepository = new PostgresAcademyProgressRepository();
