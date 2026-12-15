@@ -4,13 +4,62 @@ import { useState, type ReactNode } from "react";
 import type { TournamentType } from "@/types/domain";
 import { DEFAULT_PROFILE_GEOMETRY, type TournamentVisualConfig } from "@/config/tournament-visuals";
 import { getTournamentTypeLabel } from "@/lib/tournament-helpers";
+import Link from "next/link";
 
 export const PROFILE_SURFACE = {
   card: "rounded-2xl border border-white/10 bg-white/[0.045]",
   highlighted: "rounded-2xl border border-[#d5b867]/25 bg-[linear-gradient(145deg,#17271d_0%,#0d1511_100%)]",
   muted: "rounded-xl border border-white/10 bg-black/20",
+  identity: "rounded-[26px] border border-[#c6a551]/25 bg-[linear-gradient(145deg,#17271d_0%,#0d1511_58%,#090d0b_100%)]",
+  panel: "overflow-hidden rounded-[22px] border border-white/[.09] bg-[linear-gradient(145deg,rgba(18,27,21,.9),rgba(9,13,10,.94))] divide-y divide-white/[.08]",
+  navIcon: "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-white/[.035] text-[#d8bd78]",
+  navTitle: "block truncate text-sm font-semibold text-white",
+  navSecondary: "mt-0.5 block truncate text-xs leading-4 text-white/55",
+  sectionTitle: "text-base font-semibold tracking-tight text-white",
+  sectionEyebrow: "text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]",
+  secondaryText: "text-xs leading-relaxed text-white/55",
+  editControl: "relative inline-flex h-7 w-7 shrink-0 after:absolute after:-inset-2 after:rounded-full appearance-none items-center justify-center rounded-full border-0 bg-black/60 text-white outline-none ring-0",
+  sectionSpacing: "space-y-3",
   gold: "#d5b867",
 } as const;
+
+export function ProfileArrowIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-white/55" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 12h15M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+export function ProfileNavigationRow({
+  href,
+  icon,
+  title,
+  subtitle,
+  action,
+  testId,
+}: {
+  href: string;
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  action?: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div data-testid={testId} className="flex min-h-[68px] items-center gap-2 px-3 py-2">
+      <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 py-1.5">
+        <span className={PROFILE_SURFACE.navIcon}>{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className={PROFILE_SURFACE.navTitle}>{title}</span>
+          <span className={PROFILE_SURFACE.navSecondary}>{subtitle}</span>
+        </span>
+        <ProfileArrowIcon />
+      </Link>
+      {action}
+    </div>
+  );
+}
 
 export function ContentCard({
   children,
