@@ -113,7 +113,8 @@ describe("Home critical vs secondary loading", () => {
     expect(container.querySelector('button[aria-label="Показать турнир: Critical Cup"]')).not.toBeNull();
     // Secondary: still loading, independently.
     expect(ratingSection().textContent).toContain("Загружаем...");
-    expect(container.textContent).toContain("— достижений");
+    expect(container.textContent).not.toContain("достижений");
+    expect(container.querySelector('[data-testid="home-profile-card"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Все события");
 
     // Releasing ONE secondary source updates only its own section.
@@ -149,6 +150,7 @@ describe("Home critical vs secondary loading", () => {
       "/api/club-activity?limit=3": 1,
       "/api/players/p1/achievements": 1,
       "/api/players/p1/featured-achievements": 1,
+      "/api/players/p1/trophies": 1,
       "/api/achievement-visuals": 1,
     });
   });

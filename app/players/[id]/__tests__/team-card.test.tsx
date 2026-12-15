@@ -39,7 +39,7 @@ vi.mock("@/lib/client-request", () => ({
   getAdminHeaders: async () => ({ "X-Telegram-Init-Data": "signed-profile-test" }),
 }));
 
-vi.mock("@/lib/telegram", () => ({ getTelegramWebApp: vi.fn(() => null), subscribeToTelegramContext: vi.fn(() => () => {}), detectTelegramMiniAppContext: vi.fn(async () => false) }));
+vi.mock("@/lib/telegram", () => ({ getTelegramWebApp: vi.fn(() => null), isTelegramMiniAppContext: vi.fn(() => false), subscribeToTelegramContext: vi.fn(() => () => {}), detectTelegramMiniAppContext: vi.fn(async () => false) }));
 vi.mock("@/lib/activity-client", () => ({ logEvent: vi.fn() }));
 vi.mock("@/lib/tournament-visuals-client", () => ({ fetchTournamentVisualConfigs: vi.fn().mockResolvedValue([]) }));
 
@@ -179,7 +179,7 @@ describe("Profile V2 composition", () => {
     expect(container.textContent).toContain("Profile unavailable");
     expect(container.querySelector('[data-testid="profile-hero"]')).toBeNull();
     expect(mocks.legacyPlayerRead).not.toHaveBeenCalled();
-    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url) === "/api/achievement-visuals")).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url) === "/api/achievement-visuals" || String(url).endsWith("/trophies"))).toBe(true);
   });
 
   it("orders personal upcoming registrations before My Work and removes missions and tabs", async () => {

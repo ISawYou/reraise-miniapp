@@ -44,6 +44,8 @@ import { Avatar as TeamAvatar, TeamIdentity } from "@/components/teams/team-ui";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
 import { WinterDivider, WinterEvergreenCorners, WinterGarland } from "@/components/winter-edition/winter-atmosphere";
+import { TrophyMedal } from "@/components/trophies/trophy-medal";
+import type { TournamentTrophy } from "@/features/tournament-trophies";
 
 type HomeTeamStandingRow = {
   team_id: string;
@@ -73,6 +75,11 @@ type LeaderboardRow = {
   // full /leaderboard page displays, never recalculated here. See
   // features/leaderboard.ts::getOfficialSeasonLeaderboardWithMovement.
   rankMovement?: RankMovement;
+};
+
+type HomeTrophySummary = {
+  totalVictories: number;
+  trophies: TournamentTrophy[];
 };
 
 const TELEGRAM_BOT_ID = Number(
@@ -231,8 +238,8 @@ export default function HomePage() {
   const [mergeLoading, setMergeLoading] = useState(false);
   const [telegramLoginLoading, setTelegramLoginLoading] = useState(false);
   const [activeTournamentIndex, setActiveTournamentIndex] = useState(0);
-  const [completedAchievementsCount, setCompletedAchievementsCount] = useState(0);
   const [featuredAchievements, setFeaturedAchievements] = useState<ReturnType<typeof resolveFeaturedAchievements>>([]);
+  const [homeTrophySummary, setHomeTrophySummary] = useState<HomeTrophySummary | null>(null);
   const [achievementVisuals, setAchievementVisuals] = useState<Record<string, AchievementVisualConfig>>({});
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [seasonTitle, setSeasonTitle] = useState("Активный сезон");
@@ -246,7 +253,6 @@ export default function HomePage() {
   const [homeDataLoading, setHomeDataLoading] = useState(true);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [teamsLoading, setTeamsLoading] = useState(true);
-  const [achievementsLoading, setAchievementsLoading] = useState(true);
   // Bumped on every refreshHomeData call; a response belonging to an older
   // call is dropped instead of overwriting newer state.
   const homeLoadGenerationRef = useRef(0);
@@ -421,6 +427,19 @@ export default function HomePage() {
   // comes) or any slow below-the-fold request kept the whole Home --
   // tournaments included -- on "Загружаем...".
   function loadHomeSecondaryData(currentPlayer: Player, isCurrent: () => boolean) {
+    // Tournament victories are display-only and come from the existing
+    // canonical trophy summary. No Home-specific ranking or reward logic.
+    void fetch(`/api/players/${currentPlayer.id}/trophies`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("trophy summary fetch failed");
+        return await response.json() as HomeTrophySummary;
+      })
+      .catch(() => null)
+      .then((summary) => {
+        if (!isCurrent()) return;
+        setHomeTrophySummary(summary);
+      });
+
     void fetch("/api/leaderboard")
       .then(async (res) => {
         if (!res.ok) throw new Error("leaderboard fetch failed");
@@ -495,14 +514,8 @@ export default function HomePage() {
         .catch(() => ({ visuals: [] })),
     ]).then(([achievementRows, featuredData, visualsData]) => {
       if (!isCurrent()) return;
-      setCompletedAchievementsCount(
-        (achievementRows as Array<{ completed_at: string | null }>).filter(
-          (row) => row.completed_at
-        ).length
-      );
       setFeaturedAchievements(resolveFeaturedAchievements(achievementRows as AchievementProgressRow[], featuredData.keys ?? []));
       setAchievementVisuals(Object.fromEntries((visualsData.visuals ?? []).map((config: AchievementVisualConfig) => [config.visualKey, config])));
-      setAchievementsLoading(false);
     });
 
     // "Does the current player have a dealer profile" -- only used to
@@ -1094,6 +1107,7 @@ export default function HomePage() {
   const homeAvatarUrl =
     player?.custom_avatar_url ?? player?.telegram_avatar_url ?? null;
   const homeAvatarFallback = greetingName.trim()[0]?.toUpperCase() ?? "?";
+  const homeEarnedTrophies = homeTrophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 3) ?? [];
   const showAnyTournamentCard = homeTournaments.length > 0;
   const topThreeRows = leaderboardRows.slice(0, 3);
   const currentPlayerLeaderboardIndex = player
@@ -1529,34 +1543,47 @@ export default function HomePage() {
       <div className="relative mx-auto max-w-md">
         {winterAppearance.garlands ? <><WinterGarland /><WinterEvergreenCorners /></> : null}
         <WinterDivider />
-        <Link
-          href={`/players/${player.id}`}
-          className="mb-6 flex items-center gap-3 rounded-[24px] border border-white/10 bg-white/[0.04] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.22)]"
-        >
-          <WinterAvatarDecoration className="h-12 w-12 shrink-0" testId="winter-home-avatar">
-            {homeAvatarUrl ? <img src={homeAvatarUrl} alt={greetingName} className="h-12 w-12 rounded-2xl border border-white/10 object-cover" /> : <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] text-sm font-semibold text-white/80">{homeAvatarFallback}</div>}
-          </WinterAvatarDecoration>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-3">
-              <p className="truncate text-lg font-bold text-white">
-              {greetingName}
-              </p>
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
-                {featuredAchievements.length > 0 ? (
-                  <div className="flex items-center gap-1">
-                    {featuredAchievements.map((item) => (
-                      <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-9 w-9" assetVariant="thumbnail" />
-                    ))}
-                  </div>
-                ) : completedAchievementsCount > 0 ? (
-                  <p className="text-[11px] text-white/45">Выберите достижение</p>
-                ) : null}
-                <p className="text-[11px] text-white/55">{achievementsLoading ? "—" : completedAchievementsCount} достижений</p>
-              </div>
-            </div>
-          </div>
-        </Link>
+        {player ? (
+          <Link
+            href={`/players/${player.id}`}
+            aria-label={`Открыть профиль ${greetingName}`}
+            data-testid="home-profile-card"
+            className={`mb-5 flex min-h-[72px] items-center gap-3 rounded-[22px] border border-white/10 bg-[radial-gradient(ellipse_at_100%_0%,rgba(50,91,62,.3),transparent_55%),linear-gradient(145deg,#151d18,#0b100d_75%)] p-3 shadow-[0_16px_40px_rgba(0,0,0,.22)] transition hover:border-[#d5b867]/25 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}
+          >
+            <WinterAvatarDecoration className="h-12 w-12 shrink-0" testId="winter-home-avatar">
+              {homeAvatarUrl ? <img src={homeAvatarUrl} alt="" className="h-12 w-12 rounded-2xl border border-white/10 object-cover" /> : <div aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[radial-gradient(circle_at_30%_20%,#46674c,#17221a_72%)] text-lg font-semibold text-[#f0d98f]">{homeAvatarFallback}</div>}
+            </WinterAvatarDecoration>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-base font-bold text-white">{greetingName}</span>
+              {featuredAchievements.length > 0 || homeEarnedTrophies.length > 0 ? (
+                <span className="mt-1 flex min-h-7 min-w-0 items-center gap-1">
+                  {featuredAchievements.length > 0 ? (
+                    <span role="group" aria-label="Избранные достижения" className="flex shrink-0 items-center gap-1">
+                      {featuredAchievements.slice(0, 3).map((item) => (
+                        <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-7 w-7 shrink-0" assetVariant="thumbnail" />
+                      ))}
+                    </span>
+                  ) : null}
+                  {featuredAchievements.length > 0 && homeEarnedTrophies.length > 0 ? (
+                    <span aria-hidden="true" className="mx-1 h-5 shrink-0 border-l border-white/20" />
+                  ) : null}
+                  {homeEarnedTrophies.length > 0 ? (
+                    <span role="group" aria-label="Полученные трофеи" className="flex shrink-0 items-center gap-0.5">
+                      {homeEarnedTrophies.map((trophy) => (
+                        <span key={trophy.slug} className="relative h-7 w-7 shrink-0 overflow-hidden">
+                          <span className="origin-top-left scale-[.7]">
+                            <TrophyMedal image={trophy.image} name={trophy.name} earned size="compact" />
+                          </span>
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-lg text-white/40">→</span>
+          </Link>
+        ) : null}
 
         {!checkedTelegram ? (
           <div className="rounded-xl border border-white/10 bg-white/[0.05] p-4 text-sm text-white/70">
