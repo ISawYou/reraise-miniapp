@@ -165,6 +165,19 @@ describe("Profile V2 composition", () => {
     expect(results()).toHaveLength(6);
   });
 
+  it("keeps identity, 2x2 statistics and awards in separate modules with one trophy destination", async () => {
+    useReadModel(true);
+    await render();
+
+    const hero = container.querySelector('[data-testid="profile-hero"]')!;
+    expect(hero.querySelector('[data-testid="profile-kpis"]')).toBeNull();
+    expect(hero.querySelector("#profile-awards")).toBeNull();
+    expect(hero.nextElementSibling?.getAttribute("data-testid")).toBe("profile-kpis");
+    expect(container.querySelector('[data-testid="profile-kpis"]')?.className).toContain("grid-cols-2");
+    expect(container.querySelectorAll('a[href="/players/viewer-1/trophies"]')).toHaveLength(1);
+    expect(container.textContent?.match(/Место и очки — сезон · Турниры и нокауты — всё время/g)).toHaveLength(1);
+  });
+
   it("shows the authorized positive legacy balance only on the own profile", async () => {
     useReadModel(true, 2);
     await render();

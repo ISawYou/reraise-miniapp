@@ -14,19 +14,19 @@ export function TrophyMedal({
   const sizeClass = size === "detail"
     ? "w-48 max-w-full"
     : size === "compact"
-      ? "w-10 shrink-0"
+      ? "w-9 shrink-0"
       : "w-full max-w-28";
 
   return (
     <span
-      className={`relative ${size === "compact" ? "" : "mx-auto"} block aspect-square ${sizeClass} ${earned ? "drop-shadow-[0_6px_12px_rgba(217,175,79,.24)]" : ""}`}
+      className={`relative ${size === "compact" ? "" : "mx-auto"} block aspect-square ${sizeClass}`}
       data-earned={earned ? "true" : "false"}
     >
       <Image
         src={image}
         alt={earned ? name : `${name}, пока не получена`}
         fill
-        sizes={size === "detail" ? "192px" : size === "compact" ? "40px" : "112px"}
+        sizes={size === "detail" ? "192px" : size === "compact" ? "36px" : "112px"}
         loading="lazy"
         className={`object-contain ${earned ? "" : "grayscale saturate-0 brightness-[.72] opacity-70"}`}
       />

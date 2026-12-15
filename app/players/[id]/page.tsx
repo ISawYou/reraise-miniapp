@@ -613,9 +613,9 @@ export default function PlayerProfilePage() {
             <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarFileChange} disabled={avatarLoading} />
             <div className="min-w-0 flex-1">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-[.2em] text-[#d4b768]">{isOwnProfile ? "Ваш профиль игрока" : "Профиль игрока"}</p>
-              <div className="flex items-start gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <h2 title={player.display_name} className="min-w-0 break-words text-[23px] font-bold leading-tight tracking-tight text-white [overflow-wrap:anywhere] sm:text-[27px]">{player.display_name}</h2>
-                {isOwnProfile ? <span className="mt-0.5 shrink-0"><EditBadge onClick={() => { setIsEditingNickname((prev) => !prev); setNicknameError(null); setNickname(player.pending_display_name ?? player.display_name); }} label="Сменить ник" /></span> : null}
+                {isOwnProfile ? <span className="shrink-0"><EditBadge onClick={() => { setIsEditingNickname((prev) => !prev); setNicknameError(null); setNickname(player.pending_display_name ?? player.display_name); }} label="Сменить ник" /></span> : null}
               </div>
               {player.username ? <p className="mt-1 truncate text-xs text-white/45">@{player.username}</p> : null}
               {showFollowButton && follow ? (
@@ -633,39 +633,38 @@ export default function PlayerProfilePage() {
             </div>
           ) : null}
 
-          <div data-testid="profile-kpis" className={`mt-4 grid w-full grid-cols-2 gap-2 border-t border-white/[.09] pt-4 sm:grid-cols-4 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
-            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Статус" : "Место сезона"} value={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} /></div>
-            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Очки сезона" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" /></div>
-            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Турниры" value={playedCount} /></div>
-            <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Нокауты" value={totalKnockouts} /></div>
-          </div>
-          <p className="mt-2 px-1 text-[10px] text-white/40">Очки и место — текущий сезон · остальные показатели — за всё время</p>
-
-          <div id="profile-awards" className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[.09] pt-4 sm:grid-cols-2">
-            <section className="min-w-0 rounded-2xl border border-white/[.07] bg-black/10 p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Витрина игрока</p><h3 className="mt-0.5 text-sm font-semibold text-white">Достижения</h3></div>
-                {isOwnProfile ? <button type="button" aria-label="Изменить достижения" onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[.04] text-white/60"><PencilIcon /></button> : null}
-              </div>
-              <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1.5">
-                {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-10 w-10 shrink-0" />)}
-                {featuredAchievements.length === 0 ? <span className="text-xs text-white/40">{isOwnProfile ? "Выберите полученные достижения" : "Нет отмеченных достижений"}</span> : null}
-              </div>
-              {isOwnProfile ? <p className="mt-1 text-[10px] text-white/35">Ваш выбор сохраняется в профиле</p> : null}
-            </section>
-            <Link href={`/players/${player.id}/trophies`} className="min-w-0 rounded-2xl border border-[#c6a551]/20 bg-[linear-gradient(145deg,rgba(32,48,35,.58),rgba(8,12,9,.5))] p-3.5 transition hover:border-[#c6a551]/40">
-              <p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Коллекция</p>
-              <div className="mt-0.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Трофеи турниров</h3><span className="text-xs text-[#e2c675]">Все →</span></div>
-              <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1">
-                {featuredTrophies.map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
-                {featuredTrophies.length === 0 ? <span className="text-xs text-white/40">Первые победы откроют медали</span> : null}
-              </div>
-              <p className="mt-1 text-[10px] text-white/40">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по форматам"}</p>
-            </Link>
-          </div>
         </div>
 
-        <p className="mt-2 px-1 text-[11px] leading-relaxed text-white/60">Место и очки — сезон · Турниры и нокауты — всё время</p>
+        <section data-testid="profile-kpis" className={`mt-3 grid w-full grid-cols-2 gap-2 rounded-[24px] border border-white/[.09] bg-[linear-gradient(145deg,rgba(20,31,24,.82),rgba(9,13,10,.88))] p-3 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>
+          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label={ratingSummary?.currentSeason?.isOutOfCompetition ? "Статус" : "Место сезона"} value={ratingSummary?.currentSeason?.isOutOfCompetition ? "Вне зачёта" : ratingSummary?.currentSeason?.rank ? "#" + ratingSummary.currentSeason.rank : "—"} /></div>
+          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Очки сезона" value={ratingSummary?.currentSeason?.points ?? 0} tone="gold" /></div>
+          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Турниры" value={playedCount} /></div>
+          <div className="rounded-2xl border border-white/[.07] bg-black/10 px-2 py-2.5 text-center"><ProfileKpiCell label="Нокауты" value={totalKnockouts} /></div>
+        </section>
+        <p className="mt-2 px-1 text-[11px] leading-relaxed text-white/55">Место и очки — сезон · Турниры и нокауты — всё время</p>
+
+        <div id="profile-awards" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <section className="min-w-0 rounded-[22px] border border-white/[.09] bg-[linear-gradient(145deg,rgba(20,31,24,.78),rgba(9,13,10,.84))] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Витрина игрока</p><h3 className="mt-0.5 text-sm font-semibold text-white">Достижения</h3></div>
+              {isOwnProfile ? <button type="button" aria-label="Изменить достижения" onClick={() => { setFeaturedDraft(featuredKeys); setShowFeaturedEditor(true); }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[.04] text-white/60"><PencilIcon /></button> : null}
+            </div>
+            <div className="mt-2 flex min-h-10 flex-wrap items-center gap-1.5">
+              {featuredAchievements.slice(0, 3).map((item) => <AchievementVisual key={item.key} visualKey={item.visualKey} tier={item.tier} configs={achievementVisuals} className="h-10 w-10 shrink-0" />)}
+              {featuredAchievements.length === 0 ? <span className="text-xs text-white/40">{isOwnProfile ? "Выберите полученные достижения" : "Нет отмеченных достижений"}</span> : null}
+            </div>
+            {isOwnProfile ? <p className="mt-1 text-[10px] text-white/35">Ваш выбор сохраняется в профиле</p> : null}
+          </section>
+          <Link href={`/players/${player.id}/trophies`} data-testid="profile-trophy-collection" className="min-w-0 rounded-[22px] border border-[#c6a551]/20 bg-[linear-gradient(145deg,rgba(32,48,35,.58),rgba(8,12,9,.5))] p-3.5 transition hover:border-[#c6a551]/40">
+            <p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#d4b768]">Коллекция</p>
+            <div className="mt-0.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Трофеи турниров</h3><span className="text-xs text-[#e2c675]">Все →</span></div>
+            <div className="mt-2 flex min-h-9 flex-wrap items-center gap-1">
+              {featuredTrophies.map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
+              {featuredTrophies.length === 0 ? <span className="text-xs text-white/40">Первые победы откроют медали</span> : null}
+            </div>
+            <p className="mt-1 text-[10px] text-white/40">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по форматам"}</p>
+          </Link>
+        </div>
         {isOwnProfile && (player.free_reentries_balance ?? 0) > 0 ? (
           <p data-testid="free-reentries-balance" className="mt-2 px-1 text-xs text-[#d5b867]">Бесплатные повторные входы: {player.free_reentries_balance}</p>
         ) : null}
@@ -727,17 +726,6 @@ export default function PlayerProfilePage() {
         ) : null}
 
         <div className="mt-6 space-y-3">
-          <Link
-            href={`/players/${player.id}/trophies`}
-            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-[#c6a551]/20 bg-white/[.025] px-4 py-3 text-white transition hover:border-[#c6a551]/40"
-            data-testid="profile-trophy-collection"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">Полная коллекция трофеев</p>
-              <p className="mt-0.5 text-xs text-white/50">{trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Победы по турнирным форматам"}</p>
-            </div>
-            <ArrowRightIcon />
-          </Link>
           <Link
             href={`/players/${player.id}/achievements`}
             className="block rounded-2xl border border-[#8a6a4a]/20 bg-[linear-gradient(160deg,#1c140f_0%,#120d0a_100%)] p-4 text-white"

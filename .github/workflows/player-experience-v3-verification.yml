@@ -59,6 +59,8 @@ jobs:
           npx vitest run
           app/__tests__/home-critical-secondary-loading.test.tsx
           app/__tests__/home-achievement-thumbnails.test.ts
+          lib/__tests__/player-scoped-state.test.ts
+          components/trophies/__tests__/trophy-medal.test.tsx
           app/api/players/\[id\]/trophies/__tests__/route.test.ts
           app/players/\[id\]/__tests__/follow-ui.test.tsx
           app/players/\[id\]/__tests__/team-card.test.tsx
@@ -72,6 +74,10 @@ jobs:
             'app/players/[id]/page.tsx' \
             app/__tests__/home-critical-secondary-loading.test.tsx \
             app/__tests__/home-achievement-thumbnails.test.ts \
+            lib/player-scoped-state.ts \
+            lib/__tests__/player-scoped-state.test.ts \
+            components/trophies/trophy-medal.tsx \
+            components/trophies/__tests__/trophy-medal.test.tsx \
             'app/players/[id]/__tests__/follow-ui.test.tsx' \
             'app/players/[id]/__tests__/team-card.test.tsx' \
             'app/players/[id]/__tests__/logout-visibility.test.tsx' \

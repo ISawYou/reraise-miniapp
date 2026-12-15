@@ -60,6 +60,9 @@ a {
 @keyframes winter-bulb-breathe { from { opacity: .78; } to { opacity: 1; } }
 .winter-evergreen-corners { position: absolute; z-index: 1; top: -18px; left: -8px; right: -8px; height: 48px; overflow: visible; pointer-events: none; opacity: .72; }
 .winter-evergreen-corners svg { width: 100%; height: 100%; overflow: visible; }
+.home-header-garland { top: -2px; left: -8px; right: -8px; height: 38px; z-index: -1; }
+.home-header-evergreen { top: -4px; left: -8px; right: -8px; height: 38px; z-index: -1; }
+.home-header-garland svg, .home-header-evergreen svg { opacity: .8; }
 .winter-divider { display: flex; height: 18px; align-items: center; justify-content: center; gap: 9px; margin: -8px 12px 10px; opacity: .64; pointer-events: none; }
 .winter-divider span { width: 30%; height: 1px; background: linear-gradient(90deg, transparent, rgba(197,163,98,.38)); }
 .winter-divider span:last-child { transform: scaleX(-1); }
