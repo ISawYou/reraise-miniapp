@@ -107,9 +107,9 @@ Evaluator получает `(definition, metrics)` и возвращает `Achi
 кода (`features/achievements.ts`), а не движка.
 
 **Repository** (`lib/repositories/achievement/AchievementRepository.ts`)
-Единственная точка записи — `upsertMany`. Не изменялся ни на одном из трёх
-этапов рефакторинга. Реализации (`Supabase`/`Postgres`) переключаются через
-`DATABASE_PROVIDER`, как и раньше.
+Единственная точка записи — `upsertMany`. Repository barrel напрямую создаёт
+`PostgresAchievementRepository`; альтернативного провайдера и переключения по
+`DATABASE_PROVIDER` в runtime нет.
 
 **Database** (`player_achievements`)
 Без изменений: одна строка на `(player_id, achievement_code)`,
@@ -367,8 +367,7 @@ GROUP BY player_id`, сортировка по убыванию). `app/api/leade
 
 ### Tie handling — не придумано, обнаружено и обработано честно
 
-Ни `PostgresResultRepository`, ни `SupabaseResultRepository`'s
-`findWithPlayerBySeasonId` не имеют `ORDER BY`/`.order()` — то есть при
+`PostgresResultRepository.findWithPlayerBySeasonId` не задаёт `ORDER BY` — то есть при
 равном суммарном `rating_points` порядок между такими игроками
 недетерминирован на уровне БД (JS-сортировка стабильна, но входной
 порядок — нет). Для публичного leaderboard это не важно (косметика), но
@@ -400,7 +399,7 @@ helper, что и `grantManualAchievement` — читает существующ
 
 ## Основные принципы системы
 
-- **Repository Layer не нарушается.** Прямых обращений к Supabase/Postgres
+- **Repository Layer не нарушается.** Прямых обращений к PostgreSQL
   вне существующих Repository не появилось ни на одном этапе.
 - **Achievement Engine не знает про БД, Repository, API или UI.**
   `runAchievementEngine` — чистая функция `(definitions, metrics) →

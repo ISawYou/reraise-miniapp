@@ -13,7 +13,7 @@ The profile trophy collection is a separate read-only view over canonical comple
 
 ## Data and assets
 
-`GET /api/players/{id}/trophies` resolves merged player identities and returns a small per-format counter summary. PostgreSQL groups counts in SQL; the legacy Supabase adapter pages through only the minimal tournament-format field in batches of 1,000. Adding `?format={slug}` loads event names and dates only for the selected format. Both reads use the existing result repository and completed, first-place filters. No schema or migration changes are required.
+`GET /api/players/{id}/trophies` resolves merged player identities and returns a small per-format counter summary. PostgreSQL groups counts in SQL. Adding `?format={slug}` loads event names and dates only for the selected format. Both reads use the existing PostgreSQL result repository and completed, first-place filters. No schema or migration changes are required.
 
 The profile links separately to achievements and to tournament trophies. All 14 formats appear with earned/locked states, counts, and a per-format history view. Histories display event name and Moscow-local date, and link to the current tournament detail/results route. The same read-only API is available for the player's own and public profiles.
 
@@ -39,4 +39,4 @@ cp -R public .next/standalone/public
 DATABASE_PROVIDER=postgres DATABASE_URL=postgres://... SESSION_SECRET=synthetic-trophy-collection-ci-session-secret npx playwright test --config tests/trophy-collection/playwright.config.mjs
 ```
 
-Set the same inert public Supabase placeholder values used by the CI workflow when running locally. The Playwright server is the built production app on `127.0.0.1:3035`; all seed records and cookies are synthetic. Do not point these commands at production.
+The Playwright server is the built production app on `127.0.0.1:3035`; all seed records and cookies are synthetic. No Supabase or Vercel variables are needed. Do not point these commands at production.

@@ -1,9 +1,7 @@
 
-# Standalone PostgreSQL infrastructure — prepared ahead of the Supabase
-# migration, not yet used by the app. Deliberately a separate compose file
-# from docker-compose.yml (the `app` service there is untouched by this
-# phase): the goal here is only to prove the schema/migrations work against
-# a real Postgres, not to wire anything into the running application.
+# Standalone PostgreSQL infrastructure for disposable local migration and
+# integration testing. Production PostgreSQL is managed by the shared VPS
+# stack and is not started or changed by this file.
 #
 # Usage:
 #   docker compose -f docker-compose.postgres.yml up -d db

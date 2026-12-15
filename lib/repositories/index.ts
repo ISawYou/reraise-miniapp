@@ -1,14 +1,6 @@
-// Root barrel — one export point for the whole Repository Layer, per
-// docs/REPOSITORY_LAYER_ARCHITECTURE.md. Each domain lives in its own
-// folder (interface + Supabase implementation + a small local index.ts
-// that wires the two together); this file just re-exports all of them so
-// call sites keep importing from "@/lib/repositories" regardless of how
-// many domains exist underneath.
-//
-// No DATABASE_PROVIDER branching yet — only Supabase-backed implementations
-// exist today. See docs/REPOSITORY_LAYER_ARCHITECTURE.md section 5: each
-// domain's local index.ts stays a single, direct instantiation until a
-// second (Postgres) implementation actually exists to switch to.
+// Root barrel for the domain repository interfaces and their PostgreSQL
+// implementations. Domain factories select PostgreSQL directly; there is no
+// runtime provider fallback.
 export * from "./app-settings";
 export * from "./activity";
 export * from "./avatar-storage";

@@ -250,10 +250,33 @@ process_project() {
   # needed for recovery even when the current container is running again.
   # The deploy and maintenance workflows share the production lock, while
   # this persistent marker protects the interval after a cancelled run.
-  if [ "$key" = reraise ] && [ -f "${RERAISE_RECOVERY_MARKER:-/opt/reraise/.deploy-recovery-image}" ]; then
+  if [ "$key" = reraise ] && [ -f "${RERAISE_RECOVERY_MARKER:-/opt/reraise/.deploy-recovery-state}" ]; then
     echo "WARNING: re-raise deployment recovery is pending -- skipping its image retention entirely." >&2
     SUMMARY_ROWS+=("$key|SKIPPED (recovery pending)|-|-|-|-")
     return
+  fi
+
+  # RERAISE keeps the immutable image and the exact Compose that ran with it
+  # as a versioned, checksummed pair. If any part is missing or disagrees,
+  # retain every image for this project; never fall back to the tag alone.
+  local durable_pair_id="" durable_pair_image="" pair_root="${RERAISE_DEPLOY_ROOT:-/opt/reraise}"
+  if [ "$key" = reraise ]; then
+    local pair_tool="${RERAISE_PAIR_TOOL:-${RERAISE_DEPLOY_ROOT:-/opt/reraise}/rollback-pair.py}"
+    durable_pair_id="$(python3 "$pair_tool" get-current "$pair_root" 2>/dev/null || true)"
+    if [ -z "$durable_pair_id" ]; then
+      echo "WARNING: no valid durable RERAISE rollback pair; skipping image retention entirely (fail-closed)." >&2
+      SUMMARY_ROWS+=("$key|SKIPPED (rollback pair missing/invalid)|-|-|-|-|")
+      return
+    fi
+    durable_pair_image="$(python3 "$pair_tool" get-image "$pair_root" "$durable_pair_id" 2>/dev/null || true)"
+    local tag_image
+    tag_image="$(resolve_tag_id "$app_repo:$MARKER_TAG_SUFFIX")"
+    if [ -z "$durable_pair_image" ] || [ "$tag_image" != "$durable_pair_image" ] ||
+       ! docker image inspect "$durable_pair_image" >/dev/null 2>&1; then
+      echo "WARNING: RERAISE rollback pair image/tag mismatch or missing image; skipping image retention entirely (fail-closed)." >&2
+      SUMMARY_ROWS+=("$key|SKIPPED (rollback pair mismatch)|-|-|-|-|")
+      return
+    fi
   fi
 
   if ! docker inspect "$container" >/dev/null 2>&1; then
@@ -326,6 +349,7 @@ process_project() {
   local -A app_keep_ids=()
   app_keep_ids["$current_id"]=1
   app_keep_ids["$prev_id"]=1
+  if [ "$key" = reraise ]; then app_keep_ids["$durable_pair_image"]=1; fi
 
   local app_delete_count=0 app_delete_bytes=0
   echo "APP DELETE candidates:"

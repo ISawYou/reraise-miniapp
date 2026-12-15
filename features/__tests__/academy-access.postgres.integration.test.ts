@@ -121,8 +121,6 @@ describePostgres("Academy access tiers (PostgreSQL, derived from canonical facts
     process.env.DATABASE_PROVIDER = "postgres";
     process.env.DATABASE_URL = TEST_DATABASE_URL!;
     process.env.SESSION_SECRET = SESSION_SECRET;
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "integration-test-dummy";
     client = postgres(TEST_DATABASE_URL!, { max: 3 });
     access = await import("@/features/academy-access");
     tournaments = await import("@/features/tournaments");

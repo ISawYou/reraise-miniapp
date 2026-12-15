@@ -1,17 +1,12 @@
-// Best-effort extraction of the underlying Postgres/PostgREST error fields
+// Best-effort extraction of the underlying PostgreSQL error fields
 // from a thrown error's `cause` chain, without ever re-parsing SQL text.
 //
-// - Postgres provider: db.execute(sql...) throws drizzle-orm's
+// db.execute(sql...) throws drizzle-orm's
 //   DrizzleQueryError (message = "Failed query: ... params: ..."), whose
 //   `.cause` is the postgres.js PostgresError -- `code`, `constraint_name`,
 //   `detail`, `table_name`, `column_name` (see
 //   node_modules/postgres/cjs/src/errors.js and connection.js).
-// - Supabase provider: SupabaseResultRepository wraps the PostgrestError as
-//   `new Error(message, { cause: postgrestError })` -- `code`, `details`
-//   (plural), no table/column fields.
-//
-// Walking `.cause` generically (rather than hardcoding either shape) keeps
-// this working for both DATABASE_PROVIDER values.
+// Walking `.cause` generically supports postgres.js errors nested by Drizzle.
 
 export type PostgresErrorInfo = {
   code: string;

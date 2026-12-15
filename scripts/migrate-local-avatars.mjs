@@ -1,38 +1,15 @@
-// One-time (but re-runnable) migration: existing players.custom_avatar_url
-// values that still point at Supabase Storage (either proxied through
-// nginx's own /supabase/storage/v1/ location, or the direct supabase.co
-// domain) get downloaded and written into the same local storage
-// LocalAvatarStorageRepository now uses for new uploads
-// (storage/avatars/{playerId}/{avatar|telegram-avatar}.{ext}), and the row
-// is rewritten to the new https://re-raise.ru/storage/avatars/... URL.
-//
-// Follows the same shape as scripts/migrate-telegram-avatars.ts and
-// poker-clock's scripts/migrate-storage-images.mjs: a plain, standalone
-// script, not a Route Handler, deliberately bypassing the Repository Layer
-// (same reasoning as scripts/backfill-postgres.mjs's header comment).
-//
-// Why contentTypeToExtension is redeclared here instead of imported from
-// lib/repositories/avatar-storage/contentTypeToExtension.ts: same reason
-// backfill-postgres.mjs redeclares its Drizzle tables instead of importing
-// lib/db/schema -- this project's extension-less relative imports resolve
-// fine under Next.js's bundler but not under plain `node`.
-//
-// Does NOT touch Supabase Storage itself (read-only fetch over public
-// HTTPS, no service-role key needed -- the bucket is public) and does NOT
-// rewrite/delete anything that isn't recognized as one of the two legacy
-// URL shapes.
-//
-// Must be run with cwd = repo root (same convention as
-// LocalAvatarStorageRepository's own STORAGE_ROOT): files land under
-// ./storage/avatars/, the same host path docker-compose.yml's bind mount
-// (./storage:/app/public/storage) uses.
+// One-time migration utility for stored avatar URLs left by the completed
+// cloud-storage cutover. It reads player URLs from PostgreSQL, fetches public
+// images, writes them into persistent local storage, and updates the row. It
+// requires only DATABASE_URL; it does not call the retired provider API or use
+// a provider SDK. Keep it until the release acceptance check confirms that
+// every active player avatar is already local.
 //
 // Usage:
 //   node scripts/migrate-local-avatars.mjs                  (all players)
 //   node scripts/migrate-local-avatars.mjs --only=<playerId> (one player)
 //   node scripts/migrate-local-avatars.mjs --dry-run          (no writes)
-// Requires DATABASE_URL in the environment (.env.local picked up
-// automatically, same as the existing db:*/backfill scripts).
+// The production release workflow does not invoke this utility.
 
 import postgres from "postgres";
 import { access, mkdir, writeFile } from "fs/promises";
@@ -55,14 +32,14 @@ export const LOCAL_BASE_URL = "https://re-raise.ru/storage/avatars";
 const LOCAL_URL_RE =
   /^https:\/\/re-raise\.ru\/storage\/avatars\/([^/]+)\/(avatar|telegram-avatar)\.[a-z0-9]+$/i;
 
-// The two legacy shapes seen in production data (see
-// docs/POSTGRES_MIGRATION_AUDIT.md's Storage follow-up):
+// The two legacy shapes observed in production data (recorded in
+// docs/POSTGRES_MIGRATION_AUDIT.md):
 // - proxied through nginx's own /supabase/storage/v1/ location
 //   (https://re-raise.ru/supabase/storage/v1/object/public/avatars/...)
 // - the direct Supabase Storage domain
 //   (https://<project-ref>.supabase.co/storage/v1/object/public/avatars/...)
 // Both may carry a trailing "?v=..." cache-busting query string.
-const SUPABASE_URL_RE =
+const LEGACY_REMOTE_AVATAR_URL_RE =
   /^https:\/\/(?:re-raise\.ru\/supabase|[^/]+\.supabase\.co)\/storage\/v1\/object\/public\/avatars\/([^/]+)\/(avatar|telegram-avatar)(?:\?.*)?$/i;
 
 // Classifies a stored custom_avatar_url so the caller knows what (if
@@ -72,11 +49,11 @@ export function classifyUrl(url) {
   if (!url) return { kind: "empty" };
   if (LOCAL_URL_RE.test(url)) return { kind: "already-local" };
 
-  const match = url.match(SUPABASE_URL_RE);
+  const match = url.match(LEGACY_REMOTE_AVATAR_URL_RE);
   if (!match) return { kind: "unrecognized" };
 
   const [, , filename] = match;
-  return { kind: "supabase", filename };
+  return { kind: "legacy-remote", filename };
 }
 
 async function fileExists(filePath) {

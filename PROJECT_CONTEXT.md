@@ -1,88 +1,51 @@
-﻿# Project Context
+# Project Context
 
-> **Исправлено 2026-09.** Разделы ниже описывают исходный bootstrap проекта
-> (Vercel + Supabase) на момент первоначального запуска. С тех пор продакшн
-> перешёл на VPS + PostgreSQL — см. `docs/architecture.md` (актуальная
-> архитектура) и раздел "Продакшн" в `CLAUDE.md`. Живого Vercel/Supabase-деплоя
-> ReRaise сейчас нет; Supabase-код в репозитории — legacy/compatibility, не
-> текущий провайдер.
+`reraise-miniapp` is the Don't Worry Club website and Telegram Mini App. The
+current production stack is Next.js, TypeScript, PostgreSQL on the shared VPS
+Docker network, GitHub Actions, GHCR, Docker Compose, Nginx, and local avatar
+storage. Vercel and Supabase are retired.
 
-## Что это
+## Architecture
 
-`РЕРЕЙЗ` — это Telegram Mini App для покерных турниров.
+- `app/`: website pages and API routes.
+- `features/`: business rules and orchestration.
+- `lib/repositories/`: domain data interfaces and PostgreSQL implementations.
+- `lib/db/schema/` and `lib/db/migrations/`: PostgreSQL schema and immutable
+  migration history.
+- `components/`: reusable UI.
+- `config/` and `types/`: application configuration and domain/database types.
 
-Исторически (на момент первого запуска) проект был развёрнут так:
+The website and Telegram Mini App use one VPS deployment. Web authentication
+uses email one-time codes; Mini App authentication uses Telegram `initData`.
+Both flows preserve established player identities and account linking.
+Uploaded and Telegram-synchronized avatars are stored on local persistent
+storage and served from the application domain.
 
-- GitHub репозиторий
-- Vercel project
-- Supabase project
-- Telegram bot
+## Data and deployment rules
 
-Актуальную топологию продакшна см. в `docs/architecture.md` и `CLAUDE.md`.
+- PostgreSQL is the only runtime database. Repository factories instantiate
+  PostgreSQL implementations directly; there is no provider fallback.
+- `DATABASE_PROVIDER=postgres` remains a deployment invariant for operational
+  workflows. `DATABASE_URL` is runtime-only and is not required for image build.
+- GitHub Actions builds an image tagged by commit SHA, publishes to GHCR, and
+  deploys via the canonical Compose configuration under the shared lock.
+- Published migration files are immutable. Add new schema changes with a new
+  generated migration; never rewrite or delete an applied migration.
+- Database tests use explicitly disposable PostgreSQL databases. Never point a
+  test or local migration command at production.
+- Keep Telegram, email, Google Sheets, Poker Clock, and Finance integrations
+  independent of database cleanup.
 
-## Архитектура (актуально)
+See `docs/architecture.md` and `docs/REPOSITORY_LAYER_ARCHITECTURE.md` for
+current design details. `docs/LEGACY_INFRASTRUCTURE_CLEANUP.md` records retired
+assets and the external cleanup checklist. Older migration and cutover reports
+are retained as historical audit evidence.
 
-- Next.js App Router
-- TypeScript
-- Tailwind CSS
-- PostgreSQL (`DATABASE_PROVIDER=postgres`) — единственная живая продовая БД
-- Telegram Mini App / Telegram Bot
-- Хостинг — собственный VPS (контейнер `re-raise`), не Vercel
+## Graphify
 
-Supabase-репозитории (`Supabase<Domain>Repository`) остаются в коде как
-legacy/compatibility — подробности в `docs/architecture.md`.
-
-## Основные сущности
-
-- `players` — игроки, профиль, роль, Telegram-данные, ник
-- `tournaments` — турниры, дата, лимит игроков, описание, локация, статус
-- `registrations` — записи на турниры, waitlist, отмены
-- `results` — результаты турниров, место, нокауты, очки рейтинга
-- `seasons` — сезоны
-- `player_achievements` — прогресс достижений игрока
-
-## Где что лежит
-
-- `app/` — страницы и UI на App Router
-- `app/api/` — API routes и webhook routes
-- `features/` — бизнес-логика, обращается к БД через `lib/repositories/` (PostgreSQL в продакшне)
-- `lib/` — инфраструктурные helper-функции и интеграции
-- `types/` — domain/database types
-- `components/` — переиспользуемые UI-компоненты
-
-## Что уже реализовано
-
-- главная страница и навигация внутри Mini App
-- список турниров и детальная страница турнира
-- регистрация, waitlist, отмена регистрации
-- профиль игрока
-- рейтинг и результаты турниров
-- админская часть для работы с турнирами
-- Telegram webhook для бота
-- достижения и прогресс достижений
-- server-side sync достижений после сохранения результатов турнира
-
-## Важные правила работы
-
-- не пересобирать архитектуру без необходимости
-- вносить точечные изменения
-- не ломать существующую логику, маршруты и интеграции
-- переиспользовать текущие `features/`, `lib/`, `types/`
-- аккуратно работать с русским текстом и UTF-8
-- если задача про UI, не трогать бизнес-логику без необходимости
-
-## Как лучше работать в новых task
-
-Перед изменениями:
-
-1. короткий анализ
-2. краткий план
-3. список файлов
-4. preview diff
-5. только после подтверждения применять правки
-
-## Дополнительно
-
-- проект — это копия уже существующего покерного приложения, но в новом окружении
-- Supabase пустой только с точки зрения данных, но схема уже перенесена
-- если появляются новые сущности, сначала лучше проверить, можно ли встроить их в текущую архитектуру без лишнего усложнения
+Use the repository's existing `graphify-out/` graph to navigate dependency
+relationships before architectural changes, then verify every finding against
+the current source files because generated graphs can lag behind `main`. From
+the repository root, `python -m graphify query`, `path`, and `explain` inspect
+the graph; run `python -m graphify update .` after changing module relationships.
+Do not index credentials or environment files.

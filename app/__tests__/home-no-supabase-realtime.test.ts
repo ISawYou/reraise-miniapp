@@ -1,10 +1,4 @@
-// Phase 1 of the Home bundle-size optimization: Home no longer imports the
-// Supabase client for its (already-dead, per docs/architecture.md #9 --
-// production writes go to Postgres, not Supabase) Realtime subscription.
-// Source-level check, same pattern as tournament-card.test.tsx's geometry
-// assertions -- cheap, and it directly verifies the two things a build
-// measurement can't: the import statement and the .channel() call site are
-// both gone from this file specifically.
+// Home does not depend on a hosted Realtime client for tournament updates.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
