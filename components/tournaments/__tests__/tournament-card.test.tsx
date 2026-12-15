@@ -230,7 +230,7 @@ describe("TournamentCard -- artworkLoading pass-through (Phase 2B.1)", () => {
 });
 
 describe("TournamentCard -- Boost Rating badge", () => {
-  it("boost_rating shows 'BOOST RATING ×2' under the unchanged title", async () => {
+  it("Main Event shows 'MAIN EVENT ×2' under the unchanged title", async () => {
     await renderCard({
       tournament: tournament({
         title: "RERAISE MAIN EVENT",
@@ -240,7 +240,7 @@ describe("TournamentCard -- Boost Rating badge", () => {
     });
     expect(container.querySelector("h3")!.textContent).toBe("RERAISE MAIN EVENT");
     expect(container.querySelector('[data-testid="boost-rating-badge"]')!.textContent).toBe(
-      "BOOST RATING ×2",
+      "MAIN EVENT ×2",
     );
   });
 
@@ -249,7 +249,7 @@ describe("TournamentCard -- Boost Rating badge", () => {
       tournament: tournament({ tournament_type: "boost_rating", placement_points_multiplier: 1.5 }),
     });
     expect(container.querySelector('[data-testid="boost-rating-badge"]')!.textContent).toBe(
-      "BOOST RATING ×1.5",
+      "MAIN EVENT ×1.5",
     );
   });
 

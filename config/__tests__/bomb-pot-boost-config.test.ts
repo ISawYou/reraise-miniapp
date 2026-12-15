@@ -32,7 +32,8 @@ describe("templates", () => {
     expect(t.description).toContain("две отдельные доски флопа");
     expect(t.description).toContain("половина банка разыгрывается по первой доске, половина — по второй");
     expect(t.description).toContain("каждый игрок, получающий карты, вносит 3 BB");
-    expect(t.description).toContain("После закрытия поздней регистрации Bomb Pot раздачи больше не проводятся.");
+    expect(t.description).toContain("На каждом столе проводится одна раздача Bomb Pot за полный круг баттона.");
+    expect(t.description).toContain("Повторные и дополнительные входы продолжают влиять на рейтинговый объём турнира по обычным правилам.");
   });
 
   it("2. Bomb Pot: the old single-board wording is gone", () => {
@@ -92,7 +93,7 @@ describe("placement multiplier input/normalization", () => {
 describe("labels / KO / bonus lines", () => {
   it("labels", () => {
     expect(getTournamentTypeLabel("bomb_pot")).toBe("Bomb Pot");
-    expect(getTournamentTypeLabel("boost_rating")).toBe("Boost Rating");
+    expect(getTournamentTypeLabel("boost_rating")).toBe("Main Event");
   });
 
   it.each(["bomb_pot", "boost_rating"] as const)("%s is a non-knockout format", (type) => {
@@ -110,11 +111,11 @@ describe("Boost badge", () => {
     expect(formatPlacementPointsMultiplier(1.5)).toBe("1.5");
     expect(formatPlacementPointsMultiplier(1.25)).toBe("1.25");
     expect(getBoostRatingBadge({ tournament_type: "boost_rating", placement_points_multiplier: 2 })).toBe(
-      "BOOST RATING ×2"
+      "MAIN EVENT ×2"
     );
     expect(
       getBoostRatingBadge({ tournament_type: "boost_rating", placement_points_multiplier: 1.5 })
-    ).toBe("BOOST RATING ×1.5");
+    ).toBe("MAIN EVENT ×1.5");
   });
 
   it("no badge for any other type", () => {

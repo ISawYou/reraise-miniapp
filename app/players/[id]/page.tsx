@@ -25,6 +25,7 @@ import { ProfileLogout } from "@/components/profile/profile-logout";
 import { PlayerAvatarImage } from "@/components/profile/player-avatar-image";
 import { logEvent } from "@/lib/activity-client";
 import { AchievementVisual } from "@/components/achievements/achievement-visual";
+import { TrophyMedal } from "@/components/trophies/trophy-medal";
 import type { AchievementVisualConfig } from "@/config/achievement-visuals";
 import { TeamIdentity } from "@/components/teams/team-ui";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
@@ -34,7 +35,6 @@ import {
   ProfileKpiCell,
 } from "@/components/profile/profile-primitives";
 import { WinterAvatarDecoration } from "@/components/winter-edition/winter-avatar-decoration";
-import Image from "next/image";
 import { formatVictoryCount } from "@/features/tournament-trophies";
 import { useWinterAppearance } from "@/components/winter-edition/winter-edition-provider";
 import {
@@ -189,7 +189,7 @@ export default function PlayerProfilePage() {
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [featuredKeys, setFeaturedKeys] = useState<string[]>([]);
   const [featuredDraft, setFeaturedDraft] = useState<string[]>([]);
-  const [trophySummary, setTrophySummary] = useState<{ totalVictories: number; trophies: Array<{ slug: string; image: string; count: number }> } | null>(null);
+  const [trophySummary, setTrophySummary] = useState<{ totalVictories: number; trophies: Array<{ slug: string; image: string; name: string; type: string; count: number; earned: boolean }> } | null>(null);
   const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
   const [featuredSaving, setFeaturedSaving] = useState(false);
   const [dealerCard, setDealerCard] = useState<PersonalDealerCardSummary | null>(null);
@@ -723,16 +723,14 @@ export default function PlayerProfilePage() {
               <div className="min-w-0">
                 <p className="text-lg font-semibold">Трофеи турниров</p>
                 <p className="mt-1 text-xs text-white/55">
-                  {trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 14 форматов` : "Коллекция форматов турниров"}
+                  {trophySummary ? `${formatVictoryCount(trophySummary.totalVictories)} · 13 форматов` : "Коллекция форматов турниров"}
                 </p>
               </div>
               <ArrowRightIcon />
             </div>
-            <div className="mt-3 flex -space-x-2">
-              {(trophySummary?.trophies?.filter((trophy) => trophy.count > 0).slice(0, 4) ?? []).map((trophy) => (
-                <span key={trophy.slug} className="relative h-10 w-10 overflow-hidden rounded-full border border-[#c6a551]/30 bg-[#0b100d]">
-                  <Image src={trophy.image} alt="" fill sizes="40px" className="object-contain" />
-                </span>
+            <div className="mt-3 flex flex-wrap gap-1">
+              {(trophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 4) ?? []).map((trophy) => (
+                <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />
               ))}
               {trophySummary?.totalVictories === 0 ? <span className="py-2 text-xs text-white/40">Первые медали ждут вас</span> : null}
               {trophySummary === null ? <span className="py-2 text-xs text-white/40">Победы по форматам</span> : null}

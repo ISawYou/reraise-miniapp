@@ -1,4 +1,4 @@
-// Tournament detail "О турнире": Boost Rating badge next to the type label,
+// Tournament detail "О турнире": Main Event badge next to the type label,
 // driven by placement_points_multiplier; Bomb Pot shows only its label.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -81,18 +81,18 @@ function badges() {
   );
 }
 
-describe("tournament detail -- Boost Rating presentation", () => {
-  it("shows the Boost Rating type label and 'BOOST RATING ×2'; title unchanged", async () => {
+describe("tournament detail -- Main Event presentation", () => {
+  it("shows the Main Event type label and 'MAIN EVENT ×2'; title unchanged", async () => {
     await render(tournament({}));
-    expect(container.textContent).toContain("Boost Rating");
+    expect(container.textContent).toContain("Main Event");
     expect(container.textContent).toContain("RERAISE MAIN EVENT");
     expect(badges().length).toBeGreaterThan(0);
-    expect(new Set(badges())).toEqual(new Set(["BOOST RATING ×2"]));
+    expect(new Set(badges())).toEqual(new Set(["MAIN EVENT ×2"]));
   });
 
   it("×1.5", async () => {
     await render(tournament({ placement_points_multiplier: 1.5 }));
-    expect(new Set(badges())).toEqual(new Set(["BOOST RATING ×1.5"]));
+    expect(new Set(badges())).toEqual(new Set(["MAIN EVENT ×1.5"]));
   });
 
   it("Bomb Pot: 'Bomb Pot' label, no boost badge", async () => {

@@ -9,24 +9,33 @@ export function TrophyMedal({
   image: string;
   name: string;
   earned: boolean;
-  size?: "grid" | "detail";
+  size?: "compact" | "grid" | "detail";
 }) {
+  const sizeClass = size === "detail"
+    ? "w-48 max-w-full"
+    : size === "compact"
+      ? "w-10 shrink-0"
+      : "w-full max-w-28";
+
   return (
     <span
-      className={`relative mx-auto block aspect-square ${size === "detail" ? "w-48 max-w-full" : "w-full max-w-28"}`}
+      className={`relative ${size === "compact" ? "" : "mx-auto"} block aspect-square ${sizeClass} ${earned ? "drop-shadow-[0_6px_12px_rgba(217,175,79,.24)]" : ""}`}
       data-earned={earned ? "true" : "false"}
     >
       <Image
         src={image}
-        alt={name}
+        alt={earned ? name : `${name}, пока не получена`}
         fill
-        sizes={size === "detail" ? "192px" : "112px"}
+        sizes={size === "detail" ? "192px" : size === "compact" ? "40px" : "112px"}
         loading="lazy"
-        className={`object-contain ${earned ? "drop-shadow-[0_8px_14px_rgba(0,0,0,.4)]" : "saturate-[.68] brightness-[.72]"}`}
+        className={`object-contain ${earned ? "" : "grayscale saturate-0 brightness-[.72] opacity-70"}`}
       />
       {!earned ? (
-        <span aria-label="Ещё не получен" className="absolute bottom-1 right-1 rounded-full border border-white/15 bg-[#111713]/95 px-2 py-1 text-[10px] text-white/65">
-          Закрыт
+        <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[#111713]/95 text-white/75 shadow-sm">
+          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="3.5" y="7" width="9" height="7" rx="1.5" />
+            <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+          </svg>
         </span>
       ) : null}
     </span>

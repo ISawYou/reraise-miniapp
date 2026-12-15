@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { players, results, tournaments } from "@/lib/db/schema";
-import type { TournamentResult } from "@/types/domain";
+import type { TournamentResult, TournamentType } from "@/types/domain";
 import type {
   ResultRepository,
   ResultInsert,
@@ -16,6 +16,7 @@ import type {
   ResultHistoryPage,
   CompletedTournamentVictoryRow,
   CompletedTournamentVictoryCountRow,
+  TournamentTrophyPlayerCountRow,
   SeasonRecapResultRow,
   TeamScoringResultRow,
   PlayerClubDiscountHistoryRow,
@@ -79,6 +80,30 @@ export class PostgresResultRepository implements ResultRepository {
       ...row,
       tournament_start_at: row.tournament_start_at.toISOString(),
     }));
+  }
+
+  async listCanonicalTournamentTrophyCounts(tournamentType: TournamentType): Promise<TournamentTrophyPlayerCountRow[]> {
+    // This aggregate is requested only after a visitor opens one format's
+    // detail screen. The joins use existing result.tournament_id and
+    // players.merged_into_player_id indexes; no result-history rows or
+    // per-player event lists are loaded into the application.
+    return db
+      .select({
+        player_id: players.id,
+        display_name: players.displayName,
+        count: sql<number>`count(${results.id})::int`.mapWith(Number),
+      })
+      .from(results)
+      .innerJoin(tournaments, eq(results.tournamentId, tournaments.id))
+      .innerJoin(players, eq(results.playerId, players.id))
+      .where(and(
+        eq(results.place, 1),
+        eq(tournaments.status, "completed"),
+        eq(tournaments.tournamentType, tournamentType),
+        sql`${players.mergedIntoPlayerId} IS NULL`,
+      ))
+      .groupBy(players.id, players.displayName)
+      .orderBy(sql`count(${results.id}) DESC`, players.displayName, players.id);
   }
 
   async countByPlayerId(playerId: string): Promise<number> {

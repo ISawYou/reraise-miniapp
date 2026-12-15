@@ -53,6 +53,21 @@ it("groups the trophy summary counts in PostgreSQL without loading event histori
   expect(params).toEqual(["player", 1, "completed"]);
 });
 
+it("aggregates format holders by canonical player without transferring result histories", async () => {
+  await repo.listCanonicalTournamentTrophyCounts("classic");
+  const [sql, params] = m.query.mock.calls[0];
+  expect(sql).toContain('count("results"."id")::int');
+  expect(sql).toContain('"tournaments"."tournament_type" =');
+  expect(sql).toContain('"tournaments"."status" =');
+  expect(sql).toContain('"results"."place" =');
+  expect(sql).toContain('"players"."merged_into_player_id" IS NULL');
+  expect(sql).toContain('group by "players"."id", "players"."display_name"');
+  expect(sql).toContain('order by count("results"."id") DESC');
+  expect(sql).not.toContain('"tournaments"."title"');
+  expect(sql).not.toContain('"tournaments"."start_at"');
+  expect(params).toEqual([1, "completed", "classic"]);
+});
+
 it("filters the selected tournament format before loading individual victories", async () => {
   await repo.findCompletedTournamentVictoriesByPlayerId("player", "bounty");
   const [sql, params] = m.query.mock.calls[0];

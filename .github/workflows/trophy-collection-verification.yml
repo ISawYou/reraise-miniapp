@@ -1,4 +1,4 @@
-name: Tournament Trophy Collection Verification
+name: Player Experience Trophy Verification
 
 on:
   pull_request:
@@ -11,13 +11,19 @@ on:
       - "features/tournament-trophies.ts"
       - "features/__tests__/tournament-trophies.test.ts"
       - "lib/repositories/result/**"
+      - "lib/tournament-helpers.ts"
+      - "lib/__tests__/tournament-helpers.test.ts"
+      - "config/__tests__/bomb-pot-boost-config.test.ts"
       - "public/trophies/**"
       - "tests/trophy-collection/**"
+      - "tools/player-experience-v2-preview/**"
+      - "docs/PLAYER_EXPERIENCE_V2_AUDIT.md"
+      - "docs/player-experience-v2-preview/**"
       - "docs/TROPHY_COLLECTION_IMPLEMENTATION.md"
       - "docs/trophy-collection-implementation/**"
       - ".github/workflows/trophy-collection-verification.yml"
   push:
-    branches: [feature/trophy-collection-implementation]
+    branches: [feature/player-experience-v2]
 
 permissions:
   contents: read
@@ -59,6 +65,8 @@ jobs:
           features/__tests__/tournament-trophies.test.ts
           lib/repositories/result/__tests__/profile-history-query.test.ts
           app/api/players/\[id\]/trophies/__tests__/route.test.ts
+      - name: Verify the public Main Event label
+        run: npx vitest run config/__tests__/bomb-pot-boost-config.test.ts -t "labels"
       - name: TypeScript and scoped lint
         run: |
           npx tsc --noEmit
@@ -70,6 +78,9 @@ jobs:
             features/tournament-trophies.ts \
             features/__tests__/tournament-trophies.test.ts \
             lib/repositories/result \
+            lib/tournament-helpers.ts \
+            lib/__tests__/tournament-helpers.test.ts \
+            config/__tests__/bomb-pot-boost-config.test.ts \
             tests/trophy-collection
       - name: Build production application
         env:
@@ -79,6 +90,17 @@ jobs:
         run: |
           npm install --no-save --package-lock=false @playwright/test
           npx playwright install --with-deps chromium webkit
+      - name: Capture interactive design concepts and responsive screenshots
+        run: |
+          node tools/player-experience-v2-preview/serve.mjs &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4179/ >/dev/null; then break; fi
+            sleep 1
+          done
+          PREVIEW_SCREENSHOT_DIR=artifacts/player-experience-v2-preview \
+            node tools/player-experience-v2-preview/capture.mjs
       - name: Prepare standalone production assets
         run: |
           mkdir -p .next/standalone/.next/static
@@ -95,6 +117,7 @@ jobs:
           name: trophy-collection-authenticated-screenshots
           path: |
             artifacts/trophy-collection/screenshots/**
+            artifacts/player-experience-v2-preview/**
             test-results/trophy-collection/**
             playwright-report/trophy-collection/**
           if-no-files-found: warn

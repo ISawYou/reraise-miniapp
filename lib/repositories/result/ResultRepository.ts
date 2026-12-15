@@ -1,4 +1,4 @@
-import type { TournamentResult } from "@/types/domain";
+import type { TournamentResult, TournamentType } from "@/types/domain";
 import type { TournamentRow } from "@/types/database";
 
 // Data-access boundary for `results` — final, settled tournament outcomes.
@@ -123,6 +123,14 @@ export type CompletedTournamentVictoryRow = {
 
 export type CompletedTournamentVictoryCountRow = {
   tournament_type: string;
+  count: number;
+};
+
+// One grouped row per canonical player, used only on a selected trophy
+// format's detail screen. No individual result history crosses this boundary.
+export type TournamentTrophyPlayerCountRow = {
+  player_id: string;
+  display_name: string;
   count: number;
 };
 
@@ -276,6 +284,7 @@ export interface ResultRepository {
   findHistoryWithTournamentByPlayerId(playerId: string, page?: ResultHistoryPage): Promise<ResultHistoryRow[]>;
   countCompletedTournamentVictoriesByPlayerId(playerId: string): Promise<CompletedTournamentVictoryCountRow[]>;
   findCompletedTournamentVictoriesByPlayerId(playerId: string, tournamentType?: string): Promise<CompletedTournamentVictoryRow[]>;
+  listCanonicalTournamentTrophyCounts(tournamentType: TournamentType): Promise<TournamentTrophyPlayerCountRow[]>;
   sumHistoryKnockoutsByPlayerId(playerId: string): Promise<number>;
   findAllForTeamScoring(): Promise<TeamScoringResultRow[]>;
 
