@@ -53,6 +53,8 @@ const admin: Player = {
   can_access_paid: true,
 } as Player;
 
+const { CREATE_TOURNAMENT_TYPE_OPTIONS } = await import("@/config/tournament-type-options");
+const { EDIT_TOURNAMENT_TYPE_OPTIONS } = await import("@/config/tournament-type-options");
 const createModule = await import("@/app/admin/tournaments/create/page");
 const editModule = await import("@/app/admin/tournaments/[id]/edit/page");
 
@@ -107,9 +109,10 @@ function click(text: string) {
 }
 
 describe("type options", () => {
-  it.each([createModule, editModule])("both screens offer Bomb Pot and Boost Rating", (mod) => {
-    expect(mod.TOURNAMENT_TYPE_OPTIONS).toContainEqual({ value: "bomb_pot", label: "Bomb Pot" });
-    expect(mod.TOURNAMENT_TYPE_OPTIONS).toContainEqual({ value: "boost_rating", label: "Boost Rating" });
+  it.each([{ options: CREATE_TOURNAMENT_TYPE_OPTIONS }, { options: EDIT_TOURNAMENT_TYPE_OPTIONS }])(
+    "both screens offer Bomb Pot and Boost Rating", ({ options }) => {
+    expect(options).toContainEqual({ value: "bomb_pot", label: "Bomb Pot" });
+    expect(options).toContainEqual({ value: "boost_rating", label: "Boost Rating" });
   });
 });
 

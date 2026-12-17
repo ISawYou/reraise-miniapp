@@ -8,7 +8,6 @@ import { fetchAdminJson } from "@/lib/client-request";
 import { CLUB_ADDRESS } from "@/config/club";
 import { isStaff } from "@/lib/roles";
 import {
-  FINAL_MONTH_LABEL,
   FINAL_MONTH_PRESET,
   TOURNAMENT_PRESET_TEMPLATES,
   DEFAULT_BOOST_PLACEMENT_POINTS_MULTIPLIER,
@@ -17,25 +16,11 @@ import {
   type TournamentPreset,
 } from "@/config/tournament-presets";
 import type { Player } from "@/types/domain";
+import { CREATE_TOURNAMENT_TYPE_OPTIONS } from "@/config/tournament-type-options";
 import { getDefaultNewTournamentScoringRulesVersion } from "@/lib/rating-scoring-rules";
 import { getTournamentPublicScoringLines } from "@/lib/tournament-helpers";
 
-export const TOURNAMENT_TYPE_OPTIONS: Array<{ value: TournamentPreset; label: string }> = [
-  { value: "classic", label: "Classic" },
-  { value: "phoenix", label: "Phoenix" },
-  { value: "deep_stack", label: "Deep Stack" },
-  { value: "bounty", label: "Bounty Hunters" },
-  { value: "boss_bounty", label: "Boss Bounty" },
-  { value: "win_the_button", label: "Win The Button" },
-  { value: "mystery_bounty", label: "Mystery Bounty" },
-  { value: "crazy_pineapple", label: "Crazy Pineapple" },
-  { value: "bomb_pot", label: "Bomb Pot" },
-  { value: "boost_rating", label: "Boost Rating" },
-  { value: "free_roll", label: "Free-roll" },
-  { value: "omaha_holdem_mix", label: "Omaha / Hold'em Mix" },
-  { value: "progressive_knockout", label: "Progressive Knockout" },
-  { value: FINAL_MONTH_PRESET, label: FINAL_MONTH_LABEL },
-];
+const TOURNAMENT_TYPE_OPTIONS = CREATE_TOURNAMENT_TYPE_OPTIONS;
 
 const DEFAULT_TOURNAMENT_TYPE: TournamentPreset = "classic";
 const DEFAULT_TOURNAMENT_TEMPLATE = TOURNAMENT_PRESET_TEMPLATES[DEFAULT_TOURNAMENT_TYPE];

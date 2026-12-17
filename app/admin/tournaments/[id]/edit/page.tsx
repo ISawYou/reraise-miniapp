@@ -40,24 +40,9 @@ import {
 } from "@/config/tournament-presets";
 import { FINAL_PARTICIPANTS_ADMIN_NOTE } from "@/lib/tournament-final-policy";
 import type { Player } from "@/types/domain";
+import { EDIT_TOURNAMENT_TYPE_OPTIONS } from "@/config/tournament-type-options";
 
-export const TOURNAMENT_TYPE_OPTIONS: Array<{ value: TournamentPreset; label: string }> = [
-  { value: "qualification_final", label: "ФИНАЛ ОТБОРА (закрытый, без рейтинга)" },
-  { value: "classic", label: "Texas Classic" },
-  { value: "phoenix", label: "Phoenix" },
-  { value: "deep_stack", label: "Deep Stack" },
-  { value: "bounty", label: "Bounty" },
-  { value: "boss_bounty", label: "Boss Bounty" },
-  { value: "win_the_button", label: "Win The Button" },
-  { value: "mystery_bounty", label: "Mystery Bounty" },
-  { value: "crazy_pineapple", label: "Crazy Pineapple" },
-  { value: "bomb_pot", label: "Bomb Pot" },
-  { value: "boost_rating", label: "Boost Rating" },
-  { value: "free_roll", label: "Free-roll" },
-  { value: "omaha_holdem_mix", label: "Omaha / Hold'em Mix" },
-  { value: "progressive_knockout", label: "Progressive Knockout" },
-  { value: FINAL_MONTH_PRESET, label: FINAL_MONTH_LABEL },
-];
+const TOURNAMENT_TYPE_OPTIONS = EDIT_TOURNAMENT_TYPE_OPTIONS;
 
 // Compact policy badges for one participant row (admin-only data).
 function ParticipantPolicyBadges({ participant }: { participant: AdminTournamentParticipant }) {

@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// Import the real page module to inspect its exported tournament options.
+// Inspect the configuration consumed by the create page.
+
+import { CREATE_TOURNAMENT_TYPE_OPTIONS } from "@/config/tournament-type-options";
 
 describe("Create tournament type selector", () => {
   it('includes Crazy Pineapple mapped to tournament_type "crazy_pineapple"', async () => {
-    const { TOURNAMENT_TYPE_OPTIONS } = await import(
-      "@/app/admin/tournaments/create/page"
-    );
-
-    expect(TOURNAMENT_TYPE_OPTIONS).toContainEqual({
+    expect(CREATE_TOURNAMENT_TYPE_OPTIONS).toContainEqual({
       value: "crazy_pineapple",
       label: "Crazy Pineapple",
     });

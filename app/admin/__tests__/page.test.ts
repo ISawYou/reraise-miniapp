@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 // app/admin/page.tsx transitively imports features/auth.ts (via
 // lib/current-player.ts), which imports the Postgres-backed player
 // repository -- mocked here purely so importing the module for its
-// OPERATOR_SECTIONS export doesn't require real DB env vars, same as
+// The extracted OPERATOR_SECTIONS module does not require real DB env vars, same as
 // middleware.test.ts does for the same reason.
 vi.mock("@/lib/repositories", () => ({
   playerRepository: {},
 }));
 
-const { OPERATOR_SECTIONS } = await import("@/app/admin/page");
+const { OPERATOR_SECTIONS } = await import("@/app/admin/sections");
 
 describe("Admin landing navigation -- operator sections", () => {
   it("exposes the nickname moderation entry to operator", () => {
