@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createPrintAgent, makeStableJobId, makeTicketText } from "../floor-print-agent.mjs";
+import { createPrintAgent, createSystemPrinterAdapter, makeStableJobId, makeTicketText } from "../floor-print-agent.mjs";
 
 const origin = "http://127.0.0.1:3032";
-const ticket = { tournamentName: "Тестовый турнир · SHADOW", nickname: "Тестовый Игрок", ticketNumber: "S-0042", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8 };
+const ticket = { tournamentName: "Тестовый турнир · SHADOW", nickname: "Тестовый Игрок", ticketNumber: "S-0042", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8, testLabel: true };
 
 async function fixture(t, options = {}) {
   const stateDir = await mkdtemp(path.join(os.tmpdir(), "reraise-print-agent-"));
@@ -28,7 +28,8 @@ async function fixture(t, options = {}) {
 test("stable ticket identity and Russian branded content", () => {
   assert.equal(makeStableJobId({ sessionId: "sess-123456", eventSequence: 11, kind: "seat" }), "shadow:sess-123456:event:11:seat");
   const text = makeTicketText(ticket);
-  for (const phrase of ["RERAISE", "Тестовый турнир", "Тестовый Игрок", "Стол 3", "Место 8", "S-0042", "50 000", "СИНТЕТИЧЕСКИЙ"]) assert.ok(text.includes(phrase), phrase);
+  for (const phrase of ["РЕРЕЙЗ", "Тестовый турнир", "ИГРОК: Тестовый Игрок", "СТОЛ 3", "МЕСТО 8", "S-0042", "50 000", "TEST"]) assert.ok(text.includes(phrase), phrase);
+  assert.ok(!/Synthetic Floor|DPI|бумага|носитель/i.test(text));
 });
 
 test("pairing is single-use, loopback-only CORS is enforced and job creation is idempotent", async t => {
@@ -38,6 +39,7 @@ test("pairing is single-use, loopback-only CORS is enforced and job creation is 
   assert.equal(rejectedOrigin.status, 403);
   assert.equal((await f.request("/health")).status, 200);
   assert.equal((await f.request("/health", { requestOrigin: "http://127.0.0.1:3031" })).status, 200);
+  assert.equal((await f.request("/health", { requestOrigin: "http://127.0.0.1:3034" })).status, 200);
   const item = { id: "shadow:session-123:event:7:seat", kind: "seat", ticket };
   const first = await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
   const duplicate = await f.request("/api/jobs", { method: "POST", body: item, token: f.token });
@@ -102,6 +104,8 @@ test("ready OS adapter receives the print request once and job remains spooler-o
   assert.equal(submitted.data.job.status, "spooler_submitted");
   assert.equal(submissions, 1);
   assert.equal(submitted.data.job.physicalConfirmedAt, undefined);
+  assert.match(submitted.data.job.previewDataUrl, /^data:image\/png;base64,/);
+  assert.ok(Buffer.from(submitted.data.job.pngBase64, "base64").length > 1000);
 });
 
 test("concurrent print requests for the same stable job cannot submit twice", async t => {
@@ -141,10 +145,48 @@ test("uncertain output after restart is never retried automatically; explicit re
 
 test("configurable ticket dimensions are validated and persisted", async t => {
   const f = await fixture(t);
-  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 80, heightMm: 112 } })).status, 200);
-  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 10, heightMm: 112 } })).status, 400);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 80, heightMm: 120, mediaMode: "label" } })).status, 200);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 10, heightMm: 120, mediaMode: "label" } })).status, 400);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 80, heightMm: 70, mediaMode: "continuous" } })).status, 200);
+  assert.equal((await f.request("/api/template", { method: "POST", token: f.token, body: { widthMm: 80, heightMm: 120, mediaMode: "continuous" } })).status, 400);
   const listing = await f.request("/api/jobs", { token: f.token });
-  assert.deepEqual(listing.data.template, { widthMm: 80, heightMm: 112 });
+  assert.deepEqual(listing.data.template, { widthMm: 80, heightMm: 70, mediaMode: "continuous" });
+});
+
+test("CUPS receives one 203 dpi continuous PNG job with no gap sensing and manual tear-off", async () => {
+  const calls = [];
+  const adapter = createSystemPrinterAdapter({ platform: "darwin", runCommand: async (...args) => { calls.push(args); return { stdout: "request id is Xprinter_XP_365B-73 (1 file(s))\n", stderr: "" }; } });
+  const png = Buffer.from([137, 80, 78, 71]);
+  const submitted = await adapter.submit({ printer: "Xprinter_XP_365B", png, text: "ignored for graphics", template: { widthMm: 80, heightMm: 70, mediaMode: "continuous" } });
+  assert.equal(submitted.spoolerJobId, "Xprinter_XP_365B-73");
+  assert.match(submitted.details, /физического выхода/);
+  const [command, args, options] = calls[0];
+  assert.equal(command, "lp");
+  assert.ok(args.includes("media=Custom.80x70mm"));
+  assert.ok(args.includes("PaperType=Continue"));
+  assert.ok(args.includes("MediaMethod=Direct"));
+  assert.ok(args.includes("Resolution=203dpi"));
+  assert.ok(args.includes("PostAction=TearOff"));
+  assert.ok(args.includes("copies=1"));
+  assert.ok(args.includes("document-format=image/png"));
+  assert.ok(!args.some(value => String(value).startsWith("GapsHeight=")));
+  assert.ok(!args.includes("Cut"));
+  assert.equal(options.input, png);
+});
+
+test("legacy label mode remains 80 by 120 with label gap sensing", async () => {
+  const calls = [];
+  const adapter = createSystemPrinterAdapter({ platform: "darwin", runCommand: async (...args) => { calls.push(args); return { stdout: "", stderr: "" }; } });
+  await adapter.submit({ printer: "Xprinter_XP_365B", png: Buffer.from([1]), text: "", template: { widthMm: 80, heightMm: 120, mediaMode: "label" } });
+  const args = calls[0][1];
+  assert.ok(args.includes("media=Custom.80x120mm"));
+  assert.ok(args.includes("PaperType=LabelGaps"));
+  assert.ok(args.includes("GapsHeight=3"));
+});
+
+test("CUPS printer discovery accepts localized macOS Russian lpstat output", async () => {
+  const adapter = createSystemPrinterAdapter({ platform: "darwin", runCommand: async command => ({ stdout: command === "lpstat" ? "принтер Xprinter_XP_365B свободен. включен с момента сегодня\n" : "принтер Xprinter_XP_365B свободен\n", stderr: "" }) });
+  assert.deepEqual(await adapter.list(), [{ name: "Xprinter_XP_365B", status: "ready" }]);
 });
 
 test("same state directory is exclusive and is released on close", async t => {
@@ -170,13 +212,13 @@ test("expired pairing token is rejected and health requests a new pairing", asyn
 
 test("print formatter and event ticket use immutable event facts", async () => {
   const { ticketFromShadowEvent, formatFloorTicket } = await import("../../lib/floor-print-ticket.mjs");
-  const event = { payload: { result: { participantId: "p-1", participantNumber: 7, displayName: "Игрок", ticketNumber: "S-0007", tournamentName: "Тест · SHADOW", startingStack: 50000, tableNumber: 2, seatNumber: 4 } } };
+  const event = { payload: { result: { participantId: "p-1", participantNumber: 7, displayName: "Игрок", ticketNumber: "S-0007", tournamentName: "Тест · SHADOW", tournamentStartsAt: "2026-12-17T09:00:00.000Z", issuedAt: "2026-12-17T09:01:00.000Z", startingStack: 50000, tableNumber: 2, seatNumber: 4 } } };
   const ticket = ticketFromShadowEvent(event, "seat");
-  assert.deepEqual(ticket, { tournamentName: "Тест · SHADOW", nickname: "Игрок", ticketNumber: "S-0007", startingStack: 50000, kind: "seat", tableNumber: 2, seatNumber: 4 });
+  assert.deepEqual(ticket, { tournamentName: "Тест · SHADOW", tournamentStartsAt: "2026-12-17T09:00:00.000Z", issuedAt: "2026-12-17T09:01:00.000Z", nickname: "Игрок", ticketNumber: "S-0007", startingStack: 50000, kind: "seat", testLabel: true, tableNumber: 2, seatNumber: 4 });
   event.payload.result.tableNumber = undefined;
   assert.equal(ticket.tableNumber, 2);
   assert.equal(ticketFromShadowEvent({ payload: { result: { participantId: "p-1" } } }, "seat"), null);
   const text = formatFloorTicket(ticket);
-  assert.match(text, /Стол 2  ·  Место 4/);
+  assert.match(text, /СТОЛ 2  ·  МЕСТО 4/);
   assert.match(text, /Игрок/);
 });

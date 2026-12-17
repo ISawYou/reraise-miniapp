@@ -42,7 +42,7 @@ const canonicalTables = [
   "seasons", "season_rating_exclusions", "player_achievements", "dealer_profiles", "dealer_shifts", "admin_shifts",
 ];
 
-async function newSession() { return repo.createSession({ actorId, idempotencyKey: key() }); }
+async function newSession(scoringRulesVersion: "current" | "bounty_rebalance_v1" = "current") { return repo.createSession({ actorId, idempotencyKey: key(), scoringRulesVersion }); }
 async function participant(sessionId: string, revision: number) {
   const added = await repo.addParticipant({ sessionId, actorId, key: key(), expectedRevision: revision });
   const arrived = await repo.simulateArrival({ sessionId, actorId, key: key(), expectedRevision: added.revision, participantId: added.participantId });
@@ -69,7 +69,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       { id: canonicalPlayerId, displayName: "Canonical Fixture Player", role: "player" },
       { id: dealerPlayerId, displayName: "Canonical Fixture Dealer", role: "player" },
     ]);
-    await h.db.insert(schema.seasons).values({ id: seasonId, title: "Disposable Shadow Season", startDate: "2026-12-01", endDate: "2027-02-28", isActive: true });
+    await h.db.insert(schema.seasons).values({ id: seasonId, title: "Disposable Shadow Season", startDate: "2026-12-01", endDate: "2027-02-28", isActive: false });
     await h.db.insert(schema.tournaments).values([
       { id: canonicalTournamentId, title: "Disposable canonical live fixture", startAt: new Date("2026-12-10T12:00:00Z"), maxPlayers: 46, status: "open", kind: "free", tournamentType: "classic", seasonId },
       { id: completedTournamentId, title: "Disposable canonical completed fixture", startAt: new Date("2026-12-08T12:00:00Z"), maxPlayers: 10, status: "open", kind: "free", tournamentType: "classic", seasonId },
@@ -181,6 +181,169 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     const seated = await repo.seatNext({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: snapshot.session.revision, tableId: snapshot.tables[0].id, seatNumber: 1 });
     expect(seated.participantId).toBe(a.participantId);
     expect((await repo.readSession(session.sessionId)).queue[0].participantId).toBe(b.participantId);
+  });
+
+  it("admits with one atomic arrival, random seat and balanced prepared-table load", async () => {
+    const session = await newSession();
+    let revision = session.revision;
+    const ids: string[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      const added = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision });
+      revision = added.revision;
+      ids.push(added.participantId);
+    }
+    const results = [];
+    for (const participantId of ids) {
+      const admitted = await repo.admitPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, participantId });
+      revision = admitted.revision;
+      results.push(admitted);
+    }
+    const snapshot = await repo.readSession(session.sessionId);
+    const occupancy = snapshot.tables.map(table => table.seats.filter(seat => seat.participant).length).sort((a, b) => a - b);
+    expect(occupancy).toEqual([2, 2, 2, 2, 3]);
+    expect(new Set(snapshot.participants.map(player => player.tableId)).size).toBe(5);
+    expect(results.every(result => result.placement === "seated" && result.ticketKind === "seat" && typeof result.ticketNumber === "string")).toBe(true);
+    expect(snapshot.participants.every(player => player.arrivedAt && player.state === "seated")).toBe(true);
+    expect(snapshot.events.filter(event => event.command === "player_admitted")).toHaveLength(11);
+  });
+
+  it("applies a Pit Boss batch move atomically and leaves no partial state on invalid destination", async () => {
+    const { grantAdminShadowStaffAccess, executeStaffShadowCommand } = await import("@/features/floor-shadow-staff");
+    const session = await newSession();
+    const a = await participant(session.sessionId, session.revision);
+    const b = await participant(session.sessionId, a.revision);
+    const c = await participant(session.sessionId, b.revision);
+    const table = (await repo.readSession(session.sessionId)).tables[0];
+    const first = await repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: c.revision, participantId: a.participantId, tableId: table.id, seatNumber: 1 });
+    const second = await repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: first.revision, participantId: b.participantId, tableId: table.id, seatNumber: 2 });
+    const third = await repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: second.revision, participantId: c.participantId, tableId: table.id, seatNumber: 3 });
+    h.cookie = signSession(actorId);
+    const grant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: third.revision, targetActorId: operatorId, capability: "pit_boss", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    h.cookie = signSession(operatorId);
+    const applied = await executeStaffShadowCommand(session.sessionId, key(), { command: "batch_move_plan", expectedRevision: grant.revision, moves: [
+      { participantId: a.participantId, tableId: table.id, seatNumber: 2 },
+      { participantId: b.participantId, tableId: table.id, seatNumber: 1 },
+    ] });
+    expect(applied.revision).toBe(grant.revision + 1);
+    const after = await repo.readSession(session.sessionId);
+    expect(after.participants.find(player => player.id === a.participantId)).toMatchObject({ tableId: table.id, seatNumber: 2 });
+    expect(after.participants.find(player => player.id === b.participantId)).toMatchObject({ tableId: table.id, seatNumber: 1 });
+    expect(after.events.at(-1)).toMatchObject({ command: "participants_repositioned" });
+    const stableRevision = after.session.revision;
+    await expect(executeStaffShadowCommand(session.sessionId, key(), { command: "batch_move_plan", expectedRevision: stableRevision, moves: [
+      { participantId: a.participantId, tableId: table.id, seatNumber: 3 },
+      { participantId: b.participantId, tableId: table.id, seatNumber: 4 },
+    ] })).rejects.toMatchObject({ code: "MOVE_PLAN_TARGET_OCCUPIED" });
+    const unchanged = await repo.readSession(session.sessionId);
+    expect(unchanged.session.revision).toBe(stableRevision);
+    expect(unchanged.participants.find(player => player.id === a.participantId)).toMatchObject({ tableId: table.id, seatNumber: 2 });
+    expect(unchanged.participants.find(player => player.id === b.participantId)).toMatchObject({ tableId: table.id, seatNumber: 1 });
+    expect(unchanged.participants.find(player => player.id === c.participantId)).toMatchObject({ tableId: table.id, seatNumber: 3 });
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+    h.cookie = "";
+  });
+
+  it("allows Dealer KO only for active entry identities seated at the assigned table", async () => {
+    const { grantAdminShadowStaffAccess, executeStaffShadowCommand, executeDealerShadowKnockout, readDealerShadowPkoContext } = await import("@/features/floor-shadow-staff");
+    const session = await newSession("bounty_rebalance_v1");
+    const people = [await participant(session.sessionId, session.revision)];
+    let revision = people[0].revision;
+    for (let index = 1; index < 4; index += 1) { const next = await participant(session.sessionId, revision); people.push(next); revision = next.revision; }
+    const availableTables = (await repo.readSession(session.sessionId)).tables;
+    const table = availableTables[0];
+    const otherTable = availableTables[1];
+    for (const [index, person] of people.entries()) {
+      const seated = await repo.seatParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, participantId: person.participantId, tableId: index === 3 ? otherTable.id : table.id, seatNumber: index === 3 ? 1 : index + 1 });
+      revision = seated.revision;
+    }
+    h.cookie = signSession(actorId);
+    const dealerGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: revision, targetActorId: dealerPlayerId, capability: "dealer_view", tableId: table.id, grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    const pitGrant = await grantAdminShadowStaffAccess({ sessionId: session.sessionId, idempotencyKey: key(), expectedRevision: dealerGrant.revision, targetActorId: operatorId, capability: "pit_boss", grantId: key(), expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+    const entryIds = people.map(() => randomUUID());
+    h.cookie = signSession(operatorId);
+    for (const [index, person] of people.entries()) {
+      const entered = await repo.recordPkoEvent({ sessionId: session.sessionId, actorId: operatorId, key: key(), expectedRevision: index ? revision : pitGrant.revision, requiredStaffCapability: "pit_boss", event: { eventId: randomUUID(), kind: "entry", entryId: entryIds[index], playerId: person.participantId, startingBounty: 10 } });
+      revision = entered.revision;
+    }
+    h.cookie = signSession(dealerPlayerId);
+    const context = await readDealerShadowPkoContext(session.sessionId);
+    expect(context.entries).toHaveLength(3);
+    expect(context.entries.map(entry => entry.entryId)).not.toContain(entryIds[3]);
+    expect(context.sessionPhase).toBe("pre_start");
+    const premature = { expectedRevision: revision, event: { eventId: randomUUID(), kind: "knockout" as const, eliminatedEntryId: entryIds[0], shares: [{ recipientEntryId: entryIds[1], points: 10 }] } };
+    await expect(executeDealerShadowKnockout(session.sessionId, key(), premature)).rejects.toMatchObject({ code: "SHADOW_SESSION_NOT_RUNNING" });
+    h.cookie = signSession(operatorId);
+    const started = await executeStaffShadowCommand(session.sessionId, key(), { command: "start_play", expectedRevision: revision });
+    revision = started.revision;
+    h.cookie = signSession(dealerPlayerId);
+    expect((await readDealerShadowPkoContext(session.sessionId)).sessionPhase).toBe("running");
+    const recorded = await executeDealerShadowKnockout(session.sessionId, key(), { expectedRevision: revision, event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entryIds[0], shares: [{ recipientEntryId: entryIds[1], points: 10 }] } });
+    expect(recorded.snapshot).toMatchObject({ totalBountyCreated: 40, distributedRatingPoints: 5, outstandingBounty: 35, finished: false });
+    await expect(executeDealerShadowKnockout(session.sessionId, key(), { expectedRevision: recorded.revision, event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entryIds[2], shares: [{ recipientEntryId: entryIds[3], points: 10 }] } })).rejects.toMatchObject({ code: "DEALER_KO_OUT_OF_SCOPE" });
+    h.cookie = signSession(operatorId);
+    await expect(executeDealerShadowKnockout(session.sessionId, key(), { expectedRevision: recorded.revision, event: { eventId: randomUUID(), kind: "knockout", eliminatedEntryId: entryIds[2], shares: [{ recipientEntryId: entryIds[1], points: 10 }] } })).rejects.toMatchObject({ status: 403 });
+    const finalSnapshot = await repo.readPkoLedger(session.sessionId, operatorId);
+    expect(finalSnapshot.events.filter(item => item.event.kind === "knockout")).toHaveLength(1);
+    expect(finalSnapshot.snapshot.distributedRatingPoints + finalSnapshot.snapshot.outstandingBounty).toBe(finalSnapshot.snapshot.totalBountyCreated);
+    expect(dealerGrant.grantId).toBeTruthy();
+    expect(await canonicalCounts()).toEqual(canonicalBefore);
+    h.cookie = "";
+  });
+
+  it("uses FIFO only when the prepared pool is full and keeps later arrivals behind the queue", async () => {
+    const session = await newSession();
+    let revision = session.revision;
+    const initial = await repo.readSession(session.sessionId);
+    for (const table of initial.tables.slice(1)) {
+      const closed = await repo.setTableState({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, tableId: table.id, state: "closed" });
+      revision = closed.revision;
+    }
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      const added = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision });
+      revision = added.revision;
+      ids.push(added.participantId);
+    }
+    const admissions = [];
+    for (const participantId of ids.slice(0, 11)) {
+      const admitted = await repo.admitPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, participantId });
+      revision = admitted.revision;
+      admissions.push(admitted);
+    }
+    expect(admissions.slice(0, 10).every(result => result.placement === "seated")).toBe(true);
+    expect(admissions[10]).toMatchObject({ placement: "queued", ticketKind: "waitlist", queueNumber: 11 });
+    const reopened = await repo.setTableState({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, tableId: initial.tables[1].id, state: "open" });
+    revision = reopened.revision;
+    const later = await repo.admitPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: revision, participantId: ids[11] });
+    expect(later).toMatchObject({ placement: "queued", ticketKind: "waitlist", queueNumber: 12 });
+    expect((await repo.readSession(session.sessionId)).queue.map(item => item.participantId)).toEqual(ids.slice(10));
+  });
+
+  it("serializes concurrent Front Desk admissions so a player receives only one seat and ticket event", async () => {
+    const session = await newSession();
+    const added = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: session.revision });
+    const request = { sessionId: session.sessionId, actorId, participantId: added.participantId, expectedRevision: added.revision };
+    const outcomes = await Promise.allSettled([
+      repo.admitPlayer({ ...request, key: key() }),
+      repo.admitPlayer({ ...request, key: key() }),
+    ]);
+    expect(outcomes.filter(item => item.status === "fulfilled")).toHaveLength(1);
+    const snapshot = await repo.readSession(session.sessionId);
+    expect(snapshot.participants.filter(player => player.id === added.participantId && player.state === "seated")).toHaveLength(1);
+    expect(snapshot.events.filter(event => event.command === "player_admitted")).toHaveLength(1);
+  });
+
+  it("separates pre-start admission from running admission and requires explicit blind-position confirmation", async () => {
+    const session = await newSession();
+    const added = await repo.addParticipant({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: session.revision });
+    const started = await repo.startPlay({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: added.revision });
+    expect((await repo.readSession(session.sessionId)).session.phase).toBe("running");
+    await expect(repo.admitPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: started.revision, participantId: added.participantId })).rejects.toMatchObject({ code: "RUNNING_REQUIRES_PIT_BOSS_CONFIRMATION" });
+    const table = (await repo.readSession(session.sessionId)).tables[0];
+    await expect(repo.admitRunningPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: started.revision, participantId: added.participantId, tableId: table.id, seatNumber: 1, blindPositionConfirmed: false })).rejects.toMatchObject({ code: "BLIND_POSITION_CONFIRMATION_REQUIRED" });
+    expect((await repo.readSession(session.sessionId)).participants[0]).toMatchObject({ arrivedAt: null, state: "unseated" });
+    const admitted = await repo.admitRunningPlayer({ sessionId: session.sessionId, actorId, key: key(), expectedRevision: started.revision, participantId: added.participantId, tableId: table.id, seatNumber: 1, blindPositionConfirmed: true });
+    expect(admitted).toMatchObject({ placement: "seated", ticketKind: "seat", tableNumber: 1, seatNumber: 1 });
   });
 
   it("replays exact idempotency before stale revision and rejects key reuse with another payload", async () => {
@@ -462,10 +625,17 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       new Request(url, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
     h.cookie = signSession(actorId);
     expect((await listSessions()).status).toBe(200);
-    const createdResponse = await createSessionRoute(request("http://localhost/api/admin/floor-control/shadow/sessions", "POST", { permanentTenTableNumber: 2 }, { "idempotency-key": key() }));
+    const createdResponse = await createSessionRoute(request("http://localhost/api/admin/floor-control/shadow/sessions", "POST", {
+      permanentTenTableNumber: 2,
+      preparedTableCount: 2,
+      tournamentName: "Disposable route integration tournament",
+      tournamentStartsAt: "2026-12-17T12:00:00.000Z",
+      startingStack: 50000,
+    }, { "idempotency-key": key() }));
     expect(createdResponse.status).toBe(201);
     const created = await createdResponse.json() as { sessionId: string; revision: number };
     expect((await repo.readSession(created.sessionId)).events.find(event => event.command === "create_session")?.payload).toMatchObject({ pkoScoringRulesVersion: "bounty_rebalance_v1" });
+    expect((await repo.readSession(created.sessionId)).session.preparedTableCount).toBe(2);
     const commandResponse = await commandRoute(request(`http://localhost/api/admin/floor-control/shadow/sessions/${created.sessionId}/commands`, "POST", { command: "add_participant", expectedRevision: created.revision }, { "idempotency-key": key() }), { params: Promise.resolve({ sessionId: created.sessionId }) });
     expect(commandResponse.status).toBe(200);
     expect((await commandResponse.json()).revision).toBe(2);

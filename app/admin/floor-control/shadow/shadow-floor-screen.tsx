@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ShadowPrintAgentPanel } from "./floor-print-agent-panel";
 import { ShadowStaffGrantPanel } from "./shadow-staff-grant-panel";
+import { LocalRoleSwitcher } from "./local-role-switcher";
 
 type SessionSummary = { id: string; status: string; revision: number; createdAt: string };
 type Snapshot = {
-  session: { id: string; status: string; revision: number; permanentTenTableNumber: number; createdAt: string };
+  session: { id: string; status: string; revision: number; permanentTenTableNumber: number; createdAt: string; tournamentName: string | null; tournamentStartsAt: string | null; startingStack: number; preparedTableCount: number };
   tables: Array<{ id: string; tableNumber: number; state: string; isPermanentTen: boolean; seats: Array<{ number: number; enabled: boolean; participant: { id: string; number: number; name: string } | null }> }>;
   participants: Array<{ id: string; number: number; name: string; arrivedAt: string | null; state: string; tableId: string | null; seatNumber: number | null; queueNumber: number | null }>;
   queue: Array<{ participantId: string; participantNumber: number; displayName: string; queueNumber: number; position: number }>;
@@ -19,6 +20,10 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   const [selectedId, setSelectedId] = useState("");
   const [selectedParticipant, setSelectedParticipant] = useState("");
   const [tableNumberForTen, setTableNumberForTen] = useState(1);
+  const [preparedTableCount, setPreparedTableCount] = useState(2);
+  const [tournamentName, setTournamentName] = useState("TEST · PKO — локальная приёмка");
+  const [tournamentStartsAt, setTournamentStartsAt] = useState("");
+  const [startingStack, setStartingStack] = useState(50000);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -29,7 +34,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   const [showBalance, setShowBalance] = useState(false);
   const requestVersion = useRef(0);
   const pendingMutation = useRef<{ sessionId: string; key: string; body: Record<string, unknown> } | null>(null);
-  const pendingCreation = useRef<{ key: string; body: { permanentTenTableNumber: number } } | null>(null);
+  const pendingCreation = useRef<{ key: string; body: Record<string, unknown> } | null>(null);
   const mutationInFlight = useRef(false);
   const snapshotRef = useRef<Snapshot | null>(null);
   snapshotRef.current = snapshot;
@@ -59,6 +64,11 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   }, [selectedId]);
 
   useEffect(() => {
+    const requestedSessionId = new URLSearchParams(window.location.search).get("sessionId");
+    if (requestedSessionId && initialSessions.some(session => session.id === requestedSessionId)) setSelectedId(requestedSessionId);
+  }, [initialSessions]);
+
+  useEffect(() => {
     if (selectedId) void refresh(selectedId).catch(e => { setStale(true); setError(e.message); });
   }, [selectedId, refresh]);
 
@@ -83,7 +93,13 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     mutationInFlight.current = true;
     setBusy(true); setError(""); setMessage("");
     const creation = retry && pendingCreation.current ? pendingCreation.current : {
-      key: crypto.randomUUID(), body: { permanentTenTableNumber: tableNumberForTen },
+      key: crypto.randomUUID(), body: {
+        permanentTenTableNumber: tableNumberForTen,
+        preparedTableCount,
+        tournamentName: tournamentName.trim(),
+        tournamentStartsAt: tournamentStartsAt ? new Date(tournamentStartsAt).toISOString() : null,
+        startingStack,
+      },
     };
     pendingCreation.current = creation;
     let responseStatus = 0;
@@ -197,11 +213,16 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
   if (!enabled) return <main className="mx-auto max-w-3xl p-4 sm:p-8"><p className="inline-flex rounded bg-amber-900 px-3 py-2 font-bold text-amber-100">SHADOW / TEST</p><h1 className="mt-4 text-2xl font-bold">Тестовый контроль зала</h1><p className="mt-3 rounded-xl border border-white/10 bg-zinc-900 p-4">Shadow Floor Control выключен серверной настройкой. Текущая админка работает отдельно.</p></main>;
 
   return <main className="mx-auto min-h-screen w-full max-w-[1600px] space-y-4 p-3 pb-12 text-zinc-100 sm:p-6">
+    <LocalRoleSwitcher current="admin" />
     <header style={{ display: "flex", flexWrap: "wrap", minWidth: 0 }} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-zinc-950 p-4">
       <div><p className="inline-flex rounded bg-amber-800 px-2 py-1 text-xs font-black tracking-wider">TEST · SHADOW</p><h1 className="mt-2 text-xl font-bold sm:text-2xl">Тестовый контроль зала</h1><p className="text-sm text-zinc-400">Изолированные синтетические данные · не видны игрокам</p></div>
-      <div className="flex flex-wrap items-center gap-2"><a href="/admin/floor-control/shadow/staff" className="min-h-11 rounded-lg border border-sky-500/40 px-3 py-2 text-sm">Операционный интерфейс персонала</a>
-        <label className="text-sm">Постоянный стол на 10 мест <select className="ml-2 rounded bg-zinc-800 p-2" value={tableNumberForTen} onChange={e => setTableNumberForTen(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select></label>
-        <button disabled={requestBlocked} onClick={() => void createSession()} className="min-h-11 rounded-lg bg-amber-500 px-4 font-bold text-black disabled:opacity-50">Новая тестовая сессия</button>
+      <div className="grid w-full gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <a href="/admin/floor-control/shadow/staff" className="min-h-10 self-end rounded-lg border border-sky-500/40 px-3 py-2 text-sm">Операционный интерфейс персонала</a>
+        <label className="text-xs">Название synthetic PKO<input value={tournamentName} maxLength={120} onChange={e => setTournamentName(e.target.value)} className="mt-1 min-h-10 w-full rounded bg-zinc-800 px-2 text-sm"/></label>
+        <label className="text-xs">Дата и время теста<input type="datetime-local" value={tournamentStartsAt} onChange={e => setTournamentStartsAt(e.target.value)} className="mt-1 min-h-10 w-full rounded bg-zinc-800 px-2 text-sm"/></label>
+        <label className="text-xs">Подготовить столов<select className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2 text-sm" value={preparedTableCount} onChange={e => setPreparedTableCount(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n} value={n}>{n} из 5 в зале</option>)}</select></label>
+        <div className="grid grid-cols-2 gap-2"><label className="text-xs">10-местный стол<select className="mt-1 min-h-10 w-full rounded bg-zinc-800 p-2 text-sm" value={tableNumberForTen} onChange={e => setTableNumberForTen(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n} value={n}>{n}</option>)}</select></label><label className="text-xs">Стартовый стек<input type="number" min="0" max="1000000000" value={startingStack} onChange={e => setStartingStack(Number(e.target.value))} className="mt-1 min-h-10 w-full rounded bg-zinc-800 px-2 text-sm"/></label><button disabled={requestBlocked || !tournamentName.trim()} onClick={() => void createSession()} className="col-span-2 min-h-11 rounded-lg bg-amber-500 px-3 font-bold text-black disabled:opacity-50">Новая synthetic-сессия</button></div>
+        <p className="text-xs text-zinc-400 sm:col-span-2 lg:col-span-5">Пять столов — физическая ёмкость этой тестовой схемы. Только выбранное число участвует в первичной посадке; остальные остаются закрытыми до явного включения Pit Boss. Уже посаженных игроков система не перемещает.</p>
       </div>
     </header>
 
@@ -224,6 +245,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     {error && <p role="alert" className="rounded-lg border border-red-700 bg-red-950 p-3 text-red-200">{error}</p>}
 
     {snapshot && <>
+      <section className="rounded border border-white/10 bg-zinc-900 p-3 text-sm"><b>{snapshot.session.tournamentName ?? "Название не задано"}</b><span className="ml-2 text-zinc-400">Начало: {snapshot.session.tournamentStartsAt ? new Date(snapshot.session.tournamentStartsAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) : "не задано"} · Подготовлено столов: {snapshot.tables.filter(table => table.state === "open").length}</span></section>
       <ShadowPrintAgentPanel snapshot={snapshot} />
       <ShadowStaffGrantPanel sessionId={snapshot.session.id} revision={snapshot.session.revision} tables={snapshot.tables.map(({ id, tableNumber }) => ({ id, tableNumber }))} />
       <section aria-label="Сводка тестового зала" className="grid grid-cols-2 gap-2 sm:grid-cols-4">

@@ -7,12 +7,26 @@ import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { formatFloorTicket } from "../lib/floor-print-ticket.mjs";
+import { floorTicketDataUrl, renderFloorTicketPng } from "../lib/floor-print-ticket-image.mjs";
 
 const VERSION = 2;
-const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
+const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:3034", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
 const DEFAULT_STATE_DIR = path.join(os.homedir(), ".reraise-floor-print-agent");
 
-const initialState = () => ({ version: VERSION, token: null, jobs: [], template: { widthMm: 80, heightMm: 112 } });
+const initialState = () => ({ version: VERSION, token: null, jobs: [], template: { widthMm: 80, heightMm: 120, mediaMode: "label" } });
+
+async function prepareJob(input, template) {
+  const png = await renderFloorTicketPng(input.ticket, template);
+  return {
+    ...input,
+    text: makeTicketText(input.ticket),
+    pngBase64: png.toString("base64"),
+    previewDataUrl: floorTicketDataUrl(png),
+    status: "queued",
+    createdAt: new Date().toISOString(),
+    template: { ...template },
+  };
+}
 
 export function makeStableJobId({ sessionId, eventSequence, kind }) {
   if (!sessionId || !Number.isInteger(eventSequence) || eventSequence < 1 || !["waitlist", "seat"].includes(kind)) throw new Error("Некорректная идентичность печатного задания");
@@ -40,7 +54,7 @@ async function run(command, args, { input, timeoutMs = 12_000, env } = {}) {
     child.stderr.on("data", chunk => { stderr += chunk; });
     child.on("error", error => { clearTimeout(timer); reject(error); });
     child.on("close", code => { clearTimeout(timer); if (code === 0) resolve({ stdout, stderr }); else reject(Object.assign(new Error((stderr || stdout || `Код ${code}`).trim()), { exitCode: code })); });
-    if (input !== undefined) { child.stdin.end(input, "utf8"); }
+    if (input !== undefined) { child.stdin.end(Buffer.isBuffer(input) ? input : String(input), Buffer.isBuffer(input) ? undefined : "utf8"); }
   });
 }
 
@@ -56,8 +70,12 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
       }
       const { stdout } = await runCommand("lpstat", ["-p"]);
       const base = stdout.split(/\r?\n/).flatMap(line => {
-        const match = line.match(/^printer (.+?) is (.+?)(?:\.|$)/i);
-        return match ? [{ name: match[1], status: /disabled|not responding/i.test(match[2]) ? "disconnected" : /paper|media/i.test(match[2]) ? "paper_out" : "ready" }] : [];
+        const english = line.match(/^printer (.+?) is (.+?)(?:\.|$)/i);
+        const russian = line.match(/^принтер\s+(.+?)\s+(свободен|не отвечает|отключ[её]н|не подключ[её]н)(?:\.|$)/i);
+        const match = english ?? russian;
+        if (!match) return [];
+        const state = match[2].toLowerCase();
+        return [{ name: match[1], status: /disabled|not responding|offline|не отвечает|отключ|не подключ/i.test(state) ? "disconnected" : /paper|media|бумаг/i.test(state) ? "paper_out" : "ready" }];
       });
       return Promise.all(base.map(async printer => {
         if (printer.status !== "ready") return printer;
@@ -69,7 +87,7 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
         return printer;
       }));
     },
-    async submit({ printer, text, template }) {
+    async submit({ printer, text, png, template }) {
       if (platform === "win32") {
         const script = [
           "$ErrorActionPreference='Stop';",
@@ -87,9 +105,29 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
         await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { input: text, env: { FLOOR_PRINT_PRINTER: printer, FLOOR_PRINT_WIDTH_MM: String(template.widthMm), FLOOR_PRINT_HEIGHT_MM: String(template.heightMm) } });
         return { mode: "spooler_submitted", details: "Передано системному spooler Windows; физическая печать не подтверждена" };
       }
-      const printerArg = printer;
-      await runCommand("lp", ["-d", printerArg, "-o", `media=Custom.${template.widthMm}x${template.heightMm}mm`, "-o", "fit-to-page", "-t", "RERAISE synthetic ticket", "-"], { input: text });
-      return { mode: "spooler_submitted", details: "Передано CUPS; физическая печать не подтверждена" };
+      const options = [
+        "-d", printer,
+        "-o", `media=Custom.${template.widthMm}x${template.heightMm}mm`,
+        "-o", "Resolution=203dpi",
+        "-o", "MediaMethod=Direct",
+        "-o", `PaperType=${template.mediaMode === "continuous" ? "Continue" : "LabelGaps"}`,
+        ...(template.mediaMode === "continuous" ? ["-o", "PrintSpeed=3", "-o", "Darkness=10"] : ["-o", "GapsHeight=3"]),
+        "-o", "PostAction=TearOff",
+        "-o", "copies=1",
+        "-o", "fit-to-page",
+        "-o", "document-format=image/png",
+        "-t", "RERAISE synthetic ticket",
+        "-",
+      ];
+      const { stdout } = await runCommand("lp", options, { input: png });
+      const spoolerJobId = stdout.match(/request id is\s+([^\s(]+)/i)?.[1] ?? stdout.match(/(?:задание|запрос)\s+(?:печати\s+)?(?:создано|принято)\s*[:#]?\s*([^\s(]+)/i)?.[1] ?? null;
+      return {
+        mode: "spooler_submitted",
+        ...(spoolerJobId ? { spoolerJobId } : {}),
+        details: spoolerJobId
+          ? `CUPS принял задание ${spoolerJobId}; подтверждение физического выхода не получено. Непрерывная лента: отрыв вручную.`
+          : "CUPS принял задание, но его ID не распознан; физический выход не подтверждён. Непрерывная лента: отрыв вручную.",
+      };
     },
   };
 }
@@ -134,6 +172,8 @@ export async function createPrintAgent({
   state.jobs = Array.isArray(state.jobs) ? state.jobs : [];
   state.version = VERSION;
   state.instanceId = instanceId;
+  if (!state.template || typeof state.template !== "object") state.template = initialState().template;
+  if (state.template.mediaMode !== "continuous" && state.template.mediaMode !== "label") state.template.mediaMode = "label";
   if (state.token && !state.tokenExpiresAt) state.tokenExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
   if (state.tokenExpiresAt && state.tokenExpiresAt <= Date.now()) { state.token = null; state.tokenExpiresAt = null; }
   let queue = Promise.resolve();
@@ -197,13 +237,17 @@ export async function createPrintAgent({
       if (req.method === "GET" && url.pathname === "/api/jobs") return send(res, 200, { jobs: state.jobs.slice(-100), template: state.template, mode }, origin);
       if (req.method === "POST" && url.pathname === "/api/template") {
         const input = await body(req);
-        if (!Number.isFinite(input.widthMm) || !Number.isFinite(input.heightMm) || input.widthMm < 30 || input.widthMm > 120 || input.heightMm < 40 || input.heightMm > 300) return send(res, 400, { error: "Размер билета должен быть: ширина 30–120 мм, высота 40–300 мм" }, origin);
-        state.template = { widthMm: Math.round(input.widthMm), heightMm: Math.round(input.heightMm) };
+        const mediaMode = input.mediaMode === "continuous" ? "continuous" : input.mediaMode === "label" || input.mediaMode === undefined ? "label" : null;
+        const maxWidth = mediaMode === "continuous" ? 81 : 120;
+        const minHeight = mediaMode === "continuous" ? 60 : 40;
+        const maxHeight = mediaMode === "continuous" ? 80 : 300;
+        if (!mediaMode || !Number.isFinite(input.widthMm) || !Number.isFinite(input.heightMm) || input.widthMm < 30 || input.widthMm > maxWidth || input.heightMm < minHeight || input.heightMm > maxHeight) return send(res, 400, { error: mediaMode === "continuous" ? "Для непрерывной ленты задайте ширину до 81 мм и длину билета 60–80 мм" : "Размер этикетки должен быть: ширина 30–120 мм, высота 40–300 мм" }, origin);
+        state.template = { widthMm: Math.round(input.widthMm), heightMm: Math.round(input.heightMm), mediaMode };
         await persist(); return send(res, 200, { template: state.template }, origin);
       }
       if (req.method === "POST" && url.pathname === "/api/test-ticket") {
-        const ticket = { tournamentName: "Тест принтера · SHADOW", nickname: "СИНТЕТИЧЕСКИЙ ИГРОК", ticketNumber: `TEST-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`, startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8 };
-        const job = { id: `test:${randomUUID()}`, kind: "seat", ticket, payloadHash: JSON.stringify(ticket), text: makeTicketText(ticket), status: "queued", createdAt: new Date().toISOString(), template: state.template };
+        const ticket = { tournamentName: "Floor Control · PKO", nickname: "TEST Player 001", ticketNumber: "TEST-CONTINUOUS-001", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8, testLabel: true, issuedAt: new Date().toISOString() };
+        const job = await prepareJob({ id: `test:${randomUUID()}`, kind: "seat", ticket, payloadHash: JSON.stringify(ticket) }, state.template);
         state.jobs.push(job); await persist(); return send(res, 201, { job }, origin);
       }
       if (req.method === "POST" && url.pathname === "/api/jobs") {
@@ -214,7 +258,7 @@ export async function createPrintAgent({
         const existing = state.jobs.find(job => job.id === input.id);
         const payloadHash = JSON.stringify({ kind: input.kind, ticket: input.ticket });
         if (existing) return existing.payloadHash === payloadHash ? send(res, 200, { job: existing, duplicate: true }, origin) : send(res, 409, { error: "Идентификатор задания уже используется с другим содержимым" }, origin);
-        const job = { id: input.id, kind: input.kind, ticket: input.ticket, payloadHash, text: makeTicketText(input.ticket), status: "queued", createdAt: new Date().toISOString(), template: state.template };
+        const job = await prepareJob({ id: input.id, kind: input.kind, ticket: input.ticket, payloadHash }, state.template);
         state.jobs.push(job); await persist(); return send(res, 201, { job, duplicate: false }, origin);
       }
       const jobMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/(print|reprint|resolve-no-reprint|confirm-physical)$/);
@@ -249,8 +293,11 @@ export async function createPrintAgent({
           if (mode === "simulation") { job.status = "simulated"; job.printer = printer.name; job.submittedAt = new Date().toISOString(); job.message = "Симуляция: физической печати не было"; await persist(); return send(res, 200, { job }, origin); }
           job.status = "submitting"; job.printer = printer.name; job.submittedAt = new Date().toISOString(); await persist();
           submitStarted = true;
-          const submitted = await adapter.submit({ printer: printer.name, text: job.text, template: job.template });
-          job.status = submitted.mode; job.message = submitted.details; await persist(); return send(res, 200, { job }, origin);
+          const submitted = await adapter.submit({ printer: printer.name, text: job.text, png: Buffer.from(job.pngBase64, "base64"), template: job.template });
+          job.status = submitted.mode;
+          if (submitted.spoolerJobId) job.spoolerJobId = submitted.spoolerJobId;
+          job.message = submitted.details;
+          await persist(); return send(res, 200, { job }, origin);
         } catch (error) {
           job.status = submitStarted ? "uncertain" : "failed_safe_retry";
           job.message = submitStarted

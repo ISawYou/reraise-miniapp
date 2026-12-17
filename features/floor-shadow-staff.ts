@@ -24,11 +24,11 @@ export async function readStaffShadowSession(sessionId: string) {
   return postgresShadowFloorRepository.readStaffSession(sessionId, actor.id);
 }
 
-export async function executeStaffShadowCommand(sessionId: string, key: string, input: { command: string; expectedRevision: number; participantId?: string; participantA?: string; participantB?: string; tableId?: string; seatNumber?: number; state?: "open" | "closed"; enabled?: boolean }) {
+export async function executeStaffShadowCommand(sessionId: string, key: string, input: { command: string; expectedRevision: number; participantId?: string; participantA?: string; participantB?: string; tableId?: string; seatNumber?: number; blindPositionConfirmed?: boolean; state?: "open" | "closed"; enabled?: boolean; moves?: Array<{ participantId: string; tableId: string; seatNumber: number }> }) {
   const actor = await assertServerActorRole(["operator"]);
   enabled();
-  const frontDesk = new Set(["simulate_arrival", "queue_participant", "seat_participant", "seat_next"]);
-  const pitBoss = new Set(["move_participant", "swap_participants", "release_seat", "add_table", "set_table_state", "set_tenth_seat"]);
+  const frontDesk = new Set(["admit_player", "simulate_arrival", "queue_participant", "seat_participant"]);
+  const pitBoss = new Set(["admit_running_player", "start_play", "seat_next", "move_participant", "swap_participants", "batch_move_plan", "release_seat", "add_table", "set_table_state", "set_tenth_seat"]);
   const capability = frontDesk.has(input.command) ? "front_desk" : pitBoss.has(input.command) ? "pit_boss" : null;
   if (!capability) throw new ShadowFloorError("Эта команда недоступна Front Desk/Pit Boss", 403);
   return postgresShadowFloorRepository.executeStaffMutation({ ...input, sessionId, actorId: actor.id, key, requiredStaffCapability: capability });
@@ -98,4 +98,24 @@ export async function readDealerShadowTable(sessionId: string) {
   const [dealer] = await db.select({ isActive: dealerProfiles.isActive }).from(dealerProfiles).where(and(eq(dealerProfiles.playerId, actor.id), eq(dealerProfiles.isActive, true))).limit(1);
   if (!dealer) throw new ShadowFloorError("Нет активного профиля дилера", 403);
   return postgresShadowFloorRepository.readDealerTable(sessionId, actor.id);
+}
+
+export async function readDealerShadowPkoContext(sessionId: string) {
+  const actor = await resolveCurrentServerActor();
+  if (!actor || actor.is_blocked) throw new ShadowFloorError("Нужна авторизация дилера", 401);
+  enabled();
+  const [dealer] = await db.select({ isActive: dealerProfiles.isActive }).from(dealerProfiles)
+    .where(and(eq(dealerProfiles.playerId, actor.id), eq(dealerProfiles.isActive, true))).limit(1);
+  if (!dealer) throw new ShadowFloorError("Нет активного профиля дилера", 403);
+  return postgresShadowFloorRepository.readDealerPkoContext(sessionId, actor.id);
+}
+
+export async function executeDealerShadowKnockout(sessionId: string, key: string, input: { expectedRevision: number; event: unknown }) {
+  const actor = await resolveCurrentServerActor();
+  if (!actor || actor.is_blocked) throw new ShadowFloorError("Нужна авторизация дилера", 401);
+  enabled();
+  const [dealer] = await db.select({ isActive: dealerProfiles.isActive }).from(dealerProfiles)
+    .where(and(eq(dealerProfiles.playerId, actor.id), eq(dealerProfiles.isActive, true))).limit(1);
+  if (!dealer) throw new ShadowFloorError("Нет активного профиля дилера", 403);
+  return postgresShadowFloorRepository.recordDealerPkoKnockout({ sessionId, actorId: actor.id, key, expectedRevision: input.expectedRevision, event: input.event });
 }
