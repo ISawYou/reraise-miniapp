@@ -1,0 +1,1416 @@
+{
+  "events": [
+    {
+      "kind": "entry",
+      "entryId": "entry_001",
+      "eventId": "event_001",
+      "playerId": "player_001",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_002",
+      "eventId": "event_002",
+      "playerId": "player_002",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_003",
+      "eventId": "event_003",
+      "playerId": "player_003",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_004",
+      "eventId": "event_004",
+      "playerId": "player_004",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_005",
+      "eventId": "event_005",
+      "playerId": "player_005",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_006",
+      "eventId": "event_006",
+      "playerId": "player_006",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_007",
+      "eventId": "event_007",
+      "playerId": "player_007",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_008",
+      "eventId": "event_008",
+      "playerId": "player_008",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_009",
+      "eventId": "event_009",
+      "playerId": "player_009",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_010",
+      "eventId": "event_010",
+      "playerId": "player_010",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_011",
+      "eventId": "event_011",
+      "playerId": "player_011",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_012",
+      "eventId": "event_012",
+      "playerId": "player_012",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_013",
+      "eventId": "event_013",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_014",
+      "eventId": "event_014",
+      "playerId": "player_014",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_015",
+      "eventId": "event_015",
+      "playerId": "player_015",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_016",
+      "eventId": "event_016",
+      "playerId": "player_016",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_010"
+        }
+      ],
+      "eventId": "event_017",
+      "eliminatedEntryId": "entry_015"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_017",
+      "eventId": "event_018",
+      "playerId": "player_017",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_010"
+        }
+      ],
+      "eventId": "event_019",
+      "eliminatedEntryId": "entry_017"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_018",
+      "eventId": "event_020",
+      "playerId": "player_015",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_019",
+      "eventId": "event_021",
+      "playerId": "player_017",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_020",
+      "eventId": "event_022",
+      "playerId": "player_018",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_021",
+      "eventId": "event_023",
+      "playerId": "player_019",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_022",
+      "eventId": "event_024",
+      "playerId": "player_020",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_023",
+      "eventId": "event_025",
+      "playerId": "player_021",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_005"
+        }
+      ],
+      "eventId": "event_026",
+      "eliminatedEntryId": "entry_011"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_024",
+      "eventId": "event_027",
+      "playerId": "player_011",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_024"
+        }
+      ],
+      "eventId": "event_028",
+      "eliminatedEntryId": "entry_013"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_025",
+      "eventId": "event_029",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_026",
+      "eventId": "event_030",
+      "playerId": "player_022",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_027",
+      "eventId": "event_031",
+      "playerId": "player_023",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_006"
+        }
+      ],
+      "eventId": "event_032",
+      "eliminatedEntryId": "entry_022"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_028",
+      "eventId": "event_033",
+      "playerId": "player_020",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_029",
+      "eventId": "event_034",
+      "playerId": "player_024",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_030",
+      "eventId": "event_035",
+      "playerId": "player_025",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_031",
+      "eventId": "event_036",
+      "playerId": "player_026",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_004"
+        }
+      ],
+      "eventId": "event_037",
+      "eliminatedEntryId": "entry_014"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_032",
+      "eventId": "event_038",
+      "playerId": "player_027",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_033",
+      "eventId": "event_039",
+      "playerId": "player_028",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_034",
+      "eventId": "event_040",
+      "playerId": "player_029",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_035",
+      "eventId": "event_041",
+      "playerId": "player_030",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_010"
+        }
+      ],
+      "eventId": "event_042",
+      "eliminatedEntryId": "entry_029"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_036",
+      "eventId": "event_043",
+      "playerId": "player_024",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_037",
+      "eventId": "event_044",
+      "playerId": "player_031",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_036"
+        }
+      ],
+      "eventId": "event_045",
+      "eliminatedEntryId": "entry_019"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_038",
+      "eventId": "event_046",
+      "playerId": "player_017",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_036"
+        }
+      ],
+      "eventId": "event_047",
+      "eliminatedEntryId": "entry_004"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_039",
+      "eventId": "event_048",
+      "playerId": "player_004",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_007"
+        }
+      ],
+      "eventId": "event_049",
+      "eliminatedEntryId": "entry_021"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_040",
+      "eventId": "event_050",
+      "playerId": "player_019",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_030"
+        }
+      ],
+      "eventId": "event_051",
+      "eliminatedEntryId": "entry_038"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_037"
+        }
+      ],
+      "eventId": "event_052",
+      "eliminatedEntryId": "entry_035"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_041",
+      "eventId": "event_053",
+      "playerId": "player_030",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_042",
+      "eventId": "event_054",
+      "playerId": "player_032",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_040"
+        }
+      ],
+      "eventId": "event_055",
+      "eliminatedEntryId": "entry_026"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_043",
+      "eventId": "event_056",
+      "playerId": "player_022",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_044",
+      "eventId": "event_057",
+      "playerId": "player_033",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_002"
+        }
+      ],
+      "eventId": "event_058",
+      "eliminatedEntryId": "entry_025"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_045",
+      "eventId": "event_059",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_002"
+        }
+      ],
+      "eventId": "event_060",
+      "eliminatedEntryId": "entry_033"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_046",
+      "eventId": "event_061",
+      "playerId": "player_028",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_030"
+        }
+      ],
+      "eventId": "event_062",
+      "eliminatedEntryId": "entry_003"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_047",
+      "eventId": "event_063",
+      "playerId": "player_003",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_030"
+        }
+      ],
+      "eventId": "event_064",
+      "eliminatedEntryId": "entry_027"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_048",
+      "eventId": "event_065",
+      "playerId": "player_023",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_036"
+        }
+      ],
+      "eventId": "event_066",
+      "eliminatedEntryId": "entry_032"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_049",
+      "eventId": "event_067",
+      "playerId": "player_027",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_016"
+        }
+      ],
+      "eventId": "event_068",
+      "eliminatedEntryId": "entry_045"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_050",
+      "eventId": "event_069",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 20,
+          "recipientEntryId": "entry_016"
+        }
+      ],
+      "eventId": "event_070",
+      "eliminatedEntryId": "entry_002"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_051",
+      "eventId": "event_071",
+      "playerId": "player_002",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_024"
+        }
+      ],
+      "eventId": "event_072",
+      "eliminatedEntryId": "entry_012"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_052",
+      "eventId": "event_073",
+      "playerId": "player_012",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_053",
+      "eventId": "event_074",
+      "playerId": "player_017",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_075",
+      "eliminatedEntryId": "entry_050"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_046"
+        }
+      ],
+      "eventId": "event_076",
+      "eliminatedEntryId": "entry_051"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_046"
+        }
+      ],
+      "eventId": "event_077",
+      "eliminatedEntryId": "entry_052"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_054",
+      "eventId": "event_078",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_034"
+        }
+      ],
+      "eventId": "event_079",
+      "eliminatedEntryId": "entry_048"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_034"
+        }
+      ],
+      "eventId": "event_080",
+      "eliminatedEntryId": "entry_037"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_055",
+      "eventId": "event_081",
+      "playerId": "player_031",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_046"
+        }
+      ],
+      "eventId": "event_082",
+      "eliminatedEntryId": "entry_054"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_056",
+      "eventId": "event_083",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_023"
+        }
+      ],
+      "eventId": "event_084",
+      "eliminatedEntryId": "entry_042"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_057",
+      "eventId": "event_085",
+      "playerId": "player_032",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_024"
+        }
+      ],
+      "eventId": "event_086",
+      "eliminatedEntryId": "entry_056"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_058",
+      "eventId": "event_087",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 25,
+          "recipientEntryId": "entry_036"
+        }
+      ],
+      "eventId": "event_088",
+      "eliminatedEntryId": "entry_010"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_058"
+        }
+      ],
+      "eventId": "event_089",
+      "eliminatedEntryId": "entry_057"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_059",
+      "eventId": "event_090",
+      "playerId": "player_032",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_060",
+      "eventId": "event_091",
+      "playerId": "player_034",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_009"
+        }
+      ],
+      "eventId": "event_092",
+      "eliminatedEntryId": "entry_039"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_046"
+        }
+      ],
+      "eventId": "event_093",
+      "eliminatedEntryId": "entry_058"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_061",
+      "eventId": "event_094",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_049"
+        }
+      ],
+      "eventId": "event_095",
+      "eliminatedEntryId": "entry_009"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_062",
+      "eventId": "event_096",
+      "playerId": "player_009",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_097",
+      "eliminatedEntryId": "entry_061"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_063",
+      "eventId": "event_098",
+      "playerId": "player_013",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_049"
+        }
+      ],
+      "eventId": "event_099",
+      "eliminatedEntryId": "entry_060"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_064",
+      "eventId": "event_100",
+      "playerId": "player_034",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_047"
+        }
+      ],
+      "eventId": "event_101",
+      "eliminatedEntryId": "entry_041"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_065",
+      "eventId": "event_102",
+      "playerId": "player_030",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_040"
+        }
+      ],
+      "eventId": "event_103",
+      "eliminatedEntryId": "entry_053"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_066",
+      "eventId": "event_104",
+      "playerId": "player_017",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_005"
+        }
+      ],
+      "eventId": "event_105",
+      "eliminatedEntryId": "entry_065"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_067",
+      "eventId": "event_106",
+      "playerId": "player_030",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_068",
+      "eventId": "event_107",
+      "playerId": "player_035",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_005"
+        }
+      ],
+      "eventId": "event_108",
+      "eliminatedEntryId": "entry_047"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_049"
+        }
+      ],
+      "eventId": "event_109",
+      "eliminatedEntryId": "entry_031"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_069",
+      "eventId": "event_110",
+      "playerId": "player_026",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 20,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_111",
+      "eliminatedEntryId": "entry_040"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_070",
+      "eventId": "event_112",
+      "playerId": "player_019",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 33,
+          "recipientEntryId": "entry_024"
+        }
+      ],
+      "eventId": "event_113",
+      "eliminatedEntryId": "entry_046"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_071",
+      "eventId": "event_114",
+      "playerId": "player_028",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_018"
+        }
+      ],
+      "eventId": "event_115",
+      "eliminatedEntryId": "entry_020"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_072",
+      "eventId": "event_116",
+      "playerId": "player_018",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_001"
+        }
+      ],
+      "eventId": "event_117",
+      "eliminatedEntryId": "entry_068"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_073",
+      "eventId": "event_118",
+      "playerId": "player_035",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_049"
+        }
+      ],
+      "eventId": "event_119",
+      "eliminatedEntryId": "entry_062"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_074",
+      "eventId": "event_120",
+      "playerId": "player_009",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_059"
+        }
+      ],
+      "eventId": "event_121",
+      "eliminatedEntryId": "entry_070"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_075",
+      "eventId": "event_122",
+      "playerId": "player_019",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 25,
+          "recipientEntryId": "entry_067"
+        }
+      ],
+      "eventId": "event_123",
+      "eliminatedEntryId": "entry_030"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_076",
+      "eventId": "event_124",
+      "playerId": "player_025",
+      "startingBounty": 10
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_077",
+      "eventId": "event_125",
+      "playerId": "player_036",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_018"
+        }
+      ],
+      "eventId": "event_126",
+      "eliminatedEntryId": "entry_006"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_078",
+      "eventId": "event_127",
+      "playerId": "player_006",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_073"
+        }
+      ],
+      "eventId": "event_128",
+      "eliminatedEntryId": "entry_069"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_129",
+      "eliminatedEntryId": "entry_076"
+    },
+    {
+      "kind": "entry",
+      "entryId": "entry_079",
+      "eventId": "event_130",
+      "playerId": "player_010",
+      "startingBounty": 10
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 23,
+          "recipientEntryId": "entry_064"
+        }
+      ],
+      "eventId": "event_131",
+      "eliminatedEntryId": "entry_018"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_016"
+        }
+      ],
+      "eventId": "event_132",
+      "eliminatedEntryId": "entry_023"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_133",
+      "eliminatedEntryId": "entry_075"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_134",
+      "eliminatedEntryId": "entry_077"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_135",
+      "eliminatedEntryId": "entry_074"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 33,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_136",
+      "eliminatedEntryId": "entry_049"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_137",
+      "eliminatedEntryId": "entry_079"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_138",
+      "eliminatedEntryId": "entry_071"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_139",
+      "eliminatedEntryId": "entry_008"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_140",
+      "eliminatedEntryId": "entry_073"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 41,
+          "recipientEntryId": "entry_044"
+        }
+      ],
+      "eventId": "event_141",
+      "eliminatedEntryId": "entry_036"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_064"
+        }
+      ],
+      "eventId": "event_142",
+      "eliminatedEntryId": "entry_043"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 86,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_143",
+      "eliminatedEntryId": "entry_044"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 23,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_144",
+      "eliminatedEntryId": "entry_067"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_028"
+        }
+      ],
+      "eventId": "event_145",
+      "eliminatedEntryId": "entry_078"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_146",
+      "eliminatedEntryId": "entry_066"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 33,
+          "recipientEntryId": "entry_034"
+        }
+      ],
+      "eventId": "event_147",
+      "eliminatedEntryId": "entry_016"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 42,
+          "recipientEntryId": "entry_005"
+        }
+      ],
+      "eventId": "event_148",
+      "eliminatedEntryId": "entry_024"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_149",
+      "eliminatedEntryId": "entry_001"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_150",
+      "eliminatedEntryId": "entry_059"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_151",
+      "eliminatedEntryId": "entry_028"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 49,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_152",
+      "eliminatedEntryId": "entry_005"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 27,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_153",
+      "eliminatedEntryId": "entry_064"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 10,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_154",
+      "eliminatedEntryId": "entry_072"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 40,
+          "recipientEntryId": "entry_063"
+        }
+      ],
+      "eventId": "event_155",
+      "eliminatedEntryId": "entry_034"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 15,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_156",
+      "eliminatedEntryId": "entry_007"
+    },
+    {
+      "kind": "knockout",
+      "shares": [
+        {
+          "points": 133,
+          "recipientEntryId": "entry_055"
+        }
+      ],
+      "eventId": "event_157",
+      "eliminatedEntryId": "entry_063"
+    }
+  ],
+  "revision": 157
+}

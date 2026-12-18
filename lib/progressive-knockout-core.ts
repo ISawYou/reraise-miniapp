@@ -22,7 +22,11 @@ export type PkoEvent =
   | { eventId: string; kind: "knockout"; eliminatedEntryId: string; shares: readonly { recipientEntryId: string; points: number }[] }
   | { eventId: string; kind: "finish"; winnerEntryId: string }
   | { eventId: string; kind: "void_knockout"; targetEventId: string }
-  | { eventId: string; kind: "void_finish"; targetEventId: string };
+  | { eventId: string; kind: "void_finish"; targetEventId: string }
+  | { eventId: string; kind: "correct_knockouts"; reason: string; corrections: readonly {
+      targetEventId: string;
+      shares: readonly { recipientEntryId: string; points: number }[];
+    }[] };
 
 export type PkoPlayerTotals = {
   playerId: string;
@@ -74,6 +78,7 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
   const seen = new Map<string, PkoEvent>();
   const voided = new Set<string>();
   const voidedFinishes = new Set<string>();
+  const correctedKnockouts = new Map<string, readonly { recipientEntryId: string; points: number }[]>();
 
   for (const event of events) {
     nonemptyId(event.eventId, "eventId");
@@ -92,7 +97,19 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
       if (voidedFinishes.has(event.targetEventId)) throw new PkoAccountingError("Finish already voided");
       voidedFinishes.add(event.targetEventId);
     }
+    if (event.kind === "correct_knockouts") {
+      for (const correction of event.corrections) {
+        const target = seen.get(correction.targetEventId);
+        if (!target || target.kind !== "knockout") throw new PkoAccountingError("Can correct only an earlier knockout event");
+        if (voided.has(correction.targetEventId)) throw new PkoAccountingError("Cannot correct a voided knockout");
+        if (correctedKnockouts.has(correction.targetEventId)) throw new PkoAccountingError("Knockout already corrected");
+        correctedKnockouts.set(correction.targetEventId, correction.shares);
+      }
+    }
     seen.set(event.eventId, event);
+  }
+  if ([...correctedKnockouts.keys()].some(targetId => voided.has(targetId))) {
+    throw new PkoAccountingError("Cannot correct a voided knockout");
   }
 
   const entries = new Map<string, PkoEntry>();
@@ -101,7 +118,7 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
 
   for (const event of events) {
     if (finished) throw new PkoAccountingError("No events allowed after tournament finish");
-    if (event.kind === "void_knockout" || event.kind === "void_finish") continue;
+    if (event.kind === "void_knockout" || event.kind === "void_finish" || event.kind === "correct_knockouts") continue;
     if (event.kind === "finish" && voidedFinishes.has(event.eventId)) continue;
     if (event.kind === "knockout" && voided.has(event.eventId)) continue;
 
@@ -123,13 +140,14 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
     }
 
     if (event.kind === "knockout") {
+      const shares = correctedKnockouts.get(event.eventId) ?? event.shares;
       nonemptyId(event.eliminatedEntryId, "eliminatedEntryId");
       const eliminated = entries.get(event.eliminatedEntryId);
       if (!eliminated || eliminated.status !== "active") throw new PkoAccountingError("Eliminated entry is not active");
-      if (!Array.isArray(event.shares) || event.shares.length === 0) throw new PkoAccountingError("Explicit KO shares required");
+      if (!Array.isArray(shares) || shares.length === 0) throw new PkoAccountingError("Explicit KO shares required");
       const recipients = new Set<string>();
       let shareTotal = 0;
-      for (const share of event.shares) {
+      for (const share of shares) {
         nonemptyId(share.recipientEntryId, "recipientEntryId");
         safePositiveInteger(share.points, "KO share");
         if (share.recipientEntryId === eliminated.entryId || recipients.has(share.recipientEntryId)) {
@@ -141,7 +159,7 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
         shareTotal = safeSum(shareTotal, share.points);
       }
       if (shareTotal !== eliminated.bounty) throw new PkoAccountingError("KO shares must exactly equal eliminated bounty");
-      for (const share of event.shares) {
+      for (const share of shares) {
         const recipient = entries.get(share.recipientEntryId)!;
         const split = splitPkoBounty(share.points);
         recipient.earnedKoPoints = safeSum(recipient.earnedKoPoints, split.earnedPoints);
@@ -187,6 +205,80 @@ export function replayPkoEvents(events: readonly PkoEvent[]): PkoSnapshot {
     voidedKnockoutIds: [...voided], voidedFinishIds: [...voidedFinishes],
   };
 }
+
+/** Use only after replayPkoEvents has validated the full event stream. */
+export function effectivePkoEvents(events: readonly PkoEvent[]): PkoEvent[] {
+  const corrections = new Map<string, readonly { recipientEntryId: string; points: number }[]>();
+  for (const event of events) if (event.kind === "correct_knockouts") {
+    for (const correction of event.corrections) corrections.set(correction.targetEventId, correction.shares);
+  }
+  return events.map(event => event.kind === "knockout" && corrections.has(event.eventId)
+    ? { ...event, shares: corrections.get(event.eventId)! }
+    : event);
+}
+
+/**
+ * Build one atomic correction event and replay every later KO. For dependent
+ * single-recipient KOs this recalculates the total share from the corrected
+ * eliminated-entry bounty while preserving the original recipient. A split
+ * dependent KO needs an explicit human allocation and fails closed.
+ */
+export function planPkoKnockoutCorrection(input: {
+  events: readonly PkoEvent[];
+  targetEventId: string;
+  eventId: string;
+  reason: string;
+  shares: readonly { recipientEntryId: string; points: number }[];
+}): { event: Extract<PkoEvent, { kind: "correct_knockouts" }>; snapshot: PkoSnapshot } {
+  const baseline = replayPkoEvents(input.events);
+  if (baseline.finished) throw new PkoAccountingError("Турнир уже завершён; исправление исторического PKO-журнала заблокировано");
+  const targetIndex = input.events.findIndex(event => event.eventId === input.targetEventId);
+  const target = input.events[targetIndex];
+  if (!target || target.kind !== "knockout") throw new PkoAccountingError("Can correct only an existing knockout event");
+  if (baseline.voidedKnockoutIds.includes(input.targetEventId)) throw new PkoAccountingError("Cannot correct a voided knockout");
+  if (input.events.some(event => event.kind === "correct_knockouts" && event.corrections.some(correction => correction.targetEventId === input.targetEventId))) {
+    throw new PkoAccountingError("Этот KO уже исправлен; повторная коррекция заблокирована");
+  }
+  const currentTarget = effectivePkoEvents(input.events).find(event => event.eventId === input.targetEventId);
+  if (currentTarget?.kind === "knockout" && JSON.stringify(currentTarget.shares) === JSON.stringify(input.shares)) {
+    throw new PkoAccountingError("Новое распределение совпадает с текущим; исправление не требуется");
+  }
+
+  // Start from today's effective stream so independent prior corrections stay
+  // in force. A downstream KO already corrected elsewhere may still be
+  // replayed if its current allocation remains valid; if this correction
+  // changes its required total, fail closed instead of silently superseding it.
+  const working = effectivePkoEvents(input.events);
+  const corrections: Array<{ targetEventId: string; shares: readonly { recipientEntryId: string; points: number }[] }> = [
+    { targetEventId: target.eventId, shares: input.shares },
+  ];
+  working[targetIndex] = { ...target, shares: input.shares };
+  replayPkoEvents(working.slice(0, targetIndex + 1));
+
+  for (let index = targetIndex + 1; index < working.length; index += 1) {
+    const event = working[index];
+    if (event.kind !== "knockout") continue;
+    const prefix = replayPkoEvents(working.slice(0, index));
+    const eliminated = prefix.entries.find(entry => entry.entryId === event.eliminatedEntryId);
+    if (!eliminated || eliminated.status !== "active") throw new PkoAccountingError(`Зависимый KO #${index + 1}: выбывший вход неактивен; исправление заблокировано`);
+    const recordedTotal = event.shares.reduce((total, share) => safeSum(total, share.points), 0);
+    if (recordedTotal === eliminated.bounty) continue;
+    if (event.shares.length !== 1) throw new PkoAccountingError(`Зависимый совместный KO #${index + 1} требует ручного распределения; исправление заблокировано`);
+    if (input.events.some(existing => existing.kind === "correct_knockouts" && existing.corrections.some(correction => correction.targetEventId === event.eventId))) {
+      throw new PkoAccountingError(`Зависимый KO #${index + 1} уже исправлен; пересмотрите обе коррекции вместе, прежде чем менять это событие`);
+    }
+    const shares = [{ recipientEntryId: event.shares[0].recipientEntryId, points: eliminated.bounty }];
+    corrections.push({ targetEventId: event.eventId, shares });
+    working[index] = { ...event, shares };
+  }
+
+  const correctionEvent = parsePkoEvent({
+    kind: "correct_knockouts", eventId: input.eventId, reason: input.reason,
+    corrections,
+  }) as Extract<PkoEvent, { kind: "correct_knockouts" }>;
+  const snapshot = replayPkoEvents([...input.events, correctionEvent]);
+  return { event: correctionEvent, snapshot };
+}
 /** Parse an untrusted staff API payload. The replay engine accepts typed events;
  * this parser is the mandatory JSON boundary so unknown kinds/keys cannot
  * silently become no-op ledger records. */
@@ -230,6 +322,37 @@ export function parsePkoEvent(raw: unknown): PkoEvent {
     case "void_finish":
       only(["kind", "eventId", "targetEventId"]);
       return { kind: "void_finish", eventId, targetEventId: id(obj.targetEventId, "targetEventId") };
+    case "correct_knockouts": {
+      only(["kind", "eventId", "reason", "corrections"]);
+      if (typeof obj.reason !== "string" || obj.reason.trim() !== obj.reason || obj.reason.length < 1 || obj.reason.length > 500) {
+        throw new PkoAccountingError("Correction reason must contain 1..500 characters");
+      }
+      if (!Array.isArray(obj.corrections) || obj.corrections.length < 1 || obj.corrections.length > 100) {
+        throw new PkoAccountingError("PKO correction requires 1..100 target knockouts");
+      }
+      const targets = new Set<string>();
+      const corrections = obj.corrections.map((rawCorrection: unknown) => {
+        if (!rawCorrection || typeof rawCorrection !== "object" || Array.isArray(rawCorrection)) throw new PkoAccountingError("Invalid KO correction");
+        const correction = rawCorrection as Record<string, unknown>;
+        if (Object.keys(correction).some(key => !["targetEventId", "shares"].includes(key))) throw new PkoAccountingError("Unexpected KO correction field");
+        const targetEventId = id(correction.targetEventId, "targetEventId");
+        if (targets.has(targetEventId)) throw new PkoAccountingError("Duplicate KO correction target");
+        targets.add(targetEventId);
+        if (!Array.isArray(correction.shares) || correction.shares.length < 1 || correction.shares.length > 100) throw new PkoAccountingError("KO correction requires 1..100 shares");
+        const recipients = new Set<string>();
+        const shares = correction.shares.map((rawShare: unknown) => {
+          if (!rawShare || typeof rawShare !== "object" || Array.isArray(rawShare)) throw new PkoAccountingError("Invalid corrected KO share");
+          const share = rawShare as Record<string, unknown>;
+          if (Object.keys(share).some(key => !["recipientEntryId", "points"].includes(key))) throw new PkoAccountingError("Unexpected corrected KO share field");
+          const recipientEntryId = id(share.recipientEntryId, "recipientEntryId");
+          if (recipients.has(recipientEntryId) || !Number.isSafeInteger(share.points) || (share.points as number) <= 0) throw new PkoAccountingError("Invalid or duplicate corrected KO share");
+          recipients.add(recipientEntryId);
+          return { recipientEntryId, points: share.points as number };
+        });
+        return { targetEventId, shares };
+      });
+      return { kind: "correct_knockouts", eventId, reason: obj.reason, corrections };
+    }
     case "finish":
       only(["kind", "eventId", "winnerEntryId"]);
       return { kind: "finish", eventId, winnerEntryId: id(obj.winnerEntryId, "winnerEntryId") };

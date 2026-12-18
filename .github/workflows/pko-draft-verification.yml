@@ -14,7 +14,12 @@ on:
       - "app/admin/tournaments/**/control/__tests__/table.test.tsx"
       - "app/admin/tournaments/**/control/pko-player-quick-actions.tsx"
       - "lib/progressive-knockout-core.ts"
+      - "lib/pko-completion.ts"
+      - "lib/__tests__/pko-completion.test.ts"
       - "lib/repositories/pko/**"
+      - "lib/db/migrations/**"
+      - "lib/__tests__/fixtures/pko-tournament-2026-12-18-anonymized.json"
+      - "PKO_CORRECTION_RELEASE_PLAN.md"
       - "app/api/admin/tournaments/**/pko-ledger/**"
       - ".github/workflows/pko-draft-verification.yml"
       - "lib/client-request.ts"
@@ -43,6 +48,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Verify published migration files remain unchanged
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+          const base = process.env.BASE_SHA && !/^0+$/.test(process.env.BASE_SHA) ? process.env.BASE_SHA : "origin/main";
+          const changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD", "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+          const published = changed.filter(path => {
+            const match = path.match(/^lib\/db\/migrations\/(\d{4})_.+\.sql$/);
+            return match && Number(match[1]) <= 52;
+          });
+          if (published.length) throw new Error(`Published migrations changed: ${published.join(", ")}`);
+          console.log(`Published SQL migrations 0000–0052 unchanged; migration-related diff: ${changed.join(", ") || "none"}`);
+          NODE
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -50,7 +70,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: PKO focused tests
-        run: npx vitest run lib/__tests__/progressive-knockout-core.test.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
+        run: npx vitest run lib/__tests__/progressive-knockout-core.test.ts lib/__tests__/pko-completion.test.ts app/api/admin/tournaments/\[id\]/pko-ledger/__tests__/route.test.ts app/admin/tournaments/\[id\]/control/__tests__/pko-ledger-panel.test.tsx app/admin/tournaments/\[id\]/control/__tests__/table.test.tsx
       - name: Tournament type, visual, rating and UI regressions
         run: >-
           npx vitest run
