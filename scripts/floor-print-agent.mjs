@@ -11,7 +11,7 @@ import { formatFloorTicket } from "../lib/floor-print-ticket.mjs";
 import { floorTicketDataUrl, renderFloorTicketPng } from "../lib/floor-print-ticket-image.mjs";
 
 const VERSION = 2;
-const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:3034", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
+const ALLOWED_ORIGINS = new Set(["https://re-raise.ru", "http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:3034", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
 const DEFAULT_STATE_DIR = path.join(os.homedir(), ".reraise-floor-print-agent");
 
 function isPrivateIPv4(host) {
@@ -268,7 +268,7 @@ export async function createPrintAgent({
     if (origin && !allowedOrigins.has(origin)) return send(res, 403, { error: "Источник не разрешён" });
     if (req.method === "OPTIONS") {
       const privateNetworkRequest = req.headers["access-control-request-private-network"] === "true";
-      res.writeHead(204, { ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}), ...(privateNetworkRequest ? { "access-control-allow-private-network": "true" } : {}), "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "600" });
+      res.writeHead(204, { ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin, Access-Control-Request-Private-Network" } : {}), ...(privateNetworkRequest ? { "access-control-allow-private-network": "true" } : {}), "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "600" });
       return res.end();
     }
     const url = new URL(req.url || "/", "http://127.0.0.1");

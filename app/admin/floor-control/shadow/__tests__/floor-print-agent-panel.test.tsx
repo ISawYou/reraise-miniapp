@@ -17,7 +17,7 @@ let container: HTMLDivElement;
 let root: Root;
 type TestJob = { id: string; status: string; kind: string; ticket: Record<string, unknown>; template?: typeof template; previewDataUrl?: string; message?: string; parentId?: string; spoolerJobId?: string };
 let jobs: TestJob[];
-let requests: Array<{ url: string; method: string; body?: Record<string, unknown> }>;
+let requests: Array<{ url: string; method: string; body?: Record<string, unknown>; targetAddressSpace?: string }>;
 let deferPhysicalResponse: ((response: Response) => void) | null;
 let uncertainFailure = false;
 let systemPrinterName = "Xprinter_XP_365B";
@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = String(input); const method = String(init.method || "GET");
     const body = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : undefined;
-    requests.push({ url, method, body });
+    requests.push({ url, method, body, targetAddressSpace: (init as RequestInit & { targetAddressSpace?: string }).targetAddressSpace });
     if (url.endsWith("/health")) return response({ available: true, paired: true, mode: "spooler", instanceId: "agent-instance-1", jobs: jobs.length });
     if (url.endsWith("/api/printers")) return staleAgentToken
       ? response({ error: "Токен устарел" }, 401)
@@ -97,6 +97,12 @@ async function renderAndSettle(target = snapshot) {
 }
 
 describe("Front Desk one-click test printing", () => {
+  it("keeps existing local sandbox agent requests on the unchanged local path", async () => {
+    await renderAndSettle();
+    expect(requests.some(request => request.url.endsWith("/health"))).toBe(true);
+    expect(requests.every(request => request.targetAddressSpace === undefined)).toBe(true);
+  });
+
   it("recovers a stale saved queue selection from Windows printer enumeration", async () => {
     systemPrinterName = "XP-365B (Copy 1)";
     window.localStorage.setItem("reraise.floor.print.agent.printer.v1", "Xprinter XP-365B");
