@@ -11,14 +11,15 @@ const ticket = { tournamentName: "Тестовый турнир · SHADOW", nick
 async function fixture(t, options = {}) {
   const stateDir = await mkdtemp(path.join(os.tmpdir(), "reraise-print-agent-"));
   const codes = [];
-  const agent = await createPrintAgent({ stateDir, port: 0, pairingCode: "TEST-PAIR-42", onPairingCode: code => codes.push(code), ...options });
+  const { pairOrigin = origin, ...agentOptions } = options;
+  const agent = await createPrintAgent({ stateDir, port: 0, pairingCode: "TEST-PAIR-42", onPairingCode: code => codes.push(code), ...agentOptions });
   t.after(async () => { await agent.close(); await rm(stateDir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${agent.port}`;
   async function request(url, { method = "GET", body, token, requestOrigin = origin } = {}) {
     const response = await fetch(`${base}${url}`, { method, headers: { origin: requestOrigin, ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: response.status, data: await response.json() };
   }
-  const paired = await request("/api/pair", { method: "POST", body: { code: codes[0] } });
+  const paired = await request("/api/pair", { method: "POST", body: { code: codes[0] }, requestOrigin: pairOrigin });
   assert.equal(paired.status, 200);
   assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
   assert.equal((await stat(path.join(stateDir, "state.json"))).mode & 0o777, 0o600);
@@ -63,6 +64,64 @@ test("Windows LAN Front Desk origin passes exact-origin and Private Network Acce
   assert.equal(accepted.headers.get("access-control-allow-origin"), lanOrigin);
   const rejected = await fetch(`${f.base}/health`, { headers: { origin: "http://example.com" } });
   assert.equal(rejected.status, 403);
+});
+
+test("production HTTPS origin gets exact CORS preflight but an unpaired browser stays unauthorized", async t => {
+  const f = await fixture(t);
+  const productionOrigin = "https://re-raise.ru";
+  const preflight = await fetch(`${f.base}/api/printers`, {
+    method: "OPTIONS",
+    headers: {
+      origin: productionOrigin,
+      "access-control-request-method": "GET",
+      "access-control-request-headers": "authorization,content-type",
+      "access-control-request-private-network": "true",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), productionOrigin);
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET,POST,OPTIONS");
+  assert.equal(preflight.headers.get("access-control-allow-headers"), "content-type,authorization");
+  assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+
+  const health = await fetch(`${f.base}/health`, { headers: { origin: productionOrigin } });
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("access-control-allow-origin"), productionOrigin);
+  const unpairedPrinters = await fetch(`${f.base}/api/printers`, { headers: { origin: productionOrigin } });
+  assert.equal(unpairedPrinters.status, 401);
+  assert.equal(unpairedPrinters.headers.get("access-control-allow-origin"), productionOrigin);
+
+  const invalidPair = await f.request("/api/pair", { method: "POST", body: { code: "WRONG-CODE" }, requestOrigin: productionOrigin });
+  assert.equal(invalidPair.status, 401);
+  assert.equal((await f.request("/api/printers", { requestOrigin: productionOrigin })).status, 401);
+});
+
+test("an administrator can pair from the exact production origin and use the token-protected API", async t => {
+  const f = await fixture(t, { pairOrigin: "https://re-raise.ru" });
+  const printers = await f.request("/api/printers", { requestOrigin: "https://re-raise.ru", token: f.token });
+  assert.equal(printers.status, 200);
+  assert.ok(Array.isArray(printers.data.printers));
+});
+
+test("production CORS rejects lookalike, alternate-port and unrelated origins without ACAO", async t => {
+  const f = await fixture(t);
+  for (const requestOrigin of ["https://evil.invalid", "https://re-raise.ru.evil.invalid", "https://re-raise.ru:4431"]) {
+    const response = await fetch(`${f.base}/health`, { headers: { origin: requestOrigin } });
+    assert.equal(response.status, 403, requestOrigin);
+    assert.equal(response.headers.get("access-control-allow-origin"), null, requestOrigin);
+    const preflight = await fetch(`${f.base}/api/printers`, { method: "OPTIONS", headers: { origin: requestOrigin, "access-control-request-method": "GET" } });
+    assert.equal(preflight.status, 403, requestOrigin);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null, requestOrigin);
+  }
+});
+
+test("production origin allowlist is exact and does not accept wildcard or URL variants", () => {
+  const origins = resolveAllowedOrigins();
+  assert.ok(origins.has("https://re-raise.ru"));
+  for (const origin of ["https://www.re-raise.ru", "https://re-raise.ru:443", "https://re-raise.ru/", "https://re-raise.ru/path", "*"]) {
+    assert.ok(!origins.has(origin), origin);
+    assert.throws(() => resolveAllowedOrigins(origin), origin);
+  }
 });
 
 test("print-agent additional CORS origins reject public, wildcard and non-origin URLs", () => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Image from "next/image";
 import { ticketFromShadowEvent } from "../../../../lib/floor-print-ticket.mjs";
 import { filterShadowPrintJobsForSession } from "@/lib/floor-shadow-print-jobs";
+import { fetchFloorPrintAgent, FLOOR_PRINT_AGENT_ORIGIN, getAgentPageOriginPolicy, queryLoopbackPermission, type AgentPageOriginPolicy, type LoopbackPermissionState } from "@/lib/floor-print-agent-browser";
 
 type TicketKind = "seat" | "waitlist";
 type Ticket = { tournamentName: string; tournamentStartsAt?: string | null; issuedAt?: string | null; nickname: string; ticketNumber: string; startingStack: number; kind: TicketKind; tableNumber?: number; seatNumber?: number; queueNumber?: number; testLabel?: boolean };
@@ -18,7 +19,7 @@ type Snapshot = {
 type AgentState = { available: boolean; paired: boolean; mode?: string; instanceId?: string | null; error?: string; printers: Array<{ name: string; status: string }>; jobs: PrintJob[]; template: PrintTemplate };
 type AutoCandidate = { generation: number; printer: string; instanceId: string };
 
-const AGENT = "http://127.0.0.1:3917";
+const AGENT = FLOOR_PRINT_AGENT_ORIGIN;
 const TOKEN_KEY = "reraise.floor.print.agent.token.v1";
 const PRINTER_KEY = "reraise.floor.print.agent.printer.v1";
 const STORE_KEY = "reraise.floor.print.agent.outbox.v1";
@@ -30,6 +31,10 @@ export function makeTicketFromEvent(event: Snapshot["events"][number], kind: Tic
 }
 export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapshot: Snapshot; onAutoPrintStatus?: (state: { enabled: boolean; ready: boolean }) => void }) {
   const [agent, setAgent] = useState(initialAgent);
+  const [originPolicy, setOriginPolicy] = useState<AgentPageOriginPolicy | null>(null);
+  const [originAccessReady, setOriginAccessReady] = useState(false);
+  const [loopbackPermission, setLoopbackPermission] = useState<LoopbackPermissionState>("prompt");
+  const [originAccessNotice, setOriginAccessNotice] = useState("");
   const [pairCode, setPairCode] = useState("");
   const [printer, setPrinter] = useState("");
   const [widthMm, setWidthMm] = useState(80);
@@ -86,7 +91,35 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
     else localStorage.removeItem(PRINTER_KEY);
     setPrinter(name);
   }, [clearAutomaticCandidates]);
+
   useEffect(() => {
+    let active = true;
+    const policy = getAgentPageOriginPolicy(window.location.origin);
+    setOriginPolicy(policy);
+    if (policy === "local") {
+      setLoopbackPermission("granted");
+      setOriginAccessReady(true);
+      return () => { active = false; };
+    }
+    if (policy === "unsupported") {
+      setOriginAccessNotice("Локальная печать доступна с https://re-raise.ru или разрешённого локального адреса.");
+      return () => { active = false; };
+    }
+    if (!window.isSecureContext) {
+      setLoopbackPermission("denied");
+      setOriginAccessNotice("Для HTTPS-доступа к локальному агенту нужен защищённый контекст. Откройте сайт по действующему HTTPS адресу.");
+      return () => { active = false; };
+    }
+    void queryLoopbackPermission().then(permission => {
+      if (!active) return;
+      setLoopbackPermission(permission);
+      if (permission === "granted") setOriginAccessReady(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!originAccessReady) return;
     let active = true;
     const url = new URL(window.location.href);
     const bootstrapToken = new URLSearchParams(url.hash.slice(1)).get("floorAgent");
@@ -96,10 +129,10 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
     }
     void (async () => {
       try {
-        const healthResponse = await fetch(`${AGENT}/health`, { cache: "no-store" });
+        const healthResponse = await fetchFloorPrintAgent(`${AGENT}/health`, { cache: "no-store" });
         const health = await healthResponse.json();
         if (!healthResponse.ok || !health.paired || health.mode !== "spooler") throw new Error("Агент не подтвердил текущее подключение");
-        const printerResponse = await fetch(`${AGENT}/api/printers`, { headers: { authorization: `Bearer ${bootstrapToken}` }, cache: "no-store" });
+        const printerResponse = await fetchFloorPrintAgent(`${AGENT}/api/printers`, { headers: { authorization: `Bearer ${bootstrapToken}` }, cache: "no-store" });
         if (!printerResponse.ok) throw new Error("Токен агента не прошёл проверку");
         if (!active) return;
         window.history.replaceState(null, "", `${url.pathname}${url.search}`);
@@ -115,7 +148,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [originAccessReady]);
   const latest = useMemo(() => filterShadowPrintJobsForSession(agent.jobs, snapshot.session.id).slice().reverse(), [agent.jobs, snapshot.session.id]);
   const autoPrintReady = autoPrint && agent.available && agent.paired && agent.mode === "spooler" && Boolean(printer) && Boolean(agent.instanceId) && agent.printers.some(item => item.name === printer && item.status === "ready");
   useEffect(() => { onAutoPrintStatus?.({ enabled: autoPrint, ready: autoPrintReady }); }, [autoPrint, autoPrintReady, onAutoPrintStatus]);
@@ -127,7 +160,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
     const headers = new Headers(init.headers);
     headers.set("content-type", "application/json");
     if (tokenRef.current) headers.set("authorization", `Bearer ${tokenRef.current}`);
-    const response = await fetch(`${AGENT}${path}`, { ...init, headers, cache: "no-store" });
+    const response = await fetchFloorPrintAgent(`${AGENT}${path}`, { ...init, headers, cache: "no-store" });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { clearAutomaticCandidates(); tokenRef.current = ""; localStorage.removeItem(TOKEN_KEY); setToken(""); const next = { ...initialAgent, available: true, error: "Подключение устарело. Введите новый код локального агента." }; agentRef.current = next; setAgent(next); }
     if (!response.ok) {
@@ -139,9 +172,10 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
     return data;
   }, [clearAutomaticCandidates]);
   const poll = useCallback(async () => {
+    if (!originAccessReady) return;
     const pollId = ++pollSequence.current;
     try {
-      const healthResponse = await fetch(`${AGENT}/health`, { cache: "no-store" });
+      const healthResponse = await fetchFloorPrintAgent(`${AGENT}/health`, { cache: "no-store" });
       if (!healthResponse.ok) throw new Error("Агент недоступен");
       const health = await healthResponse.json();
       if (pollId !== pollSequence.current) return;
@@ -213,7 +247,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       agentRef.current = next;
       setAgent(next);
     }
-  }, [api, clearAutomaticCandidates, selectPrinter]);
+  }, [api, clearAutomaticCandidates, originAccessReady, selectPrinter]);
 
   useEffect(() => {
     const current = outbox();
@@ -267,16 +301,17 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
   }, [snapshot, agent.available, agent.paired, agent.mode, agent.instanceId, agent.printers, printer, autoPrint, autoPrintReady]);
 
   useEffect(() => {
+    if (!originAccessReady) return;
     void poll();
     const timer = window.setInterval(() => void poll(), 3000);
     return () => window.clearInterval(timer);
-  }, [poll]);
+  }, [poll, originAccessReady]);
 
   const verifyAutoPrintCandidate = useCallback(async (candidate: AutoCandidate) => {
     if (!isCandidateCurrent(candidate)) return false;
     try {
       const checkHealth = async () => {
-        const response = await fetch(`${AGENT}/health`, { cache: "no-store" });
+        const response = await fetchFloorPrintAgent(`${AGENT}/health`, { cache: "no-store" });
         if (!response.ok) return null;
         return response.json();
       };
@@ -291,6 +326,36 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       return false;
     }
   }, [api, clearAutomaticCandidates, isCandidateCurrent]);
+
+  async function enableProductionLoopbackAccess() {
+    if (originPolicy !== "production") return;
+    if (!window.isSecureContext) {
+      setLoopbackPermission("denied");
+      setOriginAccessNotice("Локальный агент доступен только из защищённого контекста. Откройте https://re-raise.ru с действительным HTTPS сертификатом.");
+      return;
+    }
+    setOriginAccessNotice("Проверяю доступ к локальному агенту. Подтвердите запрос браузера, если он появится.");
+    // This first request is intentionally issued directly from the administrator's click.
+    const request = fetchFloorPrintAgent(`${AGENT}/health`, { cache: "no-store" });
+    try {
+      const response = await request;
+      if (!response.ok) throw new Error(`Агент ответил HTTP ${response.status}`);
+      setLoopbackPermission("granted");
+      setOriginAccessReady(true);
+      setOriginAccessNotice("Доступ браузера к локальному агенту разрешён. Проверяю pairing и принтер.");
+    } catch (error) {
+      const permission = await queryLoopbackPermission();
+      setLoopbackPermission(permission);
+      if (permission === "granted") {
+        setOriginAccessReady(true);
+        setOriginAccessNotice(`Браузер разрешил локальный доступ, но агент пока не подтвердил ответ: ${error instanceof Error ? error.message : "проверьте, что агент запущен"}.`);
+      } else if (permission === "denied") {
+        setOriginAccessNotice("Доступ заблокирован браузером. Разрешите re-raise.ru доступ к локальным приложениям/устройствам в настройках сайта и нажмите «Проверить снова».");
+      } else {
+        setOriginAccessNotice(`Не удалось подключиться к 127.0.0.1:3917: ${error instanceof Error ? error.message : "проверьте запуск агента"}. Проверьте разрешение Loopback network в браузере.`);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!agent.paired || !agent.available) { clearAutomaticCandidates(); return; }
@@ -454,6 +519,9 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
 
   return <section id="floor-print-agent-panel" aria-label="Тестовая печать билетов" className="space-y-3 rounded-xl border border-amber-500/30 bg-zinc-950 p-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">Печать билета</h2><p className="text-xs text-zinc-400">Только синтетические данные · автопечать {autoPrint ? "включена только для новых билетов" : "выключена"}</p></div><div className={`rounded px-2 py-1 text-xs ${agent.available && agent.paired ? "bg-emerald-950 text-emerald-200" : "bg-red-950 text-red-200"}`}>{!agent.available ? "Агент недоступен" : !agent.paired ? "Этот браузер не подключён к агенту" : `Агент подключён · ${agent.mode === "spooler" ? "системная печать" : "симуляция"}`}</div></header>
+    {originPolicy === "production" && !originAccessReady && <div className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-950/30 p-3"><p className="text-sm">Браузер должен отдельно разрешить сайту доступ к локальному агенту на этом компьютере. Первый запрос не выполняется при открытии страницы и будет отправлен только после нажатия кнопки.</p><button onClick={() => void enableProductionLoopbackAccess()} className="min-h-11 rounded bg-amber-400 px-4 font-bold text-black">{loopbackPermission === "denied" ? "Проверить разрешение снова" : "Подключить локальный агент"}</button>{loopbackPermission === "denied" && <p className="text-xs text-amber-100">Если браузер отказал, разрешите re-raise.ru доступ к локальным приложениям/устройствам в настройках сайта, затем нажмите кнопку ещё раз.</p>}</div>}
+    {originPolicy === "unsupported" && <p role="status" className="rounded border border-red-500/30 p-2 text-sm text-red-200">{originAccessNotice || "Этот адрес не разрешён для доступа к локальному агенту."}</p>}
+    {originPolicy === "production" && originAccessNotice && <p role="status" className="rounded border border-white/10 bg-zinc-900 p-2 text-sm">{originAccessNotice}</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button data-testid="frontdesk-print-test" disabled={!agent.available || !agent.paired || agent.mode !== "spooler" || !testPrinterReady || !continuousTestMediaReady || !safeToPrintTest || testPrintBusy} onClick={() => void printTestTicket()} className="min-h-12 rounded-lg bg-emerald-600 px-5 text-base font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">{testPrintBusy ? "Передаю тестовый билет…" : existingTestJob?.status === "spooler_submitted" || existingTestJob?.status === "physical_confirmed" ? "Тест уже передан в CUPS" : "Напечатать тестовый билет"}</button>
       <span className="text-sm text-zinc-300">{!agent.available ? "Запустите локальный Print Agent." : !agent.paired ? "Подключите этот Front Desk браузер к существующему агенту." : agent.mode !== "spooler" ? "Нужен режим системной печати." : !testPrinterReady ? "XP-365B не выбран или не готов." : !continuousTestMediaReady ? "В настройках задайте Continuous 80×70 мм." : "XP-365B · Continuous 80×70 мм · 203 dpi · один ручной отправляемый билет."}</span>
