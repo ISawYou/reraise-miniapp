@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createPrintAgent, createSystemPrinterAdapter, makeStableJobId, makeTicketText } from "../floor-print-agent.mjs";
+import { createPrintAgent, createSystemPrinterAdapter, makeStableJobId, makeTicketText, resolveAllowedOrigins } from "../floor-print-agent.mjs";
 
 const origin = "http://127.0.0.1:3032";
 const ticket = { tournamentName: "Тестовый турнир · SHADOW", nickname: "Тестовый Игрок", ticketNumber: "S-0042", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8, testLabel: true };
@@ -48,6 +48,65 @@ test("pairing is single-use, loopback-only CORS is enforced and job creation is 
   assert.equal(duplicate.data.duplicate, true);
   assert.equal((await f.request("/api/jobs", { method: "POST", body: { ...item, ticket: { ...ticket, nickname: "Different" } }, token: f.token })).status, 409);
   assert.equal((await f.request("/api/jobs")).status, 401);
+});
+
+test("Windows LAN Front Desk origin passes exact-origin and Private Network Access preflight", async t => {
+  const lanOrigin = "http://192.168.2.165:3042";
+  const allowedOrigins = resolveAllowedOrigins(lanOrigin);
+  const f = await fixture(t, { allowedOrigins });
+  const preflight = await fetch(`${f.base}/health`, { method: "OPTIONS", headers: { origin: lanOrigin, "access-control-request-method": "GET", "access-control-request-private-network": "true" } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), lanOrigin);
+  assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+  const accepted = await fetch(`${f.base}/health`, { headers: { origin: lanOrigin } });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.headers.get("access-control-allow-origin"), lanOrigin);
+  const rejected = await fetch(`${f.base}/health`, { headers: { origin: "http://example.com" } });
+  assert.equal(rejected.status, 403);
+});
+
+test("print-agent additional CORS origins reject public, wildcard and non-origin URLs", () => {
+  assert.ok(resolveAllowedOrigins("http://192.168.2.165:3042").has("http://192.168.2.165:3042"));
+  for (const unsafe of ["*", "https://192.168.2.165:3042", "http://example.com", "http://192.168.2.165:3042/path", "http://192.168.2.165:3042/"]) {
+    assert.throws(() => resolveAllowedOrigins(unsafe));
+  }
+});
+
+test("Windows launcher defaults a fresh agent state to continuous 80 x 70 mm", async t => {
+  const previous = Object.fromEntries(["FLOOR_PRINT_MEDIA_MODE", "FLOOR_PRINT_WIDTH_MM", "FLOOR_PRINT_HEIGHT_MM"].map(key => [key, process.env[key]]));
+  process.env.FLOOR_PRINT_MEDIA_MODE = "continuous";
+  process.env.FLOOR_PRINT_WIDTH_MM = "80";
+  process.env.FLOOR_PRINT_HEIGHT_MM = "70";
+  let f;
+  try { f = await fixture(t); }
+  finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  assert.deepEqual((await f.request("/api/jobs", { token: f.token })).data.template, { widthMm: 80, heightMm: 70, mediaMode: "continuous" });
+});
+
+test("Windows adapter sends the rendered PNG to the Windows spooler at configured ticket dimensions", async () => {
+  const calls = [];
+  const adapter = createSystemPrinterAdapter({ platform: "win32", runCommand: async (...args) => { calls.push(args); return { stdout: "[]", stderr: "" }; } });
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  const result = await adapter.submit({ printer: "XP-365B", text: "must not be printed", png, template: { widthMm: 80, heightMm: 70, mediaMode: "continuous" } });
+  assert.equal(result.mode, "spooler_submitted");
+  assert.match(result.details, /физическая печать не подтверждена/);
+  const [command, args, options] = calls[0];
+  assert.equal(command, "powershell.exe");
+  assert.ok(args.includes("-NonInteractive"));
+  assert.match(args.at(-1), /OpenStandardInput/);
+  assert.match(args.at(-1), /Image\]::FromStream/);
+  assert.match(args.at(-1), /DrawImage/);
+  assert.doesNotMatch(args.at(-1), /DrawString|Consolas/);
+  assert.match(args.at(-1), /PaperSize\('RERAISE',\$w,\$h\)/);
+  assert.deepEqual(options.input, png);
+  assert.equal(options.env.FLOOR_PRINT_PRINTER, "XP-365B");
+  assert.equal(options.env.FLOOR_PRINT_WIDTH_MM, "80");
+  assert.equal(options.env.FLOOR_PRINT_HEIGHT_MM, "70");
 });
 
 test("simulation is explicitly not physical printing and duplicate print is blocked", async t => {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { formatFloorTicket } from "../lib/floor-print-ticket.mjs";
 import { floorTicketDataUrl, renderFloorTicketPng } from "../lib/floor-print-ticket-image.mjs";
@@ -13,7 +14,37 @@ const VERSION = 2;
 const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:3031", "http://localhost:3031", "http://127.0.0.1:3032", "http://localhost:3032", "http://127.0.0.1:3034", "http://127.0.0.1:4179", "http://127.0.0.1:4181"]);
 const DEFAULT_STATE_DIR = path.join(os.homedir(), ".reraise-floor-print-agent");
 
-const initialState = () => ({ version: VERSION, token: null, jobs: [], template: { widthMm: 80, heightMm: 120, mediaMode: "label" } });
+function isPrivateIPv4(host) {
+  if (net.isIP(host) !== 4) return false;
+  const [a, b] = host.split(".").map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+export function resolveAllowedOrigins(value = process.env.FLOOR_PRINT_ALLOWED_ORIGINS) {
+  const origins = new Set(ALLOWED_ORIGINS);
+  for (const candidate of String(value ?? "").split(",").map(item => item.trim()).filter(Boolean)) {
+    let parsed;
+    try { parsed = new URL(candidate); } catch { throw new Error("Разрешённый print-agent origin должен быть точным URL"); }
+    const safeHost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || isPrivateIPv4(parsed.hostname);
+    if (parsed.protocol !== "http:" || !safeHost || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash || candidate !== parsed.origin) {
+      throw new Error("Разрешены только точные HTTP origins localhost или частной IPv4-сети");
+    }
+    origins.add(parsed.origin);
+  }
+  return origins;
+}
+
+const initialState = () => {
+  const mediaMode = process.env.FLOOR_PRINT_MEDIA_MODE === "continuous" ? "continuous" : "label";
+  const defaultHeight = mediaMode === "continuous" ? 70 : 120;
+  const widthMm = Number(process.env.FLOOR_PRINT_WIDTH_MM || 80);
+  const heightMm = Number(process.env.FLOOR_PRINT_HEIGHT_MM || defaultHeight);
+  const valid = mediaMode === "continuous"
+    ? widthMm >= 30 && widthMm <= 81 && heightMm >= 60 && heightMm <= 80
+    : widthMm >= 30 && widthMm <= 120 && heightMm >= 40 && heightMm <= 300;
+  const template = valid ? { widthMm: Math.round(widthMm), heightMm: Math.round(heightMm), mediaMode } : { widthMm: 80, heightMm: 120, mediaMode: "label" };
+  return { version: VERSION, token: null, jobs: [], template };
+};
 
 async function prepareJob(input, template) {
   const png = await renderFloorTicketPng(input.ticket, template);
@@ -87,23 +118,24 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
         return printer;
       }));
     },
-    async submit({ printer, text, png, template }) {
+    async submit({ printer, png, template }) {
       if (platform === "win32") {
         const script = [
           "$ErrorActionPreference='Stop';",
           "Add-Type -AssemblyName System.Drawing;",
-          "$text=[Console]::In.ReadToEnd();",
+          "$inputStream=[Console]::OpenStandardInput(); $memory=New-Object System.IO.MemoryStream; $inputStream.CopyTo($memory); $memory.Position=0;",
+          "$image=[System.Drawing.Image]::FromStream($memory);",
           "$doc=New-Object System.Drawing.Printing.PrintDocument;",
           "$doc.PrinterSettings.PrinterName=$env:FLOOR_PRINT_PRINTER;",
           "if (-not $doc.PrinterSettings.IsValid) { throw 'Выбранный системный принтер недоступен' };",
           "$doc.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0);",
           "$w=[int][Math]::Round([double]$env:FLOOR_PRINT_WIDTH_MM*3.937); $h=[int][Math]::Round([double]$env:FLOOR_PRINT_HEIGHT_MM*3.937);",
           "$paper=New-Object System.Drawing.Printing.PaperSize('RERAISE',$w,$h); $doc.DefaultPageSettings.PaperSize=$paper;",
-          "$doc.add_PrintPage({ param($sender,$e) $font=New-Object System.Drawing.Font('Consolas',9); $brush=[System.Drawing.Brushes]::Black; $rect=New-Object System.Drawing.RectangleF(12,12,$e.PageBounds.Width-24,$e.PageBounds.Height-24); $e.Graphics.DrawString($text,$font,$brush,$rect); $e.HasMorePages=$false });",
-          "$doc.Print(); $doc.Dispose();",
+          "$doc.add_PrintPage({ param($sender,$e) $e.Graphics.DrawImage($image,0,0,$e.PageBounds.Width,$e.PageBounds.Height); $e.HasMorePages=$false });",
+          "$doc.Print(); $doc.Dispose(); $image.Dispose(); $memory.Dispose();",
         ].join(" ");
-        await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { input: text, env: { FLOOR_PRINT_PRINTER: printer, FLOOR_PRINT_WIDTH_MM: String(template.widthMm), FLOOR_PRINT_HEIGHT_MM: String(template.heightMm) } });
-        return { mode: "spooler_submitted", details: "Передано системному spooler Windows; физическая печать не подтверждена" };
+        await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { input: png, env: { FLOOR_PRINT_PRINTER: printer, FLOOR_PRINT_WIDTH_MM: String(template.widthMm), FLOOR_PRINT_HEIGHT_MM: String(template.heightMm) } });
+        return { mode: "spooler_submitted", details: "Графический билет передан системному spooler Windows; физическая печать не подтверждена" };
       }
       const options = [
         "-d", printer,
@@ -144,6 +176,7 @@ export async function createPrintAgent({
   port = Number(process.env.FLOOR_PRINT_AGENT_PORT || 3917),
   pairingCode = randomBytes(4).toString("hex").toUpperCase(),
   onPairingCode = code => console.log(`Код подключения локального агента: ${code}`),
+  allowedOrigins = resolveAllowedOrigins(),
 } = {}) {
   if (!new Set(["simulation", "spooler"]).has(mode)) throw new Error("FLOOR_PRINT_MODE должен быть simulation или spooler");
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
@@ -195,7 +228,7 @@ export async function createPrintAgent({
   onPairingCode(pairingCode);
 
   const send = (res, status, value, origin) => {
-    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(origin && ALLOWED_ORIGINS.has(origin) ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}) });
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(origin && allowedOrigins.has(origin) ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}) });
     res.end(JSON.stringify(value));
   };
   const body = req => new Promise((resolve, reject) => {
@@ -206,9 +239,10 @@ export async function createPrintAgent({
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     if (!isLoopback(req.socket.remoteAddress)) return send(res, 403, { error: "Агент принимает только локальные подключения" });
-    if (origin && !ALLOWED_ORIGINS.has(origin)) return send(res, 403, { error: "Источник не разрешён" });
+    if (origin && !allowedOrigins.has(origin)) return send(res, 403, { error: "Источник не разрешён" });
     if (req.method === "OPTIONS") {
-      res.writeHead(204, { ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}), "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "600" });
+      const privateNetworkRequest = req.headers["access-control-request-private-network"] === "true";
+      res.writeHead(204, { ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}), ...(privateNetworkRequest ? { "access-control-allow-private-network": "true" } : {}), "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "600" });
       return res.end();
     }
     const url = new URL(req.url || "/", "http://127.0.0.1");
