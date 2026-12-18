@@ -115,8 +115,9 @@ test("Shadow queue and seating events create unique tickets, preview, simulate p
   const seatTicket = [...sandbox.jobs.values()].find(job => job.kind === "seat");
   expect(seatTicket.ticket).toMatchObject({ nickname: "TEST Player 001", tableNumber: 1, seatNumber: 1, startingStack: 50000 });
   await page.getByRole("button", { name: "Просмотр" }).first().click();
-  await expect(page.getByTitle("Предпросмотр синтетического билета")).toBeVisible();
-  await expect(page.frameLocator('iframe[title="Предпросмотр синтетического билета"]').getByText("СТАРТОВЫЙ СТЕК")).toBeVisible();
+  const ticketPreview = page.getByRole("img", { name: "Точный PNG-билет, который будет передан драйверу" });
+  await expect(ticketPreview).toBeVisible();
+  await expect(ticketPreview).toHaveAttribute("src", /^data:image\/png;base64,/);
   await page.screenshot({ path: testInfo.outputPath("ticket-preview-390x844.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: testInfo.outputPath("ticket-preview-1440x900.png"), fullPage: true });
@@ -136,7 +137,7 @@ test("agent interruption keeps the ticket locally and reconnect flushes the same
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page.getByText(/Агент подключён/)).toBeVisible();
   sandbox.disconnect();
-  await expect(page.getByText("Агент недоступен")).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText("Агент недоступен").first()).toBeVisible({ timeout: 5000 });
   await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
   await expect(page.getByText(/остаются в браузерной очереди/)).toBeVisible();
   expect(sandbox.jobs.size).toBe(0);
