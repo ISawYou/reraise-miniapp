@@ -237,7 +237,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     const table6 = page.locator("article").filter({ hasText: "Стол 6" });
     await expect(table6).toBeVisible();
     page.once("dialog", dialog => dialog.accept());
-    await table6.getByRole("button", { name: "Растворить пустой стол" }).click();
+    await table6.getByRole("button", { name: "Убрать из пула" }).click();
     await expect(page.getByText("Закрыт").first()).toBeVisible();
     await expect(page.getByText("Добавлен синтетический стол")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("front-desk-pit-boss-synthetic.png"), fullPage: true });
@@ -387,7 +387,9 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await expect(page.getByRole("region", { name: "Тестовая печать билетов" }).getByText("Стол 1 · место 1", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Просмотр" }).first().click();
-    await expect(page.frameLocator("iframe[title=\"Предпросмотр синтетического билета\"]").locator("body")).toContainText(fifoHead.displayName);
+    const ticketPreview = page.getByRole("img", { name: "Точный PNG-билет, который будет передан драйверу" });
+    await expect(ticketPreview).toBeVisible();
+    expect(await ticketPreview.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
     await page.screenshot({ path: test.info().outputPath("actual-print-agent-next-postgres-preview-1440.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
