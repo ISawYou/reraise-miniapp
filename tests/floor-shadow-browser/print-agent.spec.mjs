@@ -97,6 +97,7 @@ async function openSandbox(page, viewport, { mode = "simulation" } = {}) {
   await page.goto("/");
   await page.locator("#shadow-session").selectOption(sessionId);
   await expect(page.getByRole("heading", { name: /Карта зала · 1 стол/ })).toBeVisible();
+  await page.getByText("Настройки агента, очередь билетов и ручная печать билетов игроков").click();
   return { jobs, printRequests, disconnect: () => { online = false; }, reconnect: () => { online = true; }, restartAgent: () => { instanceId = "mock-agent-instance-2"; } };
 }
 
