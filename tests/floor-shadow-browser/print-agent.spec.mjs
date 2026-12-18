@@ -136,7 +136,7 @@ test("agent interruption keeps the ticket locally and reconnect flushes the same
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page.getByText(/Агент подключён/)).toBeVisible();
   sandbox.disconnect();
-  await expect(page.getByText("Агент не подключён")).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText("Агент недоступен")).toBeVisible({ timeout: 5000 });
   await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
   await expect(page.getByText(/остаются в браузерной очереди/)).toBeVisible();
   expect(sandbox.jobs.size).toBe(0);
