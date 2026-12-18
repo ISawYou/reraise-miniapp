@@ -157,7 +157,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
     await expect(page.locator("#next-seat")).toHaveValue(`${tableIds[0]}:2`);
     await page.getByRole("button", { name: "Посадить следующего из очереди" }).click();
     await expect(page.getByTestId("shadow-seat-1-2")).toContainText("TEST Player 002");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    const layout = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, offenders: [...document.querySelectorAll("body *")].map(el => ({ tag: el.tagName, text: el.textContent?.trim().slice(0, 60), x: Math.round(el.getBoundingClientRect().x), right: Math.round(el.getBoundingClientRect().right), width: Math.round(el.getBoundingClientRect().width) })).filter(el => el.right > innerWidth + 2).slice(0, 12) }));
+    expect(layout.width, JSON.stringify(layout.offenders)).toBeLessThanOrEqual(viewport.width);
     await expect(page.getByText("Ticket #2 · очередь")).toHaveCount(0);
     await page.screenshot({ path: `test-results/floor-shadow-${viewport.width}x${viewport.height}.png`, fullPage: true });
   });
@@ -238,6 +239,7 @@ test("delayed stale GET cannot overwrite a newer mutation snapshot", async ({ pa
   });
   await page.goto("/");
   await page.locator("#shadow-session").selectOption(sessionId);
+  await expect(page.getByText(/Revision 1/)).toBeVisible();
   holdNextGet = true;
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });

@@ -10,3 +10,4 @@ npm-debug.log*
 screenshots
 storage
 public/storage
+scripts/local-only/floor-shadow-lan-gateway.mjs

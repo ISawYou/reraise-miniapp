@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createFloorControlUuid } from "@/lib/floor-control-uuid";
 import { splitPkoBounty, type PkoEvent } from "@/lib/progressive-knockout-core";
 import { isPkoMutationBlocked, usePkoLedgerController } from "./pko-ledger-controller";
 import type { TournamentScoringRulesVersion } from "@/types/domain";
@@ -49,7 +50,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
   }
   function addEntry() {
     if (!candidates.find(p => p.id === entryPlayerId)) return controller.notify("Выберите игрока без активного входа, отмеченного «Пришёл»");
-    void send({ kind: "entry", eventId: crypto.randomUUID(), entryId: crypto.randomUUID(), playerId: entryPlayerId });
+    void send({ kind: "entry", eventId: createFloorControlUuid(), entryId: createFloorControlUuid(), playerId: entryPlayerId });
   }
   function knockOut() {
     if (!victim) return;
@@ -70,7 +71,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
       return `${name(entry?.playerId ?? share.recipientEntryId)}: ${share.points} всего · ${split.earnedPoints} рейтинговых · +${split.growingBounty} к баунти · итог ${Number(entry?.bounty ?? 0) + split.growingBounty}`;
     }).join("\n");
     if (!window.confirm(`Кого выбили: ${name(victim.playerId)}\nБаунти: ${victim.bounty}\n${description}\nЗаписать KO?`)) return;
-    void send({ kind: "knockout", eventId: crypto.randomUUID(), eliminatedEntryId: victim.entryId, shares: allocation });
+    void send({ kind: "knockout", eventId: createFloorControlUuid(), eliminatedEntryId: victim.entryId, shares: allocation });
   }
   const entryNames = new Map((ledger?.events ?? [])
     .filter((event): event is Extract<PkoEvent, { kind: "entry" }> => event.kind === "entry")
@@ -102,7 +103,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
       `Отменить KO #${item.knockoutNumber}?`, description, `${item.bounty} очков`,
       "Зависимые последующие события могут заблокировать отмену.",
     ].join("\n"));
-    if (confirmed) void send({ kind: "void_knockout", eventId: crypto.randomUUID(), targetEventId: item.event.eventId });
+    if (confirmed) void send({ kind: "void_knockout", eventId: createFloorControlUuid(), targetEventId: item.event.eventId });
   }
   return <section ref={sectionRef} aria-label="Журнал Progressive Knockout" data-pko-ledger data-expanded={expanded} className="my-6 rounded-xl border border-amber-700 bg-zinc-900 p-4 text-zinc-100">
       <div className="mb-4 flex flex-wrap justify-between gap-3">
@@ -163,7 +164,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
           <p className="text-sm">{winner ? name(winner.playerId) + " · " + winner.bounty + " очков" : "Нужен один оставшийся активный вход."}</p>
           <button className="mt-2 rounded bg-emerald-700 px-3 py-2 disabled:opacity-50" disabled={blocked || !winner} onClick={() => {
             if (winner && window.confirm("Начислить оставшиеся " + winner.bounty + " очков победителю?")) {
-              void send({ kind: "finish", eventId: crypto.randomUUID(), winnerEntryId: winner.entryId });
+              void send({ kind: "finish", eventId: createFloorControlUuid(), winnerEntryId: winner.entryId });
             }
           }}>Начислить и закрыть журнал</button>
           <p className="mt-2 text-xs text-zinc-400">Затем проверьте места и рейтинг в стандартном завершении турнира ниже.</p>
@@ -209,7 +210,7 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
           const undone = new Set(snapshot.voidedFinishIds);
           const finish = ledger?.events.slice().reverse().find(e => e.kind === "finish" && !undone.has(e.eventId));
           if (finish && window.confirm("Отменить ошибочное закрытие PKO-журнала? До официального завершения турнира баунти победителя вернётся в его активный стек.")) {
-            void send({ kind: "void_finish", eventId: crypto.randomUUID(), targetEventId: finish.eventId });
+              void send({ kind: "void_finish", eventId: createFloorControlUuid(), targetEventId: finish.eventId });
           }
         }}>Отменить ошибочное закрытие журнала</button>}
       </div>}

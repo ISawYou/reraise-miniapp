@@ -2,6 +2,7 @@ import "server-only";
 
 import { assertServerActorRole } from "@/lib/admin-auth";
 import { ShadowFloorError, postgresShadowFloorRepository } from "@/lib/repositories/floor-shadow/PostgresShadowFloorRepository";
+import { getDefaultNewTournamentScoringRulesVersion } from "@/lib/rating-scoring-rules";
 
 export { ShadowFloorError };
 
@@ -26,10 +27,14 @@ export async function listShadowSessions() {
   return postgresShadowFloorRepository.listSessions();
 }
 
-export async function createShadowSession(input: { idempotencyKey: string; permanentTenTableNumber?: number }) {
+export async function createShadowSession(input: { idempotencyKey: string; permanentTenTableNumber?: number; preparedTableCount?: number; tournamentName?: string; tournamentStartsAt?: string | null; startingStack?: number }) {
   const actor = await requireSuperAdmin();
   requireShadowEnabled();
-  return postgresShadowFloorRepository.createSession({ ...input, actorId: actor.id });
+  return postgresShadowFloorRepository.createSession({
+    ...input,
+    actorId: actor.id,
+    scoringRulesVersion: getDefaultNewTournamentScoringRulesVersion("progressive_knockout"),
+  });
 }
 
 export async function readShadowSession(sessionId: string) {
@@ -41,6 +46,9 @@ export async function readShadowSession(sessionId: string) {
 export type ShadowCommand =
   | { command: "add_participant"; expectedRevision: number }
   | { command: "simulate_arrival"; expectedRevision: number; participantId: string }
+  | { command: "admit_player"; expectedRevision: number; participantId: string }
+  | { command: "admit_running_player"; expectedRevision: number; participantId: string; tableId: string; seatNumber: number; blindPositionConfirmed: boolean }
+  | { command: "start_play"; expectedRevision: number }
   | { command: "queue_participant"; expectedRevision: number; participantId: string }
   | { command: "seat_participant"; expectedRevision: number; participantId: string; tableId: string; seatNumber: number }
   | { command: "seat_next"; expectedRevision: number; tableId: string; seatNumber: number }
@@ -61,6 +69,9 @@ export async function executeShadowCommand(sessionId: string, idempotencyKey: st
   switch (input.command) {
     case "add_participant": return postgresShadowFloorRepository.addParticipant(common);
     case "simulate_arrival": return postgresShadowFloorRepository.simulateArrival({ ...common, participantId: input.participantId });
+    case "admit_player": return postgresShadowFloorRepository.admitPlayer({ ...common, participantId: input.participantId });
+    case "admit_running_player": return postgresShadowFloorRepository.admitRunningPlayer({ ...common, participantId: input.participantId, tableId: input.tableId, seatNumber: input.seatNumber, blindPositionConfirmed: input.blindPositionConfirmed });
+    case "start_play": return postgresShadowFloorRepository.startPlay(common);
     case "queue_participant": return postgresShadowFloorRepository.queueParticipant({ ...common, participantId: input.participantId });
     case "seat_participant": return postgresShadowFloorRepository.seatParticipant({ ...common, participantId: input.participantId, tableId: input.tableId, seatNumber: input.seatNumber });
     case "seat_next": return postgresShadowFloorRepository.seatNext({ ...common, tableId: input.tableId, seatNumber: input.seatNumber });
