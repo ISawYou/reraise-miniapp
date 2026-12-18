@@ -1,6 +1,7 @@
 "use client";
 
 import { isPkoMutationBlocked, usePkoLedgerController } from "./pko-ledger-controller";
+import { createFloorControlUuid } from "@/lib/floor-control-uuid";
 import type { PkoEvent } from "@/lib/progressive-knockout-core";
 import type { TournamentScoringRulesVersion } from "@/types/domain";
 
@@ -44,7 +45,7 @@ export function PkoPlayerQuickActions({
 
   function addEntry() {
     if (!availability.canAct || activeEntries.length || mutationBlocked || state.mutation === "saving") return;
-    void controller.append({ kind: "entry", eventId: crypto.randomUUID(), entryId: crypto.randomUUID(), playerId: player.id });
+    void controller.append({ kind: "entry", eventId: createFloorControlUuid(), entryId: createFloorControlUuid(), playerId: player.id });
   }
 
   return <div data-pko-player-actions={player.id} data-pko-mobile-summary={!compact || undefined} data-compact={compact || undefined}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { createFloorControlUuid } from "@/lib/floor-control-uuid";
 import { ShadowPrintAgentPanel } from "./floor-print-agent-panel";
 import { ShadowStaffGrantPanel } from "./shadow-staff-grant-panel";
 import { LocalRoleSwitcher } from "./local-role-switcher";
@@ -93,7 +94,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     mutationInFlight.current = true;
     setBusy(true); setError(""); setMessage("");
     const creation = retry && pendingCreation.current ? pendingCreation.current : {
-      key: crypto.randomUUID(), body: {
+      key: createFloorControlUuid(), body: {
         permanentTenTableNumber: tableNumberForTen,
         preparedTableCount,
         tournamentName: tournamentName.trim(),
@@ -139,7 +140,7 @@ export function ShadowFloorScreen({ enabled, initialSessions }: { enabled: boole
     setBusy(true); setError(""); setMessage("");
     const mutation = retry && pendingMutation.current ? pendingMutation.current : {
       sessionId: snapshot.session.id,
-      key: crypto.randomUUID(),
+      key: createFloorControlUuid(),
       body: { command: commandName, expectedRevision: snapshot.session.revision, ...fields },
     };
     pendingMutation.current = mutation;

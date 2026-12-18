@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createFloorControlUuid } from "@/lib/floor-control-uuid";
 
 type Grant = { grantId: string; actorId: string; capability: string; tableId: string | null; expiresAt: string };
 export function ShadowStaffGrantPanel({ sessionId, revision, tables }: { sessionId: string; revision: number; tables: Array<{ id: string; tableNumber: number }> }) {
@@ -13,8 +14,8 @@ export function ShadowStaffGrantPanel({ sessionId, revision, tables }: { session
   const load = async () => { setGrants(await fetchGrants()); };
   useEffect(() => { let active = true; void fetchGrants().then(value => { if (active) setGrants(value); }).catch(e => { if (active) setMessage(e.message); }); return () => { active = false; }; }, [fetchGrants]);
   async function grant() {
-    const key = crypto.randomUUID();
-    const id = crypto.randomUUID();
+    const key = createFloorControlUuid();
+    const id = createFloorControlUuid();
     const r = await fetch("/api/admin/floor-control/shadow/staff-grants", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ sessionId, expectedRevision: revision, targetActorId, capability, tableId: capability === "dealer_view" ? tableId : null, grantId: id, expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString() }) });
     const data = await r.json();
     if (!r.ok) { setMessage(data.error || "Не удалось выдать доступ"); return; }
@@ -22,7 +23,7 @@ export function ShadowStaffGrantPanel({ sessionId, revision, tables }: { session
   }
   async function revoke(grant: Grant) {
     if (!window.confirm("Отозвать синтетический доступ сотрудника?")) return;
-    const r = await fetch(`/api/admin/floor-control/shadow/staff-grants/${sessionId}/${grant.grantId}`, { method: "DELETE", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ expectedRevision: revision }) });
+    const r = await fetch(`/api/admin/floor-control/shadow/staff-grants/${sessionId}/${grant.grantId}`, { method: "DELETE", headers: { "content-type": "application/json", "idempotency-key": createFloorControlUuid() }, body: JSON.stringify({ expectedRevision: revision }) });
     const data = await r.json();
     if (!r.ok) { setMessage(data.error || "Не удалось отозвать доступ"); return; }
     setMessage("Доступ отозван."); await load(); window.location.reload();
