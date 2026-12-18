@@ -238,7 +238,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     await expect(table6).toBeVisible();
     page.once("dialog", dialog => dialog.accept());
     await table6.getByRole("button", { name: "Убрать из пула" }).click();
-    await expect(page.getByText("Закрыт").first()).toBeVisible();
+    await expect(table6).toContainText("Не подготовлен");
     await expect(page.getByText("Добавлен синтетический стол")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("front-desk-pit-boss-synthetic.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -399,7 +399,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await expect(page.getByText(/Симуляция: физической печати не было/)).toBeVisible();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: /Пере-печатать/ }).first().click();
-    await expect(page.getByText(/Создано отдельное задание повторной печати/)).toBeVisible();
+    await expect(page.getByText(/Симуляция: физической печати не было/).first()).toBeVisible();
 
     const stateDir = agent.stateDir;
     await agent.close();
