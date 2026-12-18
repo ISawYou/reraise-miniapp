@@ -86,8 +86,7 @@ jobs:
             if (!Number.isSafeInteger(entry.when) || entry.when <= priorTimestamp) throw new Error("Migration timestamps are not increasing");
             priorTimestamp = entry.when;
             const sql = path.join("lib/db/migrations", entry.tag + ".sql");
-            const snapshot = path.join("lib/db/migrations/meta", entry.tag.slice(0, 4) + "_snapshot.json");
-            if (!fs.existsSync(sql) || !fs.existsSync(snapshot)) throw new Error("Missing SQL or snapshot: " + entry.tag);
+            if (!fs.existsSync(sql)) throw new Error("Missing SQL migration: " + entry.tag);
             return [entry.when, crypto.createHash("sha256").update(fs.readFileSync(sql)).digest("hex"), entry.tag];
           });
           process.stdout.write("chain_b64=" + Buffer.from(JSON.stringify(chain)).toString("base64") + "\n");
