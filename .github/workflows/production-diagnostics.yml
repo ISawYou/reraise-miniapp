@@ -1,170 +1,437 @@
-name: Production Diagnostics
+name: Production Release Preflight (read-only)
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Enter READ_ONLY to run read-only production checks
+        required: true
+        type: string
+      expected_main_sha:
+        description: Exact main SHA to inspect
+        required: true
+        type: string
+      operator_window:
+        description: Owner confirms staff writes are paused and a brief app restart window is safe
+        required: true
+        type: choice
+        options:
+          - NOT_CONFIRMED
+          - CONFIRMED_NO_STAFF_WRITES_AND_SAFE_WINDOW
 
 permissions:
   contents: read
 
+# Serialize with Deploy and Production Migrations.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
-  diagnostics:
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Serialize diagnostics with deploy and maintenance. The job only reads
-    # production state, but it should never inspect a half-recreated container.
-    concurrency:
-      group: production-deploy
-      cancel-in-progress: false
+    timeout-minutes: 20
     steps:
-      - name: Configure SSH
+      - name: Validate bounded invocation
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          OPERATOR_WINDOW: ${{ inputs.operator_window }}
         run: |
           set -Eeuo pipefail
-          mkdir -p ~/.ssh
-          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "${{ secrets.VPS_SSH_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
-
-      - name: Read-only diagnostics on VPS
-        run: |
-          set -Eeuo pipefail
-          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT || 22 }}" \
-            -o StrictHostKeyChecking=yes \
-            -o ServerAliveInterval=15 \
-            -o ServerAliveCountMax=6 \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<'REMOTE_SCRIPT'
-          set -Eeuo pipefail
-
-          section() {
-            printf '\n================ %s ================\n' "$1"
+          [ "$GITHUB_REF" = "refs/heads/ops/production-release-preflight-2026-12-18" ] || {
+            echo "BLOCKED: run only from the reviewed preflight branch." >&2
+            exit 1
+          }
+          [ "$CONFIRMATION" = "READ_ONLY" ] || { echo "BLOCKED: confirmation mismatch." >&2; exit 1; }
+          [[ "$EXPECTED_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "BLOCKED: invalid main SHA." >&2; exit 1; }
+          [[ "$OPERATOR_WINDOW" == "NOT_CONFIRMED" || "$OPERATOR_WINDOW" == "CONFIRMED_NO_STAFF_WRITES_AND_SAFE_WINDOW" ]] || {
+            echo "BLOCKED: invalid operator window choice." >&2
+            exit 1
           }
 
-          section "HOST"
-          echo "--- hostname ---"
-          hostname
-          echo "--- uptime ---"
-          uptime
-          echo "--- load ---"
-          cat /proc/loadavg
-          echo "--- memory ---"
-          free -h
-          echo "--- disk ---"
-          df -h
+      - name: Checkout the exact main snapshot being inspected
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
 
-          section "RERAISE CHECKOUT"
-          cd /opt/reraise
-          echo "--- current commit ---"
-          git rev-parse HEAD
-          git log -1 --oneline --decorate
-          echo "--- git status ---"
-          git status --short --branch
-          echo "--- migration 0007 in checkout ---"
-          if test -f lib/db/migrations/0007_odd_annihilus.sql; then
-            echo "present: lib/db/migrations/0007_odd_annihilus.sql"
-            sha256sum lib/db/migrations/0007_odd_annihilus.sql
+      - name: Verify main SHA and build migration hash manifest
+        id: manifest
+        env:
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+        run: |
+          set -Eeuo pipefail
+          actual_main_sha="$(git rev-parse HEAD)"
+          [ "$actual_main_sha" = "$EXPECTED_MAIN_SHA" ] || {
+            echo "BLOCKED: main changed; rerun with the current main SHA." >&2
+            exit 1
+          }
+          node <<'NODE' >> "$GITHUB_OUTPUT"
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const journal = JSON.parse(fs.readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
+          if (!Array.isArray(journal.entries) || journal.entries.length === 0) throw new Error("Invalid migration journal");
+          let prior = -1;
+          const chain = journal.entries.map((entry, index) => {
+            if (entry.idx !== index) throw new Error("Migration indexes are not contiguous");
+            if (!Number.isSafeInteger(entry.when) || entry.when <= prior) throw new Error("Migration timestamps are not increasing");
+            prior = entry.when;
+            if (!/^[0-9]{4}_[a-z0-9_]+$/.test(entry.tag)) throw new Error("Invalid migration tag");
+            const sql = path.join("lib/db/migrations", entry.tag + ".sql");
+            const snapshot = path.join("lib/db/migrations/meta", entry.tag.slice(0, 4) + "_snapshot.json");
+            if (!fs.existsSync(sql) || !fs.existsSync(snapshot)) throw new Error("Missing SQL or snapshot: " + entry.tag);
+            return [entry.when, crypto.createHash("sha256").update(fs.readFileSync(sql)).digest("hex"), entry.tag];
+          });
+          process.stdout.write("chain_b64=" + Buffer.from(JSON.stringify(chain)).toString("base64") + "\n");
+          NODE
+          echo "Preflight main SHA: $actual_main_sha"
+
+      - name: Configure SSH on runner
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$VPS_SSH_KEY" ] && [ -n "$VPS_HOST" ] || { echo "BLOCKED: VPS SSH configuration unavailable." >&2; exit 1; }
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/preflight_key"
+          chmod 600 "$HOME/.ssh/preflight_key"
+          ssh-keyscan -p "${VPS_SSH_PORT:-22}" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+
+      - name: Read-only production preflight over SSH
+        env:
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          EXPECTED_CHAIN_B64: ${{ steps.manifest.outputs.chain_b64 }}
+          OPERATOR_WINDOW: ${{ inputs.operator_window }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$VPS_USER" ] && [ -n "$VPS_HOST" ] && [ -n "$EXPECTED_CHAIN_B64" ] || {
+            echo "BLOCKED: required preflight inputs unavailable." >&2
+            exit 1
+          }
+          ssh -i "$HOME/.ssh/preflight_key" -p "${VPS_SSH_PORT:-22}" \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=6 \
+            "$VPS_USER@$VPS_HOST" \
+            "EXPECTED_MAIN_SHA='$EXPECTED_MAIN_SHA' EXPECTED_CHAIN_B64='$EXPECTED_CHAIN_B64' OPERATOR_WINDOW='$OPERATOR_WINDOW' bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+
+          APP_DIR=/opt/reraise
+          APP=re-raise
+          DB=poker-clock-db
+          DB_NAME=reraise
+          DB_USER=reraise
+          LOCK=/var/lock/poker-production.lock
+          PUBLIC_URL=https://re-raise.ru
+          FAILED=0
+          gate() {
+            local name="$1" state="$2" detail="$3"
+            detail="$(printf '%s' "$detail" | tr '\n|' '  ')"
+            printf 'GATE|%s|%s|%s\n' "$name" "$state" "$detail"
+            [ "$state" = PASS ] || FAILED=1
+          }
+
+          # Shared kernel lock is read-only and prevents manual exclusive deploy/rollback while inspecting.
+          if [ -f "$LOCK" ]; then
+            exec 9<"$LOCK"
+            if flock -n -s 9; then gate VPS_LOCK PASS "shared read lock held"; else gate VPS_LOCK FAIL "exclusive VPS operation is active"; fi
           else
-            echo "absent: lib/db/migrations/0007_odd_annihilus.sql"
+            gate VPS_LOCK UNKNOWN "production lock file is missing"
           fi
 
-          section "DOCKER CONTAINERS"
-          docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
-
-          for container in re-raise poker-clock-db; do
-            echo "--- $container ---"
-            if docker inspect "$container" >/dev/null 2>&1; then
-              docker inspect "$container" --format 'status={{.State.Status}} running={{.State.Running}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}} oom_killed={{.State.OOMKilled}} exit_code={{.State.ExitCode}} started_at={{.State.StartedAt}} finished_at={{.State.FinishedAt}} image={{.Image}}'
-            else
-              echo "container not found"
-            fi
-          done
-
-          section "APPLICATION LOGS (LAST 15 MINUTES, MAX 150 LINES)"
-          if docker inspect re-raise >/dev/null 2>&1; then
-            docker logs --since 15m --tail 150 re-raise 2>&1 |
-              sed -E -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1[REDACTED]/Ig' -e 's/((token|secret|password|cookie|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig'
+          if [ -e "$APP_DIR/.deploy-recovery-state" ]; then gate RECOVERY_MARKER FAIL "interrupted deploy marker exists"; else gate RECOVERY_MARKER PASS "no interrupted deploy marker"; fi
+          shopt -s nullglob
+          staged=("$APP_DIR"/docker-compose.deploy.*.yml)
+          if [ "${#staged[@]}" -eq 0 ]; then gate STAGED_DEPLOY_CONFIG PASS "no leftover candidate compose"; else gate STAGED_DEPLOY_CONFIG FAIL "candidate compose remains"; fi
+          if docker ps --filter ancestor=ghcr.io/isawyou/re-raise-migrator -q 2>/dev/null | grep -q .; then
+            gate MIGRATOR_PROCESS FAIL "migrator container is running"
           else
-            echo "re-raise container not found; logs unavailable"
+            gate MIGRATOR_PROCESS PASS "no migrator container is running"
           fi
 
-          section "DOCKER DISK USAGE"
-          docker system df
+          app_state=""
+          app_ref=""
+          app_id=""
+          if docker inspect "$APP" >/dev/null 2>&1; then
+            app_state="$(docker inspect "$APP" --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' 2>/dev/null || true)"
+            app_ref="$(docker inspect "$APP" --format '{{.Config.Image}}' 2>/dev/null || true)"
+            app_id="$(docker inspect "$APP" --format '{{.Image}}' 2>/dev/null || true)"
+          fi
+          if [ "$app_state" = "running|healthy" ]; then gate APP_CONTAINER PASS "app running and Docker healthy"; else gate APP_CONTAINER FAIL "app is not running and healthy"; fi
 
-          section "OOM SIGNALS"
-          echo "--- Docker OOM flags are included above. Kernel journal, best effort ---"
-          if command -v journalctl >/dev/null 2>&1; then
-            OOM_LINES="$(
-              journalctl -k --since '24 hours ago' --no-pager 2>/dev/null |
-                grep -Ei 'out of memory|oom-kill|oom_reaper|killed process' |
-                tail -n 100 || true
+          app_sha=""
+          if [[ "$app_ref" =~ ^ghcr\.io/isawyou/re-raise:([0-9a-f]{40})$ ]]; then
+            app_sha="${BASH_REMATCH[1]}"
+            tag_id="$(docker image inspect "$app_ref" --format '{{.Id}}' 2>/dev/null || true)"
+            if [ -n "$app_id" ] && [ "$tag_id" = "$app_id" ]; then gate APP_IMAGE PASS "immutable SHA tag resolves to running image"; else gate APP_IMAGE FAIL "tag does not resolve to running image"; fi
+          else
+            gate APP_IMAGE UNKNOWN "running image is not tagged by an exact SHA"
+          fi
+          if [ -n "$app_sha" ] && [ "$app_sha" = "$EXPECTED_MAIN_SHA" ]; then
+            gate DEPLOYED_MAIN_SHA PASS "running SHA matches inspected main"
+          elif [ -n "$app_sha" ]; then
+            gate DEPLOYED_MAIN_SHA FAIL "running SHA differs from inspected main"
+          else
+            gate DEPLOYED_MAIN_SHA UNKNOWN "running SHA unavailable"
+          fi
+
+          db_state=""
+          if docker inspect "$DB" >/dev/null 2>&1; then
+            db_state="$(docker inspect "$DB" --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' 2>/dev/null || true)"
+          fi
+          if [ "$db_state" = "running|healthy" ]; then gate POSTGRES_CONTAINER PASS "PostgreSQL running and Docker healthy"; else gate POSTGRES_CONTAINER FAIL "PostgreSQL not running and healthy"; fi
+
+          sql_output=""
+          if [ "$db_state" = "running|healthy" ]; then
+            sql_output="$(docker exec -i "$DB" psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" 2>/dev/null <<'SQL' || true
+          BEGIN TRANSACTION READ ONLY;
+          SET LOCAL statement_timeout = '5s';
+          SELECT 'DB|' || current_database() || '|' || current_setting('server_version_num') || '|' || current_setting('transaction_read_only');
+          SELECT 'CHAIN|' || COALESCE(json_agg(json_build_array(created_at::bigint, hash) ORDER BY created_at, id)::text, '[]')
+            FROM drizzle.__drizzle_migrations;
+          SELECT 'ACTIVE|' || COALESCE(json_agg(json_build_object(
+            'id', id, 'title', title, 'start_at', start_at, 'status', status, 'source_mode', source_mode,
+            'active_registrations', active_registrations, 'arrived', arrived, 'live_entries', live_entries,
+            'eliminations', eliminations, 'late_snapshot', late_snapshot, 'pko_events', pko_events,
+            'rebuy_state', rebuy_state, 'operations', operations, 'gameplay_operations', gameplay_operations, 'results', results,
+            'has_operational_footprint', has_operational_footprint, 'starts_within_24h', starts_within_24h,
+            'overdue', overdue
+          ) ORDER BY start_at)::text, '[]')
+          FROM (
+            SELECT e.*,
+              (arrived OR live_entries OR eliminations OR late_snapshot OR pko_events OR rebuy_state OR gameplay_operations OR results) AS has_operational_footprint,
+              (status IN ('open','closed') AND start_at <= now() + interval '24 hours') AS starts_within_24h,
+              (status IN ('open','closed') AND start_at <= now()) AS overdue
+            FROM (
+              SELECT t.id::text AS id, t.title, t.start_at, t.status, t.source_mode,
+                (SELECT count(*)::int FROM public.registrations r WHERE r.tournament_id=t.id AND r.status IN ('registered','waitlist','attended')) AS active_registrations,
+                EXISTS (SELECT 1 FROM public.tournament_attendance a WHERE a.tournament_id=t.id AND a.arrived=true) AS arrived,
+                EXISTS (SELECT 1 FROM public.tournament_live_entries le WHERE le.tournament_id=t.id AND (le.arrived=true OR le.rebuys>0 OR le.addons>0 OR le.knockouts>0 OR le.place IS NOT NULL)) AS live_entries,
+                EXISTS (SELECT 1 FROM public.tournament_player_eliminations e WHERE e.tournament_id=t.id AND e.eliminated=true) AS eliminations,
+                EXISTS (SELECT 1 FROM public.tournament_late_registration s WHERE s.tournament_id=t.id) AS late_snapshot,
+                EXISTS (SELECT 1 FROM public.tournament_pko_events p WHERE p.tournament_id=t.id) AS pko_events,
+                EXISTS (SELECT 1 FROM public.tournament_rebuy_state rb WHERE rb.tournament_id=t.id AND (rb.rebuys>0 OR rb.addons>0)) AS rebuy_state,
+                EXISTS (SELECT 1 FROM public.tournament_operations op WHERE op.tournament_id=t.id) AS operations,
+                EXISTS (SELECT 1 FROM public.tournament_operations op WHERE op.tournament_id=t.id AND
+                  (COALESCE(op.knockouts,0)>0 OR COALESCE(op.boss_knockouts,0)>0 OR COALESCE(op.free_reentries,0)>0 OR
+                   COALESCE(op.mystery_points,0)>0 OR COALESCE(op.mystery_envelopes_won,0)>0 OR op.place IS NOT NULL)) AS gameplay_operations,
+                EXISTS (SELECT 1 FROM public.results res WHERE res.tournament_id=t.id) AS results
+              FROM public.tournaments t
+              WHERE t.status <> 'completed'
+            ) e
+          ) candidates
+          WHERE has_operational_footprint OR starts_within_24h;
+          SELECT 'MIGRATOR_ACTIVITY|' || count(*)::text
+            FROM pg_stat_activity
+            WHERE datname=current_database() AND pid<>pg_backend_pid()
+              AND state='active' AND query ILIKE '%__drizzle_migrations%';
+          ROLLBACK;
+          SQL
             )"
-            if test -n "$OOM_LINES"; then
-              printf '%s\n' "$OOM_LINES"
+          fi
+
+          db_line="$(printf '%s\n' "$sql_output" | sed -n 's/^DB|//p' | head -n 1)"
+          chain_json="$(printf '%s\n' "$sql_output" | sed -n 's/^CHAIN|//p' | head -n 1)"
+          active_json="$(printf '%s\n' "$sql_output" | sed -n 's/^ACTIVE|//p' | head -n 1)"
+          migrator_activity="$(printf '%s\n' "$sql_output" | sed -n 's/^MIGRATOR_ACTIVITY|//p' | head -n 1)"
+          if [[ "$db_line" == "$DB_NAME|"* ]] && [[ "$db_line" == *"|on" ]]; then
+            gate POSTGRES_READ_ONLY_QUERY PASS "connected to expected DB in READ ONLY transaction"
+          else
+            gate POSTGRES_READ_ONLY_QUERY UNKNOWN "read-only SQL check failed"
+          fi
+
+          if [ -n "$chain_json" ]; then
+            expected_json="$(printf '%s' "$EXPECTED_CHAIN_B64" | base64 -d 2>/dev/null || true)"
+            if python3 - "$expected_json" "$chain_json" <<'PY'
+          import json, sys
+          expected, actual = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+          ok = len(expected) == len(actual) and all(
+              int(a[0]) == int(e[0]) and a[1] == e[1]
+              for a, e in zip(actual, expected)
+          )
+          raise SystemExit(0 if ok else 1)
+          PY
+            then
+              applied="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$chain_json")"
+              gate MIGRATION_CHAIN PASS "all $applied applied timestamps and hashes match exact main chain"
             else
-              echo "No readable OOM entries found in the last 24 hours."
+              gate MIGRATION_CHAIN FAIL "production migrations are pending or differ from main"
             fi
           else
-            echo "journalctl is unavailable."
+            gate MIGRATION_CHAIN UNKNOWN "migration history unavailable"
           fi
+          if [ "$migrator_activity" = "0" ]; then gate NO_UNFINISHED_MIGRATION PASS "no active migration-history query"; elif [ -n "$migrator_activity" ]; then gate NO_UNFINISHED_MIGRATION FAIL "active migration-history query exists"; else gate NO_UNFINISHED_MIGRATION UNKNOWN "migration activity unavailable"; fi
 
-          section "ACADEMY POSTGRES READ-ONLY VERIFICATION"
-          if ! docker inspect re-raise >/dev/null 2>&1; then
-            echo "re-raise container not found; database verification unavailable"
+          clock_output=""
+          if [ -n "$active_json" ]; then
+            clock_output="$(ACTIVE_JSON="$active_json" python3 - "$PUBLIC_URL" <<'PY'
+          import json, os, sys, urllib.parse, urllib.request
+          base = sys.argv[1].rstrip("/")
+          rows = json.loads(os.environ["ACTIVE_JSON"])
+          ids = [row["id"] for row in rows]
+          states = {}
+          try:
+              for offset in range(0, len(ids), 20):
+                  chunk = ids[offset:offset + 20]
+                  query = urllib.parse.urlencode({"ids": ",".join(chunk)})
+                  req = urllib.request.Request(base + "/api/tournaments/live-state?" + query,
+                                               headers={"Accept": "application/json"})
+                  with urllib.request.urlopen(req, timeout=12) as response:
+                      payload = json.loads(response.read())
+                  results = payload.get("results")
+                  if not isinstance(results, dict):
+                      raise ValueError("invalid live-state response")
+                  for tournament_id in chunk:
+                      item = results.get(tournament_id)
+                      clock = item.get("clock") if isinstance(item, dict) else None
+                      state = clock.get("status") if isinstance(clock, dict) else None
+                      if state not in {"draft", "running", "paused", "finished"}:
+                          state = "unknown"
+                      states[tournament_id] = state
+                      print("CLOCK|" + tournament_id + "|" + state)
+          except Exception:
+              print("CLOCK_API|unknown")
+              raise SystemExit(2)
+          running = sum(v in {"running", "paused"} for v in states.values())
+          unknown = sum(v == "unknown" for v in states.values())
+          mismatch = sum(1 for row in rows if states.get(row["id"]) == "finished" and row["status"] != "completed")
+          footprint = sum(bool(row["has_operational_footprint"]) for row in rows)
+          overdue = sum(bool(row["overdue"]) for row in rows)
+          scheduled = sum(bool(row["starts_within_24h"]) for row in rows)
+          print("SUMMARY|active=" + str(running + footprint + overdue)
+                + "|unknown=" + str(unknown + mismatch)
+                + "|scheduled_24h=" + str(scheduled))
+          PY
+            )" || clock_output=""
+          fi
+          scheduled_count=0
+          if [ -z "$active_json" ]; then
+            gate ACTIVE_TOURNAMENTS PASS "no non-completed records with operational facts or start within 24 hours"
+          elif [ -z "$clock_output" ] || printf '%s\n' "$clock_output" | grep -q '^CLOCK_API|unknown$'; then
+            gate ACTIVE_TOURNAMENTS UNKNOWN "canonical SQL succeeded but Poker Clock could not be verified"
+            scheduled_count=1
           else
-            # Use the running app container's existing DATABASE_URL without
-            # printing it. PostgreSQL enforces READ ONLY for this transaction.
-            docker exec re-raise node -e '
-              const postgres = require("postgres");
-              const expectedHash = "4e1042a420f6a97a5988700bc639552d6c1885185d18b7abd6770d286d39cc01";
-              (async () => {
-                const sql = postgres(process.env.DATABASE_URL, { max: 1 });
-                try {
-                  const result = await sql.begin(async (tx) => {
-                    await tx.unsafe("SET TRANSACTION READ ONLY");
-                    const objects = await tx.unsafe(`
-                      SELECT
-                        to_regclass(\x27public.academy_lesson_progress\x27)::text AS progress_table,
-                        to_regclass(\x27public.academy_training_attempts\x27)::text AS attempts_table,
-                        to_regprocedure(
-                          \x27public.record_academy_training_attempt(uuid,uuid,text,integer,boolean)\x27
-                        )::text AS record_function,
-                        to_regclass(\x27drizzle.__drizzle_migrations\x27)::text AS migrations_table
-                    `);
-
-                    let migration = [{ migration_0007_hash_present: false, migration_rows: null }];
-                    if (objects[0]?.migrations_table) {
-                      migration = await tx.unsafe(
-                        "SELECT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE hash = $1) AS migration_0007_hash_present, count(*)::int AS migration_rows FROM drizzle.__drizzle_migrations",
-                        [expectedHash],
-                      );
-                    }
-
-                    let academyRows = [{ progress_rows: null, attempt_rows: null }];
-                    if (objects[0]?.progress_table && objects[0]?.attempts_table) {
-                      academyRows = await tx.unsafe(`
-                        SELECT
-                          (SELECT count(*)::int FROM public.academy_lesson_progress) AS progress_rows,
-                          (SELECT count(*)::int FROM public.academy_training_attempts) AS attempt_rows
-                      `);
-                    }
-
-                    return { objects: objects[0], migration: migration[0], rows: academyRows[0] };
-                  });
-                  console.log(JSON.stringify(result, null, 2));
-                } finally {
-                  await sql.end();
-                }
-              })().catch((error) => {
-                console.error("Read-only Academy verification failed:", error.message);
-                process.exit(1);
-              });
-            '
+            ACTIVE_JSON="$active_json" python3 - <<'PY'
+          import json, os
+          for row in json.loads(os.environ["ACTIVE_JSON"]):
+              safe = lambda value: str(value).replace("|", "/").replace("\n", " ").replace("\r", " ")
+              print("TOURNAMENT|" + "|".join(safe(row[key]) for key in ("id", "title", "start_at", "status", "source_mode"))
+                    + "|registered=" + safe(row["active_registrations"])
+                    + "|arrived=" + safe(row["arrived"])
+                    + "|gameplay_evidence=" + safe(row["has_operational_footprint"]))
+          PY
+            printf '%s\n' "$clock_output" | grep '^CLOCK|' || true
+            summary="$(printf '%s\n' "$clock_output" | sed -n 's/^SUMMARY|//p' | tail -n 1)"
+            active_count="$(printf '%s\n' "$summary" | sed -n 's/.*active=\([0-9][0-9]*\).*/\1/p')"
+            unknown_count="$(printf '%s\n' "$summary" | sed -n 's/.*unknown=\([0-9][0-9]*\).*/\1/p')"
+            scheduled_count="$(printf '%s\n' "$summary" | sed -n 's/.*scheduled_24h=\([0-9][0-9]*\).*/\1/p')"
+            active_count="${active_count:-0}"
+            unknown_count="${unknown_count:-0}"
+            scheduled_count="${scheduled_count:-0}"
+            if [ "$active_count" -gt 0 ]; then
+              gate ACTIVE_TOURNAMENTS FAIL "$active_count have gameplay evidence, running clock, or overdue open state"
+            elif [ "$unknown_count" -gt 0 ]; then
+              gate ACTIVE_TOURNAMENTS UNKNOWN "$unknown_count clock/state results are unknown or inconsistent"
+            else
+              gate ACTIVE_TOURNAMENTS PASS "zero live gameplay; clock cross-check passed"
+            fi
           fi
 
-          section "PUBLIC READ-ONLY SMOKE"
-          for url in https://re-raise.ru/api/health https://re-raise.ru/academy https://re-raise.ru/api/settings; do
-            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url" || true)"
-            echo "$url -> $status"
-          done
+          if [ "$OPERATOR_WINDOW" = "CONFIRMED_NO_STAFF_WRITES_AND_SAFE_WINDOW" ]; then
+            gate OWNER_RESTART_WINDOW PASS "owner confirmed no staff writes in progress and a brief restart window"
+          else
+            gate OWNER_RESTART_WINDOW UNKNOWN "owner must confirm staff operations are paused before app restart"
+          fi
 
-          echo ""
-          echo "Diagnostics completed. No production changes were requested."
-          REMOTE_SCRIPT
+          free_disk="$(df -PB1 / 2>/dev/null | awk 'NR==2 {print $4}')"
+          available_memory="$(awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null)"
+          if [[ "$free_disk" =~ ^[0-9]+$ ]] && [ "$free_disk" -ge 2147483648 ]; then
+            gate DISK_SPACE PASS "free bytes=$free_disk (minimum 2 GiB)"
+          else
+            gate DISK_SPACE FAIL "free disk below 2 GiB or unavailable"
+          fi
+          if [[ "$available_memory" =~ ^[0-9]+$ ]] && [ "$available_memory" -ge 805306368 ]; then
+            gate MEMORY PASS "available bytes=$available_memory (minimum 768 MiB)"
+          else
+            gate MEMORY FAIL "available memory below 768 MiB or unavailable"
+          fi
+
+          backup_root="$HOME/reraise-backups/postgresql"
+          latest_backup=""
+          if [ -d "$backup_root" ]; then
+            latest_backup="$(find "$backup_root" -maxdepth 1 -type f -name 'reraise-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
+          fi
+          if [ -n "$latest_backup" ] && [ -s "$latest_backup" ]; then
+            backup_age="$(( $(date +%s) - $(stat -c %Y "$latest_backup") ))"
+            file_mode="$(stat -c %a "$latest_backup")"
+            dir_mode="$(stat -c %a "$backup_root")"
+            magic="$(head -c 5 "$latest_backup" 2>/dev/null || true)"
+            if [ "$backup_age" -ge 0 ] && [ "$backup_age" -le 86400 ] \
+              && [[ "$file_mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$file_mode & 077) == 0 )) \
+              && [[ "$dir_mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$dir_mode & 077) == 0 )) \
+              && [ "$magic" = "PGDMP" ] \
+              && docker exec -i "$DB" pg_restore --list < "$latest_backup" >/dev/null 2>&1; then
+              name="$(basename "$latest_backup")"
+              size="$(stat -c %s "$latest_backup")"
+              gate POSTGRES_BACKUP PASS "latest=$name age_seconds=$backup_age bytes=$size; custom-format TOC verified; private permissions"
+            else
+              gate POSTGRES_BACKUP FAIL "latest dump stale, unreadable, malformed, or permissions unsafe; no backup created"
+            fi
+          else
+            gate POSTGRES_BACKUP UNKNOWN "no readable dump found; no backup created"
+          fi
+
+          pair_tool="$APP_DIR/scripts/rollback-pair.py"
+          pair_id=""
+          pair_manifest=""
+          if [ -f "$pair_tool" ]; then pair_id="$(python3 "$pair_tool" get-current "$APP_DIR" 2>/dev/null || true)"; fi
+          if [ -n "$pair_id" ]; then pair_manifest="$(python3 "$pair_tool" validate "$APP_DIR" "$pair_id" 2>/dev/null || true)"; fi
+          if [ -n "$pair_manifest" ]; then
+            pair_image_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["image_id"])' <<<"$pair_manifest")"
+            pair_sha="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_release_sha"])' <<<"$pair_manifest")"
+            pair_compose="$APP_DIR/rollback-pairs/$pair_id/docker-compose.yml"
+            marker_image_id="$(docker image inspect ghcr.io/isawyou/re-raise:rollback-previous --format '{{.Id}}' 2>/dev/null || true)"
+            local_image_id="$(docker image inspect "$pair_image_id" --format '{{.Id}}' 2>/dev/null || true)"
+            if [ "$marker_image_id" = "$pair_image_id" ] && [ "$local_image_id" = "$pair_image_id" ] \
+              && [ -f "$pair_compose" ] \
+              && RERAISE_IMAGE="$pair_image_id" docker compose --project-directory "$APP_DIR" -f "$pair_compose" config --quiet >/dev/null 2>&1 \
+              && RERAISE_IMAGE="$pair_image_id" docker compose --project-directory "$APP_DIR" -f "$pair_compose" config --environment 2>/dev/null \
+                | python3 "$pair_tool" check-environment "$APP_DIR" "$pair_id" >/dev/null 2>&1; then
+              gate ROLLBACK_PAIR PASS "pair=$pair_id source_sha=$pair_sha; image, Compose, checksum and required environment validated"
+            else
+              gate ROLLBACK_PAIR FAIL "rollback image/Compose/environment pair is incomplete or incompatible"
+            fi
+          else
+            gate ROLLBACK_PAIR UNKNOWN "durable rollback pair could not be validated"
+          fi
+
+          if [ -n "$app_ref" ] && RERAISE_IMAGE="$app_ref" docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.yml" config --quiet >/dev/null 2>&1; then
+            gate CURRENT_COMPOSE PASS "canonical production Compose parses with existing environment"
+          else
+            gate CURRENT_COMPOSE UNKNOWN "current Compose compatibility could not be checked"
+          fi
+
+          shadow_flag="$(docker exec "$APP" node -e '
+            const value = process.env.RERAISE_SHADOW_FLOOR_ENABLED;
+            process.stdout.write(value === "true" ? "ON" :
+              (value === undefined || value === "" || value === "false" || value === "0") ? "OFF" : "UNKNOWN");
+          ' 2>/dev/null || true)"
+          if [ "$shadow_flag" = OFF ]; then gate SHADOW_FLAG PASS "effective server-side flag is OFF"; else gate SHADOW_FLAG FAIL "effective server-side flag is not confirmed OFF"; fi
+
+          health="$(curl --fail --silent --show-error --connect-timeout 4 --max-time 10 "$PUBLIC_URL/api/health" 2>/dev/null || true)"
+          if [ "$health" = '{"ok":true}' ]; then gate PUBLIC_HEALTH PASS "health endpoint is healthy"; else gate PUBLIC_HEALTH FAIL "health endpoint did not return the canonical healthy response"; fi
+
+          if [ "$FAILED" -eq 0 ]; then
+            echo "OVERALL|PASS|machine preflight passed; production data/configuration unchanged"
+          else
+            echo "OVERALL|NO_GO|a gate failed or is unknown; no production state was changed"
+            exit 1
+          fi
+          REMOTE
+
