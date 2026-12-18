@@ -1,4 +1,4 @@
-name: Production Release Preflight (read-only)
+name: Production Diagnostics
 
 on:
   workflow_dispatch:
