@@ -157,7 +157,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     expect((await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`)).status()).toBe(403);
     expect((await page.request.post("/api/admin/floor-control/shadow/staff-grants", { headers: { "content-type": "application/json", "idempotency-key": "operator-cannot-grant" }, data: {} })).status()).toBe(403);
     await page.goto("/admin/floor-control/shadow/staff");
-    await expect(page.getByRole("heading", { name: "Front Desk / Pit Boss" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Приём игроков" })).toBeVisible();
     const row = page.getByTestId("staff-participant-1");
     let firstStaffPost = true;
     let firstStaffKey = "";
@@ -294,6 +294,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await page.goto("/admin/floor-control/shadow");
     await page.getByRole("button", { name: "Новая synthetic-сессия" }).click();
     await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
+    await page.getByText("Настройки агента, очередь билетов и ручная печать билетов игроков").click();
     await page.getByLabel("Код подключения агента").fill(pairCode);
     await page.getByRole("button", { name: "Подключить" }).click();
     await expect(page.getByText(/Локальный агент подключён/)).toBeVisible();
