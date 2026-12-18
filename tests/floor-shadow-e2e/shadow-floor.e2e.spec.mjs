@@ -64,7 +64,7 @@ test("signed admin runs isolated session end-to-end through Next.js and PostgreS
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/admin/floor-control/shadow");
     await expect(page.getByRole("heading", { name: "Тестовый контроль зала" })).toBeVisible();
-    await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
+    await page.getByRole("button", { name: "Новая synthetic-сессия" }).click();
     await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
 
     for (let i = 1; i <= 3; i += 1) {
@@ -125,7 +125,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
   try {
     await addSessionCookie(page, adminId);
     await page.goto("/admin/floor-control/shadow");
-    await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
+    await page.getByRole("button", { name: "Новая synthetic-сессия" }).click();
     await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
     const sessionId = await page.locator("#shadow-session").inputValue();
     const added = await page.request.post(`/api/admin/floor-control/shadow/sessions/${sessionId}/commands`, {
@@ -292,7 +292,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await addSessionCookie(page, adminId);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/admin/floor-control/shadow");
-    await page.getByRole("button", { name: "Новая тестовая сессия" }).click();
+    await page.getByRole("button", { name: "Новая synthetic-сессия" }).click();
     await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
     await page.getByLabel("Код подключения агента").fill(pairCode);
     await page.getByRole("button", { name: "Подключить" }).click();
