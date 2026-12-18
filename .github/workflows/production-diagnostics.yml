@@ -74,12 +74,17 @@ jobs:
           const path = require("node:path");
           const journal = JSON.parse(fs.readFileSync("lib/db/migrations/meta/_journal.json", "utf8"));
           if (!Array.isArray(journal.entries) || journal.entries.length === 0) throw new Error("Invalid migration journal");
-          let prior = -1;
-          const chain = journal.entries.map((entry, index) => {
-            if (entry.idx !== index) throw new Error("Migration indexes are not contiguous");
-            if (!Number.isSafeInteger(entry.when) || entry.when <= prior) throw new Error("Migration timestamps are not increasing");
-            prior = entry.when;
+          let priorIndex = -1;
+          let priorTimestamp = -1;
+          const chain = journal.entries.map((entry) => {
+            if (!Number.isSafeInteger(entry.idx) || entry.idx < 0 || entry.idx <= priorIndex) {
+              throw new Error("Migration indexes are not strictly increasing");
+            }
             if (!/^[0-9]{4}_[a-z0-9_]+$/.test(entry.tag)) throw new Error("Invalid migration tag");
+            if (Number(entry.tag.slice(0, 4)) !== entry.idx) throw new Error("Migration tag does not match its journal index");
+            priorIndex = entry.idx;
+            if (!Number.isSafeInteger(entry.when) || entry.when <= priorTimestamp) throw new Error("Migration timestamps are not increasing");
+            priorTimestamp = entry.when;
             const sql = path.join("lib/db/migrations", entry.tag + ".sql");
             const snapshot = path.join("lib/db/migrations/meta", entry.tag.slice(0, 4) + "_snapshot.json");
             if (!fs.existsSync(sql) || !fs.existsSync(snapshot)) throw new Error("Missing SQL or snapshot: " + entry.tag);
