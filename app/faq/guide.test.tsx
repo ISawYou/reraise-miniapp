@@ -91,8 +91,8 @@ it("keeps public format FAQ copy version-aware and defers exact scoring to each 
   expect(publicFaq).toContain("Дополнительный бонус +10 начисляется за выбивание Босса или за нокаут, совершённый Боссом");
 });
 it("keeps Phoenix and monthly final in ordinary create options, excluding qualification final", () => {
-  const source = readFileSync("app/admin/tournaments/create/page.tsx", "utf8");
-  const options = source.split("TOURNAMENT_TYPE_OPTIONS:")[1].split("];")[0];
+  const source = readFileSync("config/tournament-type-options.ts", "utf8");
+  const options = source.split("CREATE_TOURNAMENT_TYPE_OPTIONS:")[1].split("];")[0];
   expect(options).toContain('"phoenix"');
   expect(options).toContain("FINAL_MONTH_PRESET");
   expect(options).not.toContain('"qualification_final"');
