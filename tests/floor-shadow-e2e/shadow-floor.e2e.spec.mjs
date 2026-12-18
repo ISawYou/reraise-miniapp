@@ -125,6 +125,7 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
   try {
     await addSessionCookie(page, adminId);
     await page.goto("/admin/floor-control/shadow");
+    await page.getByLabel("Подготовить столов").selectOption({ label: "1 из 5 в зале" });
     await page.getByRole("button", { name: "Новая synthetic-сессия" }).click();
     await expect(page.getByRole("heading", { name: "Карта зала · 5 столов" })).toBeVisible();
     const sessionId = await page.locator("#shadow-session").inputValue();
@@ -177,17 +178,16 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
       retryStaffBody = route.request().postDataJSON();
       return route.continue();
     });
-    await row.getByRole("button", { name: "Отметить приход" }).click();
+    await row.getByRole("button", { name: "Принять и посадить" }).click();
     await expect(page.getByRole("button", { name: "Повторить ту же операцию" })).toBeVisible();
     await page.getByRole("button", { name: "Повторить ту же операцию" }).click();
     await expect(row).toContainText("Пришёл");
     expect(retryStaffKey).toBe(firstStaffKey);
     expect(retryStaffBody).toEqual(firstStaffBody);
     const afterRetry = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
-    expect(afterRetry.events.filter((event) => event.command === "arrival_simulated" && event.payload.participantId === participant.participantId)).toHaveLength(1);
+    expect(afterRetry.events.filter((event) => event.command === "player_admitted" && event.payload.participantId === participant.participantId)).toHaveLength(1);
+    expect(afterRetry.participants.find(current => current.id === participant.participantId)).toMatchObject({ state: "seated" });
     await page.unroute(`**/api/admin/floor-control/shadow/staff/sessions/${sessionId}/commands`);
-    await row.getByRole("button", { name: "В FIFO" }).click();
-    await expect(page.getByText("Очередь FIFO").locator(".." )).toContainText("1");
 
     await addSessionCookie(page, adminId);
     const afterFront = await page.request.get(`/api/admin/floor-control/shadow/sessions/${sessionId}`).then(r => r.json());
@@ -228,14 +228,11 @@ test("Front Desk, Pit Boss and table-scoped Dealer use signed identities and syn
     }).toBe(true);
     const finishedLedger = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}/pko`).then(r => r.json());
     expect(finishedLedger.snapshot).toMatchObject({ finished: true, outstandingBounty: 0 });
-    await page.getByRole("combobox", { name: "Свободное место для очереди" }).selectOption({ index: 1 });
-    page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "Посадить следующего" }).click();
     await expect.poll(async () => {
       const state = await page.request.get(`/api/admin/floor-control/shadow/staff/sessions/${sessionId}`).then(r => r.json());
-      return state.participants.find(current => current.id === participant.participantId)?.tableId ?? null;
-    }).toBeTruthy();
-    await expect(page.getByTestId("staff-participant-1")).toContainText(/стол\/место 1/i);
+      return state.participants.find(current => current.id === participant.participantId)?.state ?? null;
+    }).toBe("seated");
+    await expect(page.getByTestId("staff-participant-1")).toContainText(/стол 1/i);
     await page.getByRole("button", { name: "Добавить стол" }).click();
     const table6 = page.locator("article").filter({ hasText: "Стол 6" });
     await expect(table6).toBeVisible();
@@ -357,6 +354,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     await page.locator("#shadow-session").selectOption(sessionId);
     await expect(page.getByTestId("shadow-participant-1")).toContainText("Приход отмечен");
     await expect(page.getByTestId("shadow-participant-2")).toContainText("Приход отмечен");
+    await page.getByText("Настройки агента, очередь билетов и ручная печать билетов игроков").click();
     const row = page.getByTestId("shadow-participant-1");
     await row.getByRole("button", { name: "В физическую очередь" }).click();
     await firstPostSeen;
@@ -372,6 +370,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     // Refresh the canonical session revision before issuing the next serialized staff command.
     await page.reload();
     await page.locator("#shadow-session").selectOption(sessionId);
+    await page.getByText("Настройки агента, очередь билетов и ручная печать билетов игроков").click();
     await expect(page.getByTestId("shadow-participant-2")).toBeVisible();
     const second = page.getByTestId("shadow-participant-2");
     await second.getByRole("button", { name: "В физическую очередь" }).click();
@@ -405,6 +404,7 @@ test("real Next/PostgreSQL synthetic events sync to the local print agent withou
     agent = await createPrintAgent({ stateDir, mode: "simulation", port: 3917, onPairingCode: code => { pairCode = code; } });
     await page.reload();
     await page.locator("#shadow-session").selectOption(sessionId);
+    await page.getByText("Настройки агента, очередь билетов и ручная печать билетов игроков").click();
     const seatTicket = `${fifoHead.displayName} · S-${String(fifoHead.participantNumber).padStart(4, "0")}`;
     await expect(page.getByText(seatTicket).first()).toBeVisible();
     const jobList = await fetch(`http://127.0.0.1:3917/api/jobs`, { headers: { origin: "http://127.0.0.1:4181", authorization: `Bearer ${await page.evaluate(() => localStorage.getItem("reraise.floor.print.agent.token.v1"))}` } }).then(response => response.json());
