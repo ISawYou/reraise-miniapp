@@ -128,6 +128,8 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
           "$doc=New-Object System.Drawing.Printing.PrintDocument;",
           "$doc.PrinterSettings.PrinterName=$env:FLOOR_PRINT_PRINTER;",
           "if (-not $doc.PrinterSettings.IsValid) { throw 'Выбранный системный принтер недоступен' };",
+          "$resolution=$doc.PrinterSettings.PrinterResolutions | Where-Object { $_.X -eq 203 -and $_.Y -eq 203 } | Select-Object -First 1;",
+          "if (-not $resolution) { throw 'Драйвер принтера не предлагает разрешение 203×203 dpi' }; $doc.DefaultPageSettings.PrinterResolution=$resolution;",
           "$doc.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0);",
           "$w=[int][Math]::Round([double]$env:FLOOR_PRINT_WIDTH_MM*3.937); $h=[int][Math]::Round([double]$env:FLOOR_PRINT_HEIGHT_MM*3.937);",
           "$paper=New-Object System.Drawing.Printing.PaperSize('RERAISE',$w,$h); $doc.DefaultPageSettings.PaperSize=$paper;",

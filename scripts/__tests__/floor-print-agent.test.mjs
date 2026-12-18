@@ -101,6 +101,8 @@ test("Windows adapter sends the rendered PNG to the Windows spooler at configure
   assert.match(args.at(-1), /OpenStandardInput/);
   assert.match(args.at(-1), /Image\]::FromStream/);
   assert.match(args.at(-1), /DrawImage/);
+  assert.match(args.at(-1), /PrinterResolutions.*203.*203/);
+  assert.match(args.at(-1), /не предлагает разрешение 203/);
   assert.doesNotMatch(args.at(-1), /DrawString|Consolas/);
   assert.match(args.at(-1), /PaperSize\('RERAISE',\$w,\$h\)/);
   assert.deepEqual(options.input, png);
