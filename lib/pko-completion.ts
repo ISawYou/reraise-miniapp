@@ -1,6 +1,7 @@
 import type { RatingPointsV2Result } from "@/features/rating-v2";
 import {
   PkoAccountingError,
+  effectivePkoEvents,
   replayPkoEvents,
   type PkoEvent,
   type PkoSnapshot,
@@ -47,7 +48,7 @@ export function validatePkoCompletion(
   }
   const soloCounts = new Map<string, number>();
   const entryOwner = new Map(snapshot.entries.map(entry => [entry.entryId, entry.playerId]));
-  for (const event of events) {
+  for (const event of effectivePkoEvents(events)) {
     if (event.kind !== "knockout" || snapshot.voidedKnockoutIds.includes(event.eventId)) continue;
     // Only an unambiguous sole KO recipient is represented in the legacy
     // numeric KO count. Explicitly split KO shares live in the event ledger.

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFloorControlUuid } from "@/lib/floor-control-uuid";
-import { splitPkoBounty, type PkoEvent } from "@/lib/progressive-knockout-core";
+import { effectivePkoEvents, planPkoKnockoutCorrection, replayPkoEvents, splitPkoBounty, type PkoEvent } from "@/lib/progressive-knockout-core";
 import { isPkoMutationBlocked, usePkoLedgerController } from "./pko-ledger-controller";
 import type { TournamentScoringRulesVersion } from "@/types/domain";
 import { REBALANCED_PKO_STARTING_BOUNTY } from "@/lib/rating-scoring-rules";
@@ -14,6 +14,7 @@ type KnockoutHistoryItem = {
   victimName: string;
   bounty: number;
   recipientRows: { entryId: string; name: string; points: number }[];
+  correctedReason?: string;
 };
 export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVersion = "current" }: Props) {
   const { controller, state } = usePkoLedgerController(id, locked, onChanged, true, scoringRulesVersion);
@@ -29,6 +30,10 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
   const koMode=state.koMode;
   const recipientEntryId=state.recipientEntryId;
   const [playerSearch, setPlayerSearch] = useState("");
+  const [correctionTargetId, setCorrectionTargetId] = useState<string | null>(null);
+  const [correctionRecipientId, setCorrectionRecipientId] = useState("");
+  const [correctionShareInputs, setCorrectionShareInputs] = useState<Record<string, string>>({});
+  const [correctionReason, setCorrectionReason] = useState("");
   const selectedRecipients=state.selectedRecipientEntryIds;
   const name = useCallback((id: string) => players.find(p => p.id === id)?.name ?? id, [players]);
   const reload = useCallback(() => controller.load(true), [controller]);
@@ -77,7 +82,11 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
     .filter((event): event is Extract<PkoEvent, { kind: "entry" }> => event.kind === "entry")
     .map(event => [event.entryId, players.find(player => player.id === event.playerId)?.name ?? `ID игрока ${event.playerId}`] as const));
   const historyName = (entryId: string) => entryNames.get(entryId) ?? `ID входа ${entryId}`;
-  const knockoutHistory: KnockoutHistoryItem[] = (ledger?.events ?? []).flatMap((event, eventIndex, events) => {
+  const correctionByTarget = new Map<string, string>();
+  for (const event of ledger?.events ?? []) if (event.kind === "correct_knockouts") {
+    for (const correction of event.corrections) correctionByTarget.set(correction.targetEventId, event.reason);
+  }
+  const knockoutHistory: KnockoutHistoryItem[] = effectivePkoEvents(ledger?.events ?? []).flatMap((event, eventIndex, events) => {
     if (event.kind !== "knockout") return [];
     const knockoutNumber = events.slice(0, eventIndex + 1).filter(item => item.kind === "knockout").length;
     const victimEntry = events.slice(0, eventIndex).find(item => item.kind === "entry" && item.entryId === event.eliminatedEntryId);
@@ -92,8 +101,59 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
       victimName: victimEntry?.kind === "entry" ? players.find(player => player.id === victimEntry.playerId)?.name ?? `ID игрока ${victimEntry.playerId}` : `ID входа ${event.eliminatedEntryId}`,
       bounty: recipientRows.reduce((sum, share) => sum + share.points, 0),
       recipientRows,
+      correctedReason: correctionByTarget.get(event.eventId),
     }];
   });
+  const correctionTargetIndex = correctionTargetId ? (ledger?.events.findIndex(event => event.eventId === correctionTargetId) ?? -1) : -1;
+  const effectiveEvents = useMemo(() => effectivePkoEvents(ledger?.events ?? []), [ledger?.events]);
+  const correctionTargetEvent = correctionTargetIndex >= 0 ? effectiveEvents[correctionTargetIndex] : null;
+  const correctionBefore = correctionTargetIndex > 0 ? replayPkoEvents(effectiveEvents.slice(0, correctionTargetIndex)) : null;
+  const correctionVictim = correctionTargetEvent?.kind === "knockout"
+    ? correctionBefore?.entries.find(entry => entry.entryId === correctionTargetEvent.eliminatedEntryId)
+    : null;
+  const correctionVictimBounty = correctionVictim?.bounty ?? 0;
+  const correctionChoices = correctionBefore?.entries.filter(entry => entry.status === "active" && entry.entryId !== correctionVictim?.entryId) ?? [];
+  const correctionShares = correctionTargetEvent?.kind === "knockout"
+    ? correctionTargetEvent.shares.length === 1
+      ? correctionRecipientId ? [{ recipientEntryId: correctionRecipientId, points: correctionVictimBounty }] : []
+      : Object.entries(correctionShareInputs).flatMap(([recipientEntryId, raw]) => raw.trim() ? [{ recipientEntryId, points: Number(raw) }] : [])
+    : [];
+  const correctionPlan = (() => {
+    if (!ledger || !correctionTargetId || !correctionReason.trim() || !correctionShares.length) return { plan: null, error: "Укажите получателя и причину исправления." };
+    try {
+      return { plan: planPkoKnockoutCorrection({ events: ledger.events, targetEventId: correctionTargetId, eventId: createFloorControlUuid(), reason: correctionReason.trim(), shares: correctionShares }), error: "" };
+    } catch (error) {
+      return { plan: null, error: error instanceof Error ? error.message : "Невозможно безопасно пересчитать зависимые события." };
+    }
+  })();
+  const correctionChanges = correctionPlan.plan?.event.corrections ?? [];
+  const correctionPlayerDeltas = correctionPlan.plan && ledger ? correctionPlan.plan.snapshot.players.flatMap(after => {
+    const before = ledger.snapshot.players.find(item => item.playerId === after.playerId);
+    const delta = after.totalPkoRatingPoints - (before?.totalPkoRatingPoints ?? 0);
+    return delta ? [{ playerId: after.playerId, delta }] : [];
+  }) : [];
+  function beginCorrection(item: KnockoutHistoryItem) {
+    setCorrectionTargetId(item.event.eventId);
+    setCorrectionRecipientId("");
+    setCorrectionShareInputs({});
+    setCorrectionReason("");
+  }
+  function cancelCorrection() {
+    setCorrectionTargetId(null);
+    setCorrectionRecipientId("");
+    setCorrectionShareInputs({});
+    setCorrectionReason("");
+  }
+  function confirmCorrection() {
+    if (!correctionPlan.plan) return;
+    const summary = correctionChanges.map(change => {
+      const historyItem = knockoutHistory.find(candidate => candidate.event.eventId === change.targetEventId);
+      return `KO #${historyItem?.knockoutNumber ?? "?"}: ${change.shares.map(share => `${historyName(share.recipientEntryId)} ${share.points}`).join(", ")}`;
+    }).join("\n");
+    if (!window.confirm(`Проверьте полный пересчёт зависимых KO.\n\n${summary}\n\nДобавить append-only исправление в журнал? Исходные события сохраняются.`)) return;
+    void send(correctionPlan.plan.event);
+    cancelCorrection();
+  }
   function confirmUndo(item: KnockoutHistoryItem) {
     const recipients = item.recipientRows.map(share => `${share.name} — ${share.points} очков`).join("\n");
     const description = item.recipientRows.length === 1
@@ -193,13 +253,31 @@ export function PkoLedgerPanel({ id, players, locked, onChanged, scoringRulesVer
                   <strong>KO #{item.knockoutNumber}</strong>
                   <p className="mt-1">{item.recipientRows.length === 1 ? `${item.recipientRows[0].name} выбил ${item.victimName}` : `Выбыл ${item.victimName}`}</p>
                   <p className="text-zinc-300">{item.bounty} очков</p>
+                  {item.correctedReason && <p className="mt-1 text-xs text-amber-300">Исправлено append-only: {item.correctedReason}</p>}
                   {item.recipientRows.length > 1 && <div className="mt-1 text-zinc-400">Получатели: {item.recipientRows.map(share => <span className="mr-3 inline-block" key={share.entryId}>{share.name} — {share.points} очков</span>)}</div>}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={isVoided ? "rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-300" : "rounded bg-emerald-950 px-2 py-1 text-xs text-emerald-300"}>{isVoided ? "Отменён" : "Активен"}</span>
-                  {!locked && !snapshot.finished && !isVoided && <button type="button" disabled={blocked} className="rounded border border-amber-600 px-3 py-1 text-sm text-amber-200 disabled:opacity-50" onClick={() => confirmUndo(item)}>Отменить KO</button>}
+                  {!locked && !snapshot.finished && !isVoided && !item.correctedReason && <>
+                    <button type="button" disabled={blocked || !!correctionTargetId} className="rounded border border-amber-600 px-3 py-1 text-sm text-amber-200 disabled:opacity-50" onClick={() => confirmUndo(item)}>Отменить KO</button>
+                    <button type="button" disabled={blocked || !!correctionTargetId} className="rounded border border-sky-600 px-3 py-1 text-sm text-sky-200 disabled:opacity-50" onClick={() => beginCorrection(item)}>Исправить получателя нокаута</button>
+                  </>}
                 </div>
               </div>
+              {correctionTargetId === item.event.eventId && <div className="mt-3 grid gap-2 rounded border border-sky-800 bg-sky-950/30 p-3" data-ko-correction-editor>
+                <h4 className="font-semibold text-sky-200">Исправить получателя KO #{item.knockoutNumber}</h4>
+                {correctionTargetEvent?.kind === "knockout" && correctionTargetEvent.shares.length === 1 ? <label className="text-sm">Новый получатель
+                  <select aria-label="Новый получатель KO" className="mt-1 w-full rounded bg-zinc-800 p-2" value={correctionRecipientId} onChange={event => setCorrectionRecipientId(event.target.value)}><option value="">Выбрать игрока</option>{correctionChoices.map(entry => <option key={entry.entryId} value={entry.entryId}>{name(entry.playerId)} · {entry.bounty} баунти в тот момент</option>)}</select>
+                </label> : correctionChoices.map(entry => <label key={entry.entryId} className="flex items-center gap-2 text-sm"><span className="min-w-0 flex-1">{name(entry.playerId)} · баунти {entry.bounty}</span><input aria-label={`Новая доля ${name(entry.playerId)}`} type="number" min="0" step="1" className="w-24 rounded bg-zinc-800 p-2" value={correctionShareInputs[entry.entryId] ?? ""} onChange={event => setCorrectionShareInputs(current => ({ ...current, [entry.entryId]: event.target.value }))} /></label>)}
+                <label className="text-sm">Причина <input aria-label="Причина исправления KO" className="mt-1 w-full rounded bg-zinc-800 p-2" maxLength={500} value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} /></label>
+                {correctionPlan.plan ? <div className="rounded bg-zinc-800 p-3 text-sm" data-ko-correction-preview>
+                  <strong>Предварительный пересчёт</strong><p>Исправлено событий: {correctionChanges.length}; факты входов и выбытий сохраняются.</p>
+                  <ul className="my-2 list-inside list-disc">{correctionChanges.map(change => {const historyItem = knockoutHistory.find(candidate => candidate.event.eventId === change.targetEventId); const previous = effectiveEvents.find(event => event.eventId === change.targetEventId); const from = previous?.kind === "knockout" ? previous.shares.map(share => `${historyName(share.recipientEntryId)} — ${share.points}`).join(", ") : ""; const to = change.shares.map(share => `${historyName(share.recipientEntryId)} — ${share.points}`).join(", "); return <li key={change.targetEventId}>KO #{historyItem?.knockoutNumber}: {from} → {to}</li>;})}</ul>
+                  <p>Изменения PKO-очков: {correctionPlayerDeltas.map(change => `${name(change.playerId)} ${change.delta > 0 ? "+" : ""}${change.delta}`).join(" · ") || "нет"}</p>
+                  <p>Баунти создано / начислено / осталось: {correctionPlan.plan.snapshot.totalBountyCreated} / {correctionPlan.plan.snapshot.distributedRatingPoints} / {correctionPlan.plan.snapshot.outstandingBounty}</p>
+                </div> : <p role="status" className="text-sm text-amber-200">{correctionPlan.error}{correctionTargetEvent?.kind === "knockout" && correctionTargetEvent.shares.length > 1 && <span> Распределите ровно {correctionVictim?.bounty ?? 0} очков между получателями.</span>}</p>}
+                <div className="flex gap-2"><button type="button" disabled={!correctionPlan.plan || blocked} className="rounded bg-sky-700 px-3 py-2 font-semibold disabled:opacity-50" onClick={confirmCorrection}>Подтвердить исправление и записать</button><button type="button" className="rounded border border-zinc-500 px-3 py-2" onClick={cancelCorrection}>Отмена</button></div>
+              </div>}
             </li>;
           })}
         </ol>}

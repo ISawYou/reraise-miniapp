@@ -60,4 +60,22 @@ describe("PKO ledger frozen rating reconciliation", () => {
     expect(x.perPlayer.get("b")?.soloKnockouts).toBe(0);
     expect(x.snapshot.distributedRatingPoints).toBe(18);
   });
+  it("uses corrected KO recipients for completion's numeric knockouts", () => {
+    const corrected: PkoEvent[] = [
+      { kind: "entry", eventId: "c1", entryId: "victim", playerId: "victim", startingBounty: 10 },
+      { kind: "entry", eventId: "c2", entryId: "wrong", playerId: "wrong", startingBounty: 10 },
+      { kind: "entry", eventId: "c3", entryId: "right", playerId: "right", startingBounty: 10 },
+      { kind: "knockout", eventId: "ck1", eliminatedEntryId: "victim", shares: [{ recipientEntryId: "wrong", points: 10 }] },
+      { kind: "knockout", eventId: "ck2", eliminatedEntryId: "wrong", shares: [{ recipientEntryId: "right", points: 10 }] },
+      { kind: "correct_knockouts", eventId: "cc1", reason: "Wrong recipient", corrections: [{ targetEventId: "ck1", shares: [{ recipientEntryId: "right", points: 10 }] }] },
+      { kind: "finish", eventId: "cf1", winnerEntryId: "right" },
+    ];
+    const allocation = validatePkoCompletion([
+      { player_id: "right", place: 1, arrived: true, entries: 1 },
+      { player_id: "wrong", place: 2, arrived: true, entries: 1 },
+      { player_id: "victim", place: 3, arrived: true, entries: 1 },
+    ], corrected);
+    expect(allocation.perPlayer.get("wrong")?.soloKnockouts).toBe(0);
+    expect(allocation.perPlayer.get("right")?.soloKnockouts).toBe(2);
+  });
 });

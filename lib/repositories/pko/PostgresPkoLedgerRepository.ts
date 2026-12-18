@@ -106,6 +106,9 @@ export class PostgresPkoLedgerRepository {
       if (!actor || !["admin", "operator"].includes(actor.role) || actor.isBlocked || actor.mergedIntoPlayerId) {
         throw new PkoLedgerError("Недостаточно прав на изменение PKO", 403);
       }
+      if (event.kind === "correct_knockouts" && actor.role !== "admin") {
+        throw new PkoLedgerError("Корректировать историю PKO может только администратор", 403);
+      }
 
       const rows = await tx.select({
         sequence: tournamentPkoEvents.sequence,

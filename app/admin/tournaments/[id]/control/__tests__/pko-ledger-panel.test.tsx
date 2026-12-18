@@ -158,6 +158,53 @@ describe("PKO console ledger UI", () => {
     }
   });
 
+  it("shows the effective corrected recipient and disables whole-KO undo", async () => {
+    const correction: PkoEvent = {
+      kind: "correct_knockouts", eventId: "correction-1", reason: "Wrong recipient corrected",
+      corrections: [{ targetEventId: "ko-1", shares: [{ recipientEntryId: "c1", points: 6 }] }],
+    };
+    h.request.mockReset().mockResolvedValue(snapshot([...historyEvents.slice(0, 4), correction]));
+    await mount();
+    await act(async () => element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    const row = element.querySelector<HTMLElement>('[data-ko-event-id="ko-1"]')!;
+    expect(row.textContent).toContain("Charlie выбил Bravo");
+    expect(row.textContent).toContain("Исправлено append-only: Wrong recipient corrected");
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("previews an append-only recipient correction and requires explicit confirmation", async () => {
+    const simple: PkoEvent[] = [
+      { kind: "entry", eventId: "entry-a", entryId: "a1", playerId: "a" },
+      { kind: "entry", eventId: "entry-b", entryId: "b1", playerId: "b" },
+      { kind: "entry", eventId: "entry-c", entryId: "c1", playerId: "c" },
+      { kind: "knockout", eventId: "ko-correctable", eliminatedEntryId: "b1", shares: [{ recipientEntryId: "a1", points: 6 }] },
+    ];
+    const correction: PkoEvent = { kind: "correct_knockouts", eventId: "correction-new", reason: "Wrong recipient", corrections: [{ targetEventId: "ko-correctable", shares: [{ recipientEntryId: "c1", points: 6 }] }] };
+    h.request.mockReset().mockResolvedValueOnce(snapshot(simple))
+      .mockResolvedValueOnce(snapshot([...simple, correction]))
+      .mockResolvedValueOnce(snapshot([...simple, correction]));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      await mount();
+      await act(async () => element.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const row = element.querySelector<HTMLElement>('[data-ko-event-id="ko-correctable"]')!;
+      const edit = Array.from(row.querySelectorAll("button")).find(button => button.textContent === "Исправить получателя нокаута")!;
+      await act(async () => edit.click());
+      const select = element.querySelector<HTMLSelectElement>('select[aria-label="Новый получатель KO"]')!;
+      await act(async () => { select.value = "c1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      const reason = element.querySelector<HTMLInputElement>('input[aria-label="Причина исправления KO"]')!;
+      await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(reason, "Wrong recipient"); reason.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(element.querySelector("[data-ko-correction-preview]")?.textContent).toContain("Исправлено событий: 1");
+      const save = Array.from(element.querySelectorAll("button")).find(button => button.textContent === "Подтвердить исправление и записать")!;
+      expect(save.disabled).toBe(false);
+      await act(async () => save.click());
+      expect(confirm.mock.calls[0][0]).toContain("append-only");
+      expect(JSON.parse(h.request.mock.calls[1][1].body).event).toMatchObject({ kind: "correct_knockouts", reason: "Wrong recipient", corrections: [{ targetEventId: "ko-correctable", shares: [{ recipientEntryId: "c1", points: 6 }] }] });
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("keeps history visible and explains a dependent undo rejection", async () => {
     h.request.mockReset().mockResolvedValueOnce(snapshot(historyEvents.slice(0, 4)))
       .mockRejectedValueOnce(new Error("Зависимое событие"))
