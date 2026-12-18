@@ -10,10 +10,15 @@ on:
       - docs/tournament-floor-control-phase-0
       - feature/floor-control-phase-1-shadow
       - main
+      - hotfix/next-page-export-build-2026-12-17
     paths:
       - "app/admin/floor-control/shadow/**"
       - "app/api/admin/floor-control/shadow/**"
+      - "app/api/floor-control/shadow/dealer/**"
+      - "app/dealer/shadow-floor/**"
       - "features/floor-shadow.ts"
+      - "features/floor-shadow-staff.ts"
+      - "lib/admin-permissions.ts"
       - "lib/db/schema/floorShadow.ts"
       - "lib/db/schema/index.ts"
       - "lib/db/migrations/0051_floor_shadow_core.sql"
@@ -25,6 +30,18 @@ on:
       - "tests/floor-shadow-browser/**"
       - "tests/floor-shadow-e2e/**"
       - "scripts/floor-shadow-local-sandbox.mjs"
+      - "scripts/floor-shadow-integrated-sandbox.mjs"
+      - "scripts/floor-owner-demo.mjs"
+      - "scripts/floor-print-agent.mjs"
+      - "scripts/floor-print-sandbox.mjs"
+      - "scripts/__tests__/floor-print-agent.test.mjs"
+      - "scripts/__tests__/floor-print-ticket-image.test.mjs"
+      - "tests/floor-shadow-browser/print-agent.spec.mjs"
+      - "lib/floor-print-ticket.mjs"
+      - "lib/floor-print-ticket.d.mts"
+      - "lib/floor-print-ticket-image.mjs"
+      - "lib/floor-shadow-print-jobs.ts"
+      - "lib/floor-shadow-seating.ts"
       - "docs/floor-control/**"
       - "docker-compose.yml"
       - ".github/workflows/floor-shadow-verification.yml"
@@ -170,10 +187,14 @@ jobs:
           NODE
       - name: Shadow core PostgreSQL integration and authorization
         run: npx vitest run lib/repositories/floor-shadow/__tests__/PostgresShadowFloorRepository.postgres.test.ts lib/__tests__/floor-shadow-authorization.test.ts
+      - name: Local print-agent and ticket renderer tests
+        run: |
+          npm run test:floor-print-agent
+          node --test scripts/__tests__/floor-print-ticket-image.test.mjs
       - name: TypeScript and scoped ESLint
         run: |
           npx tsc --noEmit
-          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow features/floor-shadow.ts lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts tests/floor-shadow-browser tests/floor-shadow-e2e
+          npx eslint app/admin/floor-control/shadow app/api/admin/floor-control/shadow app/api/floor-control/shadow/dealer app/dealer/shadow-floor features/floor-shadow.ts features/floor-shadow-staff.ts lib/admin-permissions.ts lib/floor-print-ticket.mjs lib/floor-print-ticket.d.mts lib/floor-print-ticket-image.mjs lib/db/schema/floorShadow.ts lib/repositories/floor-shadow lib/__tests__/floor-shadow-authorization.test.ts scripts/floor-print-agent.mjs scripts/__tests__/floor-print-agent.test.mjs scripts/__tests__/floor-print-ticket-image.test.mjs tests/floor-shadow-browser tests/floor-shadow-e2e
       - name: Production build
         run: npm run build
       - name: Install authenticated E2E runner

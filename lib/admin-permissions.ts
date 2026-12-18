@@ -40,6 +40,11 @@ function route(method: OperatorRoute["method"], path: string): OperatorRoute {
 }
 
 const OPERATOR_ALLOWED_ROUTES: OperatorRoute[] = [
+  route("GET", "/api/admin/floor-control/shadow/staff/sessions"),
+  route("GET", "/api/admin/floor-control/shadow/staff/sessions/:sessionId"),
+  route("POST", "/api/admin/floor-control/shadow/staff/sessions/:sessionId/commands"),
+  route("GET", "/api/admin/floor-control/shadow/staff/sessions/:sessionId/pko"),
+  route("POST", "/api/admin/floor-control/shadow/staff/sessions/:sessionId/pko"),
   route("GET", "/api/admin/support"),
   route("GET", "/api/admin/support/:id"),
   route("POST", "/api/admin/support/:id/messages"),
