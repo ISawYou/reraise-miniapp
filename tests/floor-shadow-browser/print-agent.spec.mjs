@@ -105,7 +105,7 @@ test("Shadow queue and seating events create unique tickets, preview, simulate p
   const sandbox = await openSandbox(page, { width: 390, height: 844 });
   await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
   await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await expect(page.getByText(/Агент подключён/)).toBeVisible();
   await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
   await expect.poll(() => sandbox.jobs.size).toBe(1);
   expect([...sandbox.jobs.values()][0].id).toMatch(/event:\d+:waitlist$/);
@@ -134,7 +134,7 @@ test("agent interruption keeps the ticket locally and reconnect flushes the same
   const sandbox = await openSandbox(page, { width: 1440, height: 900 });
   await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
   await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await expect(page.getByText(/Агент подключён/)).toBeVisible();
   sandbox.disconnect();
   await expect(page.getByText("Агент не подключён")).toBeVisible({ timeout: 5000 });
   await page.getByTestId("shadow-participant-1").getByRole("button", { name: "В физическую очередь" }).click();
@@ -151,7 +151,7 @@ async function openAutoPrintSandbox(page) {
   const sandbox = await openSandbox(page, { width: 1440, height: 900 }, { mode: "spooler" });
   await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
   await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await expect(page.getByText(/Агент подключён/)).toBeVisible();
   await page.getByLabel("Автоматически печатать только новые билеты").check();
   return sandbox;
 }
@@ -160,7 +160,7 @@ test("turning automatic print OFF during delayed outbox submission cancels the p
   const sandbox = await openSandbox(page, { width: 1440, height: 900 }, { mode: "spooler" });
   await page.getByLabel("Код подключения агента").fill("TEST-PAIR");
   await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(page.getByText(/Агент доступен/)).toBeVisible();
+  await expect(page.getByText(/Агент подключён/)).toBeVisible();
   await page.getByLabel("Автоматически печатать только новые билеты").check();
 
   let release;
