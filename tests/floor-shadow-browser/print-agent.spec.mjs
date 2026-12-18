@@ -75,11 +75,6 @@ async function openSandbox(page, viewport, { mode = "simulation" } = {}) {
       const job = { ...input, template, previewDataUrl, status: "queued", createdAt: new Date().toISOString() }; jobs.set(job.id, job);
       return route.fulfill({ status: 201, headers, json: { duplicate: false, job } });
     }
-    if (url.pathname === "/api/test-ticket" && request.method() === "POST") {
-      const ticket = { tournamentName: "Тест принтера · SHADOW", nickname: "СИНТЕТИЧЕСКИЙ ИГРОК", ticketNumber: "TEST-LOCAL-01", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8 };
-      const job = { id: "test:unique-ticket", kind: "seat", ticket, status: "queued", createdAt: new Date().toISOString() }; jobs.set(job.id, job);
-      return route.fulfill({ status: 201, headers, json: { job } });
-    }
     const match = url.pathname.match(/^\/api\/jobs\/(.+)\/(print|reprint)$/);
     if (match) {
       const job = jobs.get(decodeURIComponent(match[1]));
@@ -129,9 +124,6 @@ test("Shadow queue and seating events create unique tickets, preview, simulate p
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Пере-печатать…" }).last().click();
   await expect.poll(() => sandbox.jobs.size).toBe(3);
-  await page.getByRole("button", { name: "Создать тестовый билет" }).click();
-  await expect(page.getByText("СИНТЕТИЧЕСКИЙ ИГРОК")).toBeVisible();
-  await expect.poll(() => sandbox.jobs.size).toBe(4);
 });
 
 test("agent interruption keeps the ticket locally and reconnect flushes the same stable identity", async ({ page }) => {
