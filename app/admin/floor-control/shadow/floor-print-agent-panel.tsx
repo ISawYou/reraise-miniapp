@@ -313,7 +313,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
     if (printingJobId) return;
     const currentAgent = agentRef.current;
     const selectedPrinter = printerRef.current;
-    if (!currentAgent.available || !currentAgent.paired || !["spooler", "simulation"].includes(currentAgent.mode) || !currentAgent.instanceId || !currentAgent.printers.some(item => item.name === selectedPrinter && item.status === "ready")) {
+    if (!currentAgent.available || !currentAgent.paired || (currentAgent.mode !== "spooler" && currentAgent.mode !== "simulation") || !currentAgent.instanceId || !currentAgent.printers.some(item => item.name === selectedPrinter && item.status === "ready")) {
       setNotice("Отправка не запущена: этот браузер, агент или выбранный принтер сейчас не готовы.");
       return;
     }
@@ -407,7 +407,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       setSelected(copy);
       const currentAgent = agentRef.current;
       const selectedPrinter = printerRef.current;
-      if (copy.status !== "queued" || !currentAgent.available || !currentAgent.paired || !["spooler", "simulation"].includes(currentAgent.mode) || !currentAgent.instanceId || !currentAgent.printers.some(item => item.name === selectedPrinter && item.status === "ready")) {
+      if (copy.status !== "queued" || !currentAgent.available || !currentAgent.paired || (currentAgent.mode !== "spooler" && currentAgent.mode !== "simulation") || !currentAgent.instanceId || !currentAgent.printers.some(item => item.name === selectedPrinter && item.status === "ready")) {
         setNotice(`Повторное задание ${copy.id} создано, но не отправлено: агент или принтер не готов. Автоматического повтора не будет.`);
         await poll();
         return;
@@ -434,7 +434,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
   }
   const previewWidth = selected?.template?.widthMm ?? widthMm;
   const previewHeight = selected?.template?.heightMm ?? heightMm;
-  const manualSubmissionReady = agent.available && agent.paired && ["spooler", "simulation"].includes(agent.mode) && Boolean(printer) && agent.printers.some(item => item.name === printer && item.status === "ready");
+  const manualSubmissionReady = agent.available && agent.paired && (agent.mode === "spooler" || agent.mode === "simulation") && Boolean(printer) && agent.printers.some(item => item.name === printer && item.status === "ready");
   const playerTickets = latest.filter(job => !job.ticket.testLabel && !job.ticket.ticketNumber.startsWith("TEST-")).slice(0, 6);
 
   return <section id="floor-print-agent-panel" aria-label="Тестовая печать билетов" className="space-y-3 rounded-xl border border-amber-500/30 bg-zinc-950 p-3">
