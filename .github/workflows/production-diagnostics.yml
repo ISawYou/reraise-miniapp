@@ -274,45 +274,42 @@ jobs:
 
           clock_output=""
           if [ -n "$active_json" ]; then
-            clock_output="$(ACTIVE_JSON="$active_json" python3 - "$PUBLIC_URL" <<'PY'
-          import json, os, sys, urllib.parse, urllib.request
-          base = sys.argv[1].rstrip("/")
-          rows = json.loads(os.environ["ACTIVE_JSON"])
-          ids = [row["id"] for row in rows]
-          states = {}
-          try:
-              for offset in range(0, len(ids), 20):
-                  chunk = ids[offset:offset + 20]
-                  query = urllib.parse.urlencode({"ids": ",".join(chunk)})
-                  req = urllib.request.Request(base + "/api/tournaments/live-state?" + query,
-                                               headers={"Accept": "application/json"})
-                  with urllib.request.urlopen(req, timeout=12) as response:
-                      payload = json.loads(response.read())
-                  results = payload.get("results")
-                  if not isinstance(results, dict):
-                      raise ValueError("invalid live-state response")
-                  for tournament_id in chunk:
-                      item = results.get(tournament_id)
-                      clock = item.get("clock") if isinstance(item, dict) else None
-                      state = clock.get("status") if isinstance(clock, dict) else None
-                      if state not in {"draft", "running", "paused", "finished"}:
-                          state = "unknown"
-                      states[tournament_id] = state
-                      print("CLOCK|" + tournament_id + "|" + state)
-          except Exception:
-              print("CLOCK_API|unknown")
-              raise SystemExit(2)
-          running = sum(v in {"running", "paused"} for v in states.values())
-          unknown = sum(v == "unknown" for v in states.values())
-          mismatch = sum(1 for row in rows if states.get(row["id"]) == "finished" and row["status"] != "completed")
-          footprint = sum(bool(row["has_operational_footprint"]) for row in rows)
-          overdue = sum(bool(row["overdue"]) for row in rows)
-          scheduled = sum(bool(row["starts_within_24h"]) for row in rows)
-          print("SUMMARY|active=" + str(running + footprint + overdue)
-                + "|unknown=" + str(unknown + mismatch)
-                + "|scheduled_24h=" + str(scheduled))
-          PY
-            )" || clock_output=""
+            clock_ids="$(printf '%s\n' "$active_json" | python3 -c 'import json,sys; print(",".join(row["id"] for row in json.load(sys.stdin)))')"
+            clock_output="$(timeout 90s docker exec -e "PREFLIGHT_TOURNAMENT_IDS=$clock_ids" "$APP" node -e '
+          const ids = (process.env.PREFLIGHT_TOURNAMENT_IDS || "").split(",").filter(Boolean);
+          const base = (process.env.POKER_CLOCK_BASE_URL || "").replace(/\/$/, "");
+          const token = process.env.POKER_CLOCK_LIVE_STATE_TOKEN || "";
+          const valid = new Set(["draft", "running", "paused", "finished"]);
+          const unknown = () => ids.map((id) => ["CLOCK|" + id + "|unknown", id]);
+          if (!base || !token) {
+            for (const [line] of unknown()) console.log(line);
+          } else {
+            (async () => {
+              for (let offset = 0; offset < ids.length; offset += 20) {
+                const batch = ids.slice(offset, offset + 20);
+                const states = await Promise.all(batch.map(async (id) => {
+                  try {
+                    const response = await fetch(base + "/api/integrations/v1/tournaments/" +
+                      encodeURIComponent(id) + "/live-state", {
+                        headers: { Authorization: "Bearer " + token },
+                        signal: AbortSignal.timeout(8000),
+                        cache: "no-store",
+                      });
+                    if (response.status === 404) return [id, "not_linked"];
+                    if (!response.ok) return [id, "unknown"];
+                    const body = await response.json();
+                    return [id, valid.has(body?.status) ? body.status : "unknown"];
+                  } catch {
+                    return [id, "unknown"];
+                  }
+                }));
+                for (const [id, state] of states) console.log("CLOCK|" + id + "|" + state);
+              }
+            })().catch(() => {
+              for (const [line] of unknown()) console.log(line);
+            });
+          }
+          ' 2>/dev/null)" || clock_output=""
           fi
           scheduled_count=0
           if [ -z "$active_json" ]; then
@@ -391,7 +388,7 @@ jobs:
             gate POSTGRES_BACKUP UNKNOWN "no readable dump found; no backup created"
           fi
 
-          pair_tool="$APP_DIR/scripts/rollback-pair.py"
+          pair_tool="$APP_DIR/rollback-pair.py"
           pair_id=""
           pair_manifest=""
           if [ -f "$pair_tool" ]; then pair_id="$(python3 "$pair_tool" get-current "$APP_DIR" 2>/dev/null || true)"; fi
