@@ -55,7 +55,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
           const base = process.env.BASE_SHA && !/^0+$/.test(process.env.BASE_SHA) ? process.env.BASE_SHA : "origin/main";
-          const changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD", "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+          const changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
           const published = changed.filter(path => {
             const match = path.match(/^lib\/db\/migrations\/(\d{4})_.+\.sql$/);
             return match && Number(match[1]) <= 52;
