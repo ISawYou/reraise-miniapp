@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { floorTicketDataUrl, renderFloorTicketPng } from "../../lib/floor-print-ticket-image.mjs";
 
 test.afterEach(async ({ page }, testInfo) => {
   if (!page.isClosed()) await page.screenshot({ path: testInfo.outputPath("floor-print-final-state.png"), fullPage: true }).catch(() => undefined);
@@ -69,7 +70,9 @@ async function openSandbox(page, viewport, { mode = "simulation" } = {}) {
     if (url.pathname === "/api/jobs" && request.method() === "POST") {
       const input = request.postDataJSON();
       if (jobs.has(input.id)) return route.fulfill({ headers, json: { duplicate: true, job: jobs.get(input.id) } });
-      const job = { ...input, status: "queued", createdAt: new Date().toISOString() }; jobs.set(job.id, job);
+      const template = { widthMm: 80, heightMm: 112, mediaMode: "continuous" };
+      const previewDataUrl = floorTicketDataUrl(await renderFloorTicketPng(input.ticket, template));
+      const job = { ...input, template, previewDataUrl, status: "queued", createdAt: new Date().toISOString() }; jobs.set(job.id, job);
       return route.fulfill({ status: 201, headers, json: { duplicate: false, job } });
     }
     if (url.pathname === "/api/test-ticket" && request.method() === "POST") {
