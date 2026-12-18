@@ -183,7 +183,7 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
     expect((await repo.readSession(session.sessionId)).queue[0].participantId).toBe(b.participantId);
   });
 
-  it("admits with one atomic arrival, random seat and balanced prepared-table load", async () => {
+  it("admits atomically by filling the first prepared table before the next", async () => {
     const session = await newSession();
     let revision = session.revision;
     const ids: string[] = [];
@@ -199,9 +199,10 @@ describe.runIf(!!url)("Shadow Floor isolated core on disposable PostgreSQL", () 
       results.push(admitted);
     }
     const snapshot = await repo.readSession(session.sessionId);
-    const occupancy = snapshot.tables.map(table => table.seats.filter(seat => seat.participant).length).sort((a, b) => a - b);
-    expect(occupancy).toEqual([2, 2, 2, 2, 3]);
-    expect(new Set(snapshot.participants.map(player => player.tableId)).size).toBe(5);
+    const occupancy = snapshot.tables.map(table => table.seats.filter(seat => seat.participant).length);
+    expect(occupancy).toEqual([10, 1, 0, 0, 0]);
+    expect(snapshot.participants.filter(player => player.number <= 10).every(player => player.tableId === snapshot.tables[0].id)).toBe(true);
+    expect(snapshot.participants.find(player => player.number === 11)?.tableId).toBe(snapshot.tables[1].id);
     expect(results.every(result => result.placement === "seated" && result.ticketKind === "seat" && typeof result.ticketNumber === "string")).toBe(true);
     expect(snapshot.participants.every(player => player.arrivedAt && player.state === "seated")).toBe(true);
     expect(snapshot.events.filter(event => event.command === "player_admitted")).toHaveLength(11);

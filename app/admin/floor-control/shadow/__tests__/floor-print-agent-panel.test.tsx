@@ -20,6 +20,8 @@ let jobs: TestJob[];
 let requests: Array<{ url: string; method: string; body?: Record<string, unknown> }>;
 let deferPhysicalResponse: ((response: Response) => void) | null;
 let uncertainFailure = false;
+let systemPrinterName = "Xprinter_XP_365B";
+let staleAgentToken = false;
 
 function installLocalStorage() {
   const values = new Map<string, string>();
@@ -42,6 +44,8 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/admin/floor-control/shadow/staff");
   installLocalStorage();
   window.localStorage.clear();
+  systemPrinterName = "Xprinter_XP_365B";
+  staleAgentToken = false;
   window.localStorage.setItem(tokenKey, "local-test-token");
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   jobs = [{ id: "shadow:older-session:event:4:seat", status: "queued", kind: "seat", ticket: { ticketNumber: "OLD-4" } }];
@@ -51,7 +55,9 @@ beforeEach(() => {
     const body = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : undefined;
     requests.push({ url, method, body });
     if (url.endsWith("/health")) return response({ available: true, paired: true, mode: "spooler", instanceId: "agent-instance-1", jobs: jobs.length });
-    if (url.endsWith("/api/printers")) return response({ mode: "spooler", printers: [{ name: "Xprinter_XP_365B", status: "ready" }] });
+    if (url.endsWith("/api/printers")) return staleAgentToken
+      ? response({ error: "Токен устарел" }, 401)
+      : response({ mode: "spooler", printers: [{ name: systemPrinterName, status: "ready" }] });
     if (url.endsWith("/api/jobs") && method === "GET") return response({ mode: "spooler", jobs, template });
     if (url.endsWith("/api/jobs") && method === "POST") {
       const current = jobs.find(job => job.id === String(body?.id));
@@ -91,6 +97,26 @@ async function renderAndSettle(target = snapshot) {
 }
 
 describe("Front Desk one-click test printing", () => {
+  it("recovers a stale saved queue selection from Windows printer enumeration", async () => {
+    systemPrinterName = "XP-365B (Copy 1)";
+    window.localStorage.setItem("reraise.floor.print.agent.printer.v1", "Xprinter XP-365B");
+    await renderAndSettle();
+    const select = container.querySelector('select[aria-label="Принтер"]') as HTMLSelectElement;
+    const button = container.querySelector('[data-testid="frontdesk-print-test"]') as HTMLButtonElement;
+    expect(select.value).toBe("XP-365B (Copy 1)");
+    expect(window.localStorage.getItem("reraise.floor.print.agent.printer.v1")).toBe("XP-365B (Copy 1)");
+    expect(button.disabled).toBe(false);
+    expect(requests.some(request => request.url.endsWith("/api/printers"))).toBe(true);
+  });
+
+  it("clears a rejected browser token and exposes pairing after the agent rotated it", async () => {
+    staleAgentToken = true;
+    await renderAndSettle();
+    expect(window.localStorage.getItem(tokenKey)).toBeNull();
+    expect(container.querySelector('input[placeholder="Код с экрана локального агента"]')).not.toBeNull();
+    expect(container.textContent).toContain("Введите новый код подключения агента");
+  });
+
   it("turns auto-print off before scanning events after switching sessions", async () => {
     await renderAndSettle();
     const autoPrintToggle = container.querySelector('input[type="checkbox"]') as HTMLInputElement;

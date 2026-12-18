@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createPrintAgent, createSystemPrinterAdapter, makeStableJobId, makeTicketText, resolveAllowedOrigins } from "../floor-print-agent.mjs";
+import { classifyWindowsPrinter, createPrintAgent, createSystemPrinterAdapter, makeStableJobId, makeTicketText, resolveAllowedOrigins } from "../floor-print-agent.mjs";
 
 const origin = "http://127.0.0.1:3032";
 const ticket = { tournamentName: "Тестовый турнир · SHADOW", nickname: "Тестовый Игрок", ticketNumber: "S-0042", startingStack: 50000, kind: "seat", tableNumber: 3, seatNumber: 8, testLabel: true };
@@ -109,6 +109,56 @@ test("Windows adapter sends the rendered PNG to the Windows spooler at configure
   assert.equal(options.env.FLOOR_PRINT_PRINTER, "XP-365B");
   assert.equal(options.env.FLOOR_PRINT_WIDTH_MM, "80");
   assert.equal(options.env.FLOOR_PRINT_HEIGHT_MM, "70");
+});
+
+test("Windows printer discovery uses PrintManagement with a CIM fallback and distinguishes printing from no paper", async () => {
+  const calls = [];
+  const adapter = createSystemPrinterAdapter({ platform: "win32", runCommand: async (...args) => { calls.push(args); return { stdout: JSON.stringify([{ Name: "Xprinter XP-365B", PrinterStatus: 4, WorkOffline: false, DetectedErrorState: 2 }]), stderr: "" }; } });
+  assert.deepEqual(await adapter.list(), [{ name: "Xprinter XP-365B", status: "ready" }]);
+  assert.match(calls[0][1].at(-1), /Get-Printer/);
+  assert.match(calls[0][1].at(-1), /Get-CimInstance -ClassName Win32_Printer/);
+  assert.match(calls[0][1].at(-1), /DetectedErrorState/);
+  assert.equal(classifyWindowsPrinter({ PrinterStatus: 4, DetectedErrorState: 2 }), "ready");
+  assert.equal(classifyWindowsPrinter({ PrinterStatus: 3, DetectedErrorState: 4 }), "paper_out");
+  assert.equal(classifyWindowsPrinter({ PrinterStatus: 7 }), "disconnected");
+  assert.equal(classifyWindowsPrinter({ PrinterStatus: 3, WorkOffline: true }), "disconnected");
+  assert.equal(classifyWindowsPrinter({ PrinterStatus: 2 }), "disconnected", "unknown status must fail closed");
+});
+
+test("after agent restart the saved browser token reconnects; a fresh pairing code safely replaces it without losing settings or jobs", async t => {
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), "reraise-print-pair-restart-"));
+  let first = await createPrintAgent({ stateDir, port: 0, mode: "simulation", pairingCode: "FIRST-CODE", onPairingCode: () => {} });
+  const firstBase = `http://127.0.0.1:${first.port}`;
+  const firstPair = await fetch(`${firstBase}/api/pair`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code: "FIRST-CODE" }) });
+  const oldToken = (await firstPair.json()).token;
+  assert.equal(firstPair.status, 200);
+  const auth = { origin, authorization: `Bearer ${oldToken}`, "content-type": "application/json" };
+  const configured = await fetch(`${firstBase}/api/template`, { method: "POST", headers: auth, body: JSON.stringify({ widthMm: 80, heightMm: 70, mediaMode: "continuous" }) });
+  assert.equal(configured.status, 200);
+  const item = { id: "shadow:restart-session:event:5:seat", kind: "seat", ticket };
+  assert.equal((await fetch(`${firstBase}/api/jobs`, { method: "POST", headers: auth, body: JSON.stringify(item) })).status, 201);
+  const firstInstance = first.instanceId;
+  await first.close();
+
+  const codes = [];
+  const second = await createPrintAgent({ stateDir, port: 0, mode: "simulation", pairingCode: "SECOND-CODE", onPairingCode: code => codes.push(code) });
+  t.after(async () => { await second.close(); await rm(stateDir, { recursive: true, force: true }); });
+  assert.notEqual(second.instanceId, firstInstance);
+  const secondBase = `http://127.0.0.1:${second.port}`;
+  const restartedStateResponse = await fetch(`${secondBase}/api/jobs`, { headers: { origin, authorization: `Bearer ${oldToken}` } });
+  const restartedState = await restartedStateResponse.json();
+  assert.equal(restartedStateResponse.status, 200, "the already paired browser reconnects using its persisted token");
+  assert.deepEqual(restartedState.template, { widthMm: 80, heightMm: 70, mediaMode: "continuous" });
+  assert.equal(restartedState.jobs[0].id, item.id);
+  assert.deepEqual(codes, ["SECOND-CODE"]);
+
+  const recoveredPair = await fetch(`${secondBase}/api/pair`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code: "SECOND-CODE" }) });
+  assert.equal(recoveredPair.status, 200, "a fresh one-time pairing code recovers a browser that lost its token");
+  const newToken = (await recoveredPair.json()).token;
+  assert.notEqual(newToken, oldToken);
+  assert.equal((await fetch(`${secondBase}/api/jobs`, { headers: { origin, authorization: `Bearer ${oldToken}` } })).status, 401);
+  assert.equal((await fetch(`${secondBase}/api/jobs`, { headers: { origin, authorization: `Bearer ${newToken}` } })).status, 200);
+  assert.equal((await fetch(`${secondBase}/api/pair`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code: "SECOND-CODE" }) })).status, 401, "pairing code is single use");
 });
 
 test("simulation is explicitly not physical printing and duplicate print is blocked", async t => {

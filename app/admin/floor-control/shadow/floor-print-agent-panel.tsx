@@ -20,9 +20,11 @@ type AutoCandidate = { generation: number; printer: string; instanceId: string }
 
 const AGENT = "http://127.0.0.1:3917";
 const TOKEN_KEY = "reraise.floor.print.agent.token.v1";
+const PRINTER_KEY = "reraise.floor.print.agent.printer.v1";
 const STORE_KEY = "reraise.floor.print.agent.outbox.v1";
 const initialAgent: AgentState = { available: false, paired: false, printers: [], jobs: [], template: { widthMm: 80, heightMm: 120, mediaMode: "label" } };
 function idFor(sessionId: string, sequence: number, kind: TicketKind) { return `shadow:${sessionId}:event:${sequence}:${kind}`; }
+export function isXp365bPrinterName(name: string) { return name.toLowerCase().replace(/[^a-z0-9]/g, "").includes("xp365b"); }
 export function makeTicketFromEvent(event: Snapshot["events"][number], kind: TicketKind): Ticket | null {
   return ticketFromShadowEvent(event, kind);
 }
@@ -80,6 +82,8 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
   const selectPrinter = useCallback((name: string) => {
     if (printerRef.current !== name) clearAutomaticCandidates();
     printerRef.current = name;
+    if (name) localStorage.setItem(PRINTER_KEY, name);
+    else localStorage.removeItem(PRINTER_KEY);
     setPrinter(name);
   }, [clearAutomaticCandidates]);
   useEffect(() => {
@@ -161,9 +165,13 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       try {
         const [printers, jobs] = await Promise.all([api("/api/printers"), api("/api/jobs")]);
         if (pollId !== pollSequence.current || agentInstanceRef.current !== nextInstanceId) return;
-        const selected = printerRef.current || printers.printers[0]?.name || "";
-        if (printerRef.current && !printers.printers.some((item: { name: string; status: string }) => item.name === printerRef.current && item.status === "ready")) clearAutomaticCandidates();
-        if (!printerRef.current && selected) { printerRef.current = selected; setPrinter(selected); }
+        const preferred = printerRef.current || localStorage.getItem(PRINTER_KEY) || "";
+        const present = printers.printers.find((item: { name: string; status: string }) => item.name === preferred);
+        const selected = present ?? printers.printers.find((item: { name: string; status: string }) => isXp365bPrinterName(item.name) && item.status === "ready")
+          ?? printers.printers.find((item: { name: string; status: string }) => item.status === "ready")
+          ?? printers.printers[0];
+        if (preferred && !present) clearAutomaticCandidates();
+        if ((selected?.name ?? "") !== printerRef.current) selectPrinter(selected?.name ?? "");
         const next = { available: true, paired: true, mode: jobs.mode, instanceId: nextInstanceId, printers: printers.printers, jobs: jobs.jobs, template: jobs.template };
         agentRef.current = next;
         setAgent(next);
@@ -185,6 +193,13 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       } catch (error) {
         if (pollId !== pollSequence.current) return;
         clearAutomaticCandidates();
+        const status = (error as Error & { status?: number }).status;
+        if (status === 401) {
+          const next = { ...initialAgent, available: true, paired: false, mode: health.mode, instanceId: nextInstanceId, error: "Токен этого браузера устарел. Введите новый код подключения агента." };
+          agentRef.current = next;
+          setAgent(next);
+          return;
+        }
         const next = { ...agentRef.current, available: true, paired: true, mode: health.mode, instanceId: nextInstanceId, error: `Не удалось получить состояние принтера: ${error instanceof Error ? error.message : "ошибка"}` };
         agentRef.current = next;
         setAgent(next);
@@ -198,7 +213,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
       agentRef.current = next;
       setAgent(next);
     }
-  }, [api, clearAutomaticCandidates]);
+  }, [api, clearAutomaticCandidates, selectPrinter]);
 
   useEffect(() => {
     const current = outbox();
@@ -343,7 +358,7 @@ export function ShadowPrintAgentPanel({ snapshot, onAutoPrintStatus }: { snapsho
   const existingTestJob = agent.jobs.find(job => job.id === testJobId);
   const safeToPrintTest = !existingTestJob || ["queued", "failed_safe_retry", "blocked_printer"].includes(existingTestJob.status);
   const continuousTestMediaReady = agent.template.mediaMode === "continuous" && agent.template.widthMm === 80 && agent.template.heightMm === 70;
-  const testPrinterReady = printer === "Xprinter_XP_365B" && agent.printers.some(item => item.name === printer && item.status === "ready");
+  const testPrinterReady = isXp365bPrinterName(printer) && agent.printers.some(item => item.name === printer && item.status === "ready");
   async function printTestTicket() {
     if (testPrintInFlight.current) return;
     if (!agentRef.current.available || !agentRef.current.paired || agentRef.current.mode !== "spooler" || !testPrinterReady || !continuousTestMediaReady || !safeToPrintTest) return;

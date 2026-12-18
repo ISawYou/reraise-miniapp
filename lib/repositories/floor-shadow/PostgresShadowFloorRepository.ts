@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { parsePkoEvent, replayPkoEvents, PkoAccountingError, type PkoEvent, type PkoSnapshot } from "@/lib/progressive-knockout-core";
 import { getPkoStartingBounty, SCORING_RULES_VERSIONS, type ScoringRulesVersion } from "@/lib/rating-scoring-rules";
-import { chooseBalancedPreparedSeat } from "@/lib/floor-shadow-seating";
+import { chooseSequentialPreparedSeat } from "@/lib/floor-shadow-seating";
 import {
   floorShadowEvents,
   floorShadowIdempotencyReceipts,
@@ -486,7 +486,7 @@ export class PostgresShadowFloorRepository {
     });
   }
 
-  /** One atomic Front Desk action: arrival plus a balanced random seat, or FIFO if no seat is available. */
+  /** One atomic Front Desk action: arrival plus a random free seat at the first prepared table, or FIFO if full. */
   async admitPlayer(input: MutationInput & { participantId: string }) {
     return this.mutate(input, "player_admitted", { participantId: input.participantId }, async ({ tx, session }) => {
       const [started] = await tx.select({ sequence: floorShadowEvents.sequence }).from(floorShadowEvents)
@@ -515,8 +515,6 @@ export class PostgresShadowFloorRepository {
         tx.select({ tableId: floorShadowPlacements.tableId, seatNumber: floorShadowPlacements.seatNumber })
           .from(floorShadowPlacements).where(and(eq(floorShadowPlacements.sessionId, session.id), eq(floorShadowPlacements.state, "seated"))),
       ]);
-      const tableCounts = new Map(tables.map(table => [table.id, 0]));
-      for (const row of occupied) if (row.tableId) tableCounts.set(row.tableId, (tableCounts.get(row.tableId) ?? 0) + 1);
       const available = seats.filter(seat => tables.some(table => table.id === seat.tableId) &&
         !occupied.some(row => row.tableId === seat.tableId && row.seatNumber === seat.seatNumber));
       const ticketBase = { participantId: participant.id, participantNumber: participant.participantNumber, displayName: participant.displayName, ...ticketDefaults, issuedAt: arrivedAt.toISOString(), arrivalSequence: sequence };
@@ -528,8 +526,8 @@ export class PostgresShadowFloorRepository {
         return { ...ticketBase, placement: "queued", ticketKind: "waitlist", ticketNumber: `Q-${String(participant.participantNumber).padStart(4, "0")}`, queueNumber: sequence, queueJoinedAt: joinedAt.toISOString() };
       }
 
-      // Prepared pool only; the policy helper keeps random tie and seat choice testable.
-      const selected = chooseBalancedPreparedSeat(tables, available, tableCounts, randomInt);
+      // Pre-start seating fills prepared tables in order; only the seat within the chosen table is random.
+      const selected = chooseSequentialPreparedSeat(tables, available, randomInt);
       if (!selected) throw new ShadowFloorError("В подготовленном пуле не найдено свободное место", 409, "SHADOW_NO_PREPARED_SEAT");
       const { table, seat } = selected;
       await this.assertAvailableSeat(tx, session.id, table.id, seat.seatNumber);

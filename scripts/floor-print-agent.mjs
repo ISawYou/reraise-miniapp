@@ -93,11 +93,19 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
   return {
     async list() {
       if (platform === "win32") {
-        const script = "Get-Printer | Select-Object Name,PrinterStatus,WorkOffline | ConvertTo-Json -Compress";
+        const script = [
+          "$ErrorActionPreference='Stop';",
+          "$printers=@(); $usedGetPrinter=$false;",
+          "if (Get-Command Get-Printer -ErrorAction SilentlyContinue) { try { $printers=@(Get-Printer -ErrorAction Stop); $usedGetPrinter=$true } catch { $printers=@() } };",
+          "$cim=@(Get-CimInstance -ClassName Win32_Printer -ErrorAction Stop);",
+          "if (-not $usedGetPrinter -or $printers.Count -eq 0) { $printers=$cim };",
+          "$result=@(foreach ($p in $printers) { $wmi=$cim | Where-Object { $_.Name -eq $p.Name } | Select-Object -First 1; [pscustomobject]@{ Name=$p.Name; PrinterStatus=$(if ($null -ne $wmi) { $wmi.PrinterStatus } else { $p.PrinterStatus }); ExtendedPrinterStatus=$wmi.ExtendedPrinterStatus; WorkOffline=$(if ($null -ne $p.WorkOffline) { $p.WorkOffline } else { $wmi.WorkOffline }); DetectedErrorState=$wmi.DetectedErrorState; ExtendedDetectedErrorState=$wmi.ExtendedDetectedErrorState } });",
+          "ConvertTo-Json -InputObject $result -Compress -Depth 3",
+        ].join(" ");
         const { stdout } = await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
         const raw = JSON.parse(stdout || "[]");
         const printers = Array.isArray(raw) ? raw : raw ? [raw] : [];
-        return printers.map(p => ({ name: p.Name, status: p.WorkOffline ? "disconnected" : p.PrinterStatus === 4 ? "paper_out" : "ready" }));
+        return printers.filter(p => typeof p.Name === "string" && p.Name.length > 0).map(p => ({ name: p.Name, status: classifyWindowsPrinter(p) }));
       }
       const { stdout } = await runCommand("lpstat", ["-p"]);
       const base = stdout.split(/\r?\n/).flatMap(line => {
@@ -164,6 +172,22 @@ export function createSystemPrinterAdapter({ platform = process.platform, runCom
       };
     },
   };
+}
+
+/** Win32_Printer.PrinterStatus=4 means Printing; no-paper is DetectedErrorState=4. */
+export function classifyWindowsPrinter(printer) {
+  const truthy = value => value === true || value === 1 || String(value).toLowerCase() === "true";
+  const numeric = value => value === null || value === undefined || value === "" ? NaN : Number(value);
+  const primary = numeric(printer.PrinterStatus);
+  const extended = numeric(printer.ExtendedPrinterStatus);
+  const detectedError = numeric(printer.DetectedErrorState);
+  const extendedError = numeric(printer.ExtendedDetectedErrorState);
+  const text = [printer.PrinterStatus, printer.ExtendedPrinterStatus, printer.Status].filter(value => value !== null && value !== undefined).join(" ").toLowerCase();
+  if (truthy(printer.WorkOffline) || [6, 7].includes(primary) || [6, 7, 8, 9, 11].includes(extended) || /offline|stopped|paused|not available|unavailable|ошибк|отключ/.test(text)) return "disconnected";
+  if ([4].includes(detectedError) || [4].includes(extendedError) || /no paper|paper out|нет бумаги/.test(text)) return "paper_out";
+  if ([3, 4, 5, 10, 12, 13, 14, 15, 16, 17, 25].includes(primary) || [3, 4, 5, 10, 12, 13, 14, 15].includes(extended) || /normal|idle|printing|warming|busy|processing|waiting|initiali[sz]|power save|готов|печатает/.test(text)) return "ready";
+  // Unknown driver states are deliberately not considered safe to print.
+  return "disconnected";
 }
 
 async function readJson(file, fallback) {
@@ -255,7 +279,8 @@ export async function createPrintAgent({
         if (++attempts > 8) return send(res, 429, { error: "Слишком много попыток подключения" }, origin);
         const input = await body(req);
         if (!safeEqual(input.code, pairingCode)) return send(res, 401, { error: "Неверный код подключения" }, origin);
-        if (state.token) return send(res, 409, { error: "Агент уже подключён. Сначала выполните отключение" }, origin);
+        // A fresh one-time code is also the recovery path after a browser loses its token.
+        // Rotating the bearer invalidates every old browser while preserving jobs and template.
         state.token = randomBytes(32).toString("base64url");
         state.tokenExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
         pairingCode = randomBytes(4).toString("hex").toUpperCase();
