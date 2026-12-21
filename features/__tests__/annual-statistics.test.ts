@@ -74,15 +74,17 @@ describe("annual statistics", () => {
 });
 
 describe("wrapped campaign gates", () => {
-  it("requires both the launch flag and the Moscow launch date", () => {
-    const oldFlag = process.env.WRAPPED_2026_ENABLED;
-    process.env.WRAPPED_2026_ENABLED = "true";
+  it("is disabled by default even after the Moscow launch date", () => {
+    vi.stubEnv("WRAPPED_2026_ENABLED", undefined);
+    expect(isWrappedPubliclyAvailable(new Date("2026-12-22T12:00:00Z"))).toBe(false);
+  });
+
+  it("opens at 00:00 Moscow only when the runtime flag is true", () => {
+    vi.stubEnv("WRAPPED_2026_ENABLED", "true");
     expect(isWrappedPubliclyAvailable(new Date("2026-12-21T20:59:59Z"))).toBe(false);
     expect(isWrappedPubliclyAvailable(new Date("2026-12-21T21:00:00Z"))).toBe(true);
-    process.env.WRAPPED_2026_ENABLED = "false";
+    vi.stubEnv("WRAPPED_2026_ENABLED", "false");
     expect(isWrappedPubliclyAvailable(new Date("2026-12-22T12:00:00Z"))).toBe(false);
-    if (oldFlag === undefined) delete process.env.WRAPPED_2026_ENABLED;
-    else process.env.WRAPPED_2026_ENABLED = oldFlag;
   });
 
   it("allows owner preview only when explicitly enabled in development", () => {

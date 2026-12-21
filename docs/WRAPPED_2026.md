@@ -36,6 +36,18 @@ The available story types cover intro, first tournament, tournament count, wins,
 ## Access and preview
 
 - Public access requires `WRAPPED_2026_ENABLED=true` and 22 December 2026, 00:00 or later in `Europe/Moscow`.
+- Production `docker-compose.yml` passes `WRAPPED_2026_ENABLED` to the server container and defaults it to `false`. `/api/settings` reports the same date-and-flag gate to the profile, so the owner's link is hidden while Wrapped is unavailable. The value is read at runtime; it is not a build argument or browser variable.
+- Maintenance activation/deactivation: edit `/opt/reraise/.env` to set `WRAPPED_2026_ENABLED=true` or `false`, then recreate only the app container using its current image reference (no build or pull):
+
+  ```sh
+  cd /opt/reraise
+  current_image="$(docker inspect re-raise --format '{{.Config.Image}}')"
+  RERAISE_IMAGE="$current_image" docker compose --project-directory /opt/reraise -f /opt/reraise/docker-compose.yml up -d --no-deps --force-recreate app
+  docker inspect re-raise --format 'image={{.Image}} status={{.State.Status}} health={{.State.Health.Status}}'
+  curl --fail --silent --show-error https://re-raise.ru/api/health
+  ```
+
+  Keep the existing immutable image reference from the running container. The date gate remains in force when the flag is true. Unset means off because Compose supplies `false`.
 - The owner preview is only rendered in development with `WRAPPED_2026_OWNER_PREVIEW=true`. It uses three hard-coded synthetic profiles and never calls the statistics API.
 - Open via `/wrapped/2026`. Advent links may point to this route. Wrapped does not import Advent internals and no competing Home campaign banner is added.
 - The Telegram Mini App login sets the signed `reraise_session` cookie at path `/`; the Wrapped same-origin API request includes browser credentials and resolves that cookie through the shared server auth function. A same-origin Advent link to `/wrapped/2026` uses the existing session and does not create a second one.
