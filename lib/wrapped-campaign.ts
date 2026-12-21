@@ -3,7 +3,7 @@ export function isWrappedPubliclyAvailable(now = new Date()): boolean {
   const date = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(now);
-  return date >= "2026-12-23";
+  return date >= "2026-12-22";
 }
 
 export function isWrappedOwnerPreviewAvailable(): boolean {

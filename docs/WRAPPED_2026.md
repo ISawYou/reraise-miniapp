@@ -31,13 +31,14 @@ The available story types cover intro, first tournament, tournament count, wins,
 ## Release gate
 
 - Wrapped-specific PostgreSQL integration runs against a disposable migrated database and tests the real `getAnnualStatistics` query.
-- Separate blocker: AKIS Closed Tournament Verification has eight invitation tests failing because their fixture deadlines are in the past at the 21 December 2026 CI date. The same AKIS workflow passed in baseline PR #87 on 18 December 2026 ([run 50303335587](https://github.com/ISawYou/reraise-miniapp/actions/runs/50303335587)), before those deadlines expired. The failing invitation implementation, test file and AKIS workflow are unchanged by PR #91. This confirms a date-sensitive failure independent of Wrapped's diff. Track it in the AKIS release gate; do not fold an AKIS fix into this PR.
+- AKIS invitation tests pin their synthetic system date to keep response deadlines valid; production invitation logic is unchanged.
 
 ## Access and preview
 
-- Public access requires `WRAPPED_2026_ENABLED=true` and 23 December 2026 or later in `Europe/Moscow`.
+- Public access requires `WRAPPED_2026_ENABLED=true` and 22 December 2026, 00:00 or later in `Europe/Moscow`.
 - The owner preview is only rendered in development with `WRAPPED_2026_OWNER_PREVIEW=true`. It uses three hard-coded synthetic profiles and never calls the statistics API.
 - Open via `/wrapped/2026`. Advent links may point to this route. Wrapped does not import Advent internals and no competing Home campaign banner is added.
+- The Telegram Mini App login sets the signed `reraise_session` cookie at path `/`; the Wrapped same-origin API request includes browser credentials and resolves that cookie through the shared server auth function. A same-origin Advent link to `/wrapped/2026` uses the existing session and does not create a second one.
 - Telegram's BackButton is wired when available; the stories use horizontal touch gestures and safe-area CSS. In regular mobile browsers the system back action closes the story. `prefers-reduced-motion` disables story animation.
 - Saving builds a PNG locally and uses `navigator.share()` with a file where supported. Other browsers receive a direct PNG download.
 
