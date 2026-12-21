@@ -89,7 +89,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(ineligible.memorialAwardGranted).toBe(false);
     expect(await h.db.select().from(schema.results)).toHaveLength(1);
     expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0].status).toBe("completed");
-    expect(await repo.getGrantedMemorialAwards(p1)).toMatchObject([{ itemCode: "reraise-2026-memorial", title: "RERAISE 2026" }]);
+    expect(await repo.getGrantedMemorialAwards(p1)).toMatchObject([{ itemCode: "reraise-2026-memorial", title: "Памятная награда RERAISE 2026" }]);
   });
 
   it("matches Wrapped participation semantics and promotes the existing claim after canonical result correction", async () => {
