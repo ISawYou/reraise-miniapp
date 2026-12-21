@@ -1,0 +1,171 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import * as schema from "@/lib/db/schema";
+import type { db as Database } from "@/lib/db";
+import { DEFAULT_ADVENT_2026_CONFIG, ADVENT_2026_SETTING_KEY, type Advent2026Config } from "@/config/advent-2026";
+
+const url = process.env.RERAISE_ADVENT_TEST_DATABASE_URL;
+if (url) {
+  const parsed = new URL(url);
+  if (process.env.ADVENT_DISPOSABLE_DATABASE !== "true" || !["localhost", "127.0.0.1"].includes(parsed.hostname) || parsed.pathname !== "/reraise") {
+    throw new Error("Advent integration tests require the explicit disposable localhost PostgreSQL database");
+  }
+}
+const h = vi.hoisted(() => ({ db: null as unknown as typeof Database }));
+vi.mock("@/lib/db", () => ({ db: new Proxy({}, { get(_target, key) { const value = Reflect.get(h.db, key); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
+const { PostgresAdvent2026Repository, Advent2026DoorClosedError } = await import("../PostgresAdvent2026Repository");
+const repo = new PostgresAdvent2026Repository();
+const p1 = randomUUID(), p2 = randomUUID(), admin = randomUUID(), tournament = randomUUID();
+let client: ReturnType<typeof postgres>;
+
+function campaign(enabled = true): Advent2026Config {
+  return {
+    enabled,
+    days: DEFAULT_ADVENT_2026_CONFIG.days.map((day) => day.day === 22
+      ? { ...day, published: true, title: "Wrapped sample", description: "Personal story" }
+      : day.day >= 23
+        ? { ...day, published: true, title: day.day === 30 ? "RERAISE 2026" : "Клубный подарок", gifts: [{ id: `gift_${day.day}`, type: "free_tea", title: "Чай клуба", description: "Предъявить сотруднику", imageUrl: "", active: true, weight: 1, maxIssues: null, estimatedCost: 100, maxDiscount: null, validDays: 30, eventCode: "" }] }
+        : day),
+  };
+}
+
+describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () => {
+  beforeAll(async () => {
+    client = postgres(url!, { max: 12, onnotice: () => {} });
+    h.db = drizzle(client, { schema });
+    await h.db.insert(schema.players).values([{ id: p1, displayName: "Synthetic Advent 1" }, { id: p2, displayName: "Synthetic Advent 2" }, { id: admin, displayName: "Synthetic Admin", role: "admin" }]);
+    await h.db.insert(schema.tournaments).values({ id: tournament, title: "Synthetic completed tournament", startAt: new Date("2026-06-10T16:00:00Z"), maxPlayers: 40, kind: "free", status: "completed", tournamentType: "classic" });
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p1, place: 1, ratingPoints: 10, arrived: true });
+  });
+  beforeEach(async () => {
+    await h.db.delete(schema.advent2026AdminAudit);
+    await h.db.delete(schema.advent2026Claims);
+    await h.db.delete(schema.results).where(eq(schema.results.playerId, p2));
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
+    await h.db.delete(schema.appSettings).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    await h.db.insert(schema.appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: campaign() });
+  });
+  afterAll(async () => {
+    if (!client) return;
+    await h.db.delete(schema.advent2026AdminAudit);
+    await h.db.delete(schema.advent2026Claims);
+    await h.db.delete(schema.tournaments).where(eq(schema.tournaments.id, tournament));
+    await h.db.delete(schema.players).where(eq(schema.players.id, p1));
+    await h.db.delete(schema.players).where(eq(schema.players.id, p2));
+    await h.db.delete(schema.players).where(eq(schema.players.id, admin));
+    await client.end({ timeout: 3 });
+  });
+
+  it("serializes concurrent claims into one durable gift receipt and repeated opens replay the original", async () => {
+    const now = new Date("2026-12-21T21:05:00Z");
+    const [left, right] = await Promise.all([repo.claim(p1, 22, now), repo.claim(p1, 22, now)]);
+    expect(left.id).toBe(right.id);
+    expect(left.rewardSnapshot).toMatchObject({ title: "Wrapped sample", targetUrl: "/wrapped/2026" });
+    const updated = campaign();
+    updated.days[0] = { ...updated.days[0], title: "Edited after opening" };
+    await h.db.update(schema.appSettings).set({ value: updated }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const repeated = await repo.claim(p1, 22, new Date("2026-12-23T12:00:00Z"));
+    expect(repeated.id).toBe(left.id);
+    expect(repeated.rewardSnapshot).toMatchObject({ title: "Wrapped sample" });
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+  });
+
+  it("rejects future and expired doors and does not create claims", async () => {
+    await expect(repo.claim(p1, 30, new Date("2026-12-23T12:00:00Z"))).rejects.toBeInstanceOf(Advent2026DoorClosedError);
+    await expect(repo.claim(p1, 22, new Date("2026-12-31T21:00:00Z"))).rejects.toBeInstanceOf(Advent2026DoorClosedError);
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(0);
+  });
+
+  it("issues the memorial item only for a valid finalized 2026 result and stores an immutable separate award", async () => {
+    const now = new Date("2026-12-29T21:05:00Z");
+    const eligible = await repo.claim(p1, 30, now);
+    const ineligible = await repo.claim(p2, 30, now);
+    expect(eligible.rewardGranted).toBe(true);
+    expect(eligible.rewardSnapshot).toMatchObject({ giftType: "free_tea", memorialAwardGranted: true, redemptionCode: expect.stringMatching(/^RR26-/) });
+    expect(ineligible.rewardGranted).toBe(true);
+    expect(ineligible.memorialAwardGranted).toBe(false);
+    expect(await h.db.select().from(schema.results)).toHaveLength(1);
+    expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0].status).toBe("completed");
+    expect(await repo.getGrantedMemorialAwards(p1)).toMatchObject([{ itemCode: "reraise-2026-memorial", title: "RERAISE 2026" }]);
+  });
+
+  it("matches Wrapped participation semantics and promotes the existing claim after canonical result correction", async () => {
+    const now = new Date("2026-12-29T21:05:00Z");
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p2, place: 2, ratingPoints: 20, arrived: false });
+    const initial = await repo.claim(p2, 30, now);
+    expect(initial.rewardGranted).toBe(true);
+    expect(initial.memorialAwardGranted).toBe(false);
+    expect(await repo.getGrantedMemorialAwards(p2)).toEqual([]);
+
+    // Wrapped accepts arrived=true or its legacy NULL + positive-points
+    // fallback. A corrected false -> NULL result now makes this receipt eligible.
+    await h.db.update(schema.results).set({ arrived: null }).where(eq(schema.results.playerId, p2));
+    expect(await repo.getGrantedMemorialAwards(p2)).toMatchObject([{ itemCode: "reraise-2026-memorial" }]);
+    const replay = await repo.claim(p2, 30, new Date("2026-12-30T12:00:00Z"));
+    expect(replay.id).toBe(initial.id);
+    expect(replay.rewardGranted).toBe(true);
+    expect(replay.memorialAwardGranted).toBe(true);
+    expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p2))).toHaveLength(1);
+    expect(await repo.getGrantedMemorialAwards(p2)).toMatchObject([{ itemCode: "reraise-2026-memorial" }]);
+  });
+
+  it("promotes the same opened receipt when the tournament is finalized later", async () => {
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p2, place: 2, ratingPoints: 20, arrived: true });
+    await h.db.update(schema.tournaments).set({ status: "open" }).where(eq(schema.tournaments.id, tournament));
+    const pending = await repo.claim(p2, 30, new Date("2026-12-29T21:05:00Z"));
+    expect(pending.rewardGranted).toBe(true);
+    expect(pending.memorialAwardGranted).toBe(false);
+
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
+    const finalized = await repo.claim(p2, 30, new Date("2026-12-30T12:00:00Z"));
+    expect(finalized.id).toBe(pending.id);
+    expect(finalized.memorialAwardGranted).toBe(true);
+    expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p2))).toHaveLength(1);
+  });
+
+  it("serializes gift issue caps and daily budgets across different players", async () => {
+    const limited = campaign();
+    const day = limited.days.find((item) => item.day === 23)!;
+    day.dailyBudget = 100;
+    day.gifts[0].maxIssues = 1;
+    await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const now = new Date("2026-12-22T21:05:00Z");
+    const outcomes = await Promise.allSettled([repo.claim(p1, 23, now), repo.claim(p2, 23, now)]);
+    expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const rows = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.day, 23));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].estimatedCost).toBe(100);
+  });
+
+  it("tracks expiry and atomically audits one staff redemption", async () => {
+    const limited = campaign();
+    limited.days.find((item) => item.day === 23)!.gifts[0].validDays = 1;
+    await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const claim = await repo.claim(p1, 23, new Date("2026-12-22T21:05:00Z"));
+    await expect(repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-24T00:00:00Z"))).rejects.toThrow("Срок действия");
+    const expired = (await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, claim.id)))[0];
+    expect(expired.status).toBe("expired");
+
+    const fresh = await repo.claim(p2, 23, new Date("2026-12-22T21:05:00Z"));
+    const attempts = await Promise.allSettled([repo.redeemGiftClaim(fresh.id, admin, new Date("2026-12-23T12:00:00Z")), repo.redeemGiftClaim(fresh.id, admin, new Date("2026-12-23T12:00:00Z"))]);
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
+    expect(attempts.find((attempt) => attempt.status === "fulfilled")?.status === "fulfilled" && attempts.find((attempt) => attempt.status === "fulfilled")?.value.status).toBe("used");
+    const overview = await repo.getAdminOverview();
+    expect(overview.audit.some((row) => row.action === "redeem_gift")).toBe(true);
+  });
+
+  it("audits campaign edits transactionally without adding claims", async () => {
+    const next = campaign(false);
+    await repo.saveConfig(admin, next, "disable");
+    expect(await repo.getConfig()).toEqual(next);
+    const overview = await repo.getAdminOverview();
+    expect(overview.audit).toHaveLength(1);
+    expect(overview.audit[0]).toMatchObject({ actorId: admin, action: "disable", afterState: next });
+    expect(overview.claims).toHaveLength(0);
+  });
+});
