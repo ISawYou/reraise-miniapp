@@ -48,6 +48,8 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   });
   afterAll(async () => {
     if (!client) return;
+    await h.db.delete(schema.advent2026AdminAudit);
+    await h.db.delete(schema.advent2026Claims);
     await h.db.delete(schema.tournaments).where(eq(schema.tournaments.id, tournament));
     await h.db.delete(schema.players).where(eq(schema.players.id, p1));
     await h.db.delete(schema.players).where(eq(schema.players.id, p2));
