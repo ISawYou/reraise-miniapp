@@ -36,4 +36,6 @@ export * from "./accountMergeMaintenance";
 export * from "./tournamentPkoEvents";
 export * from "./tournamentScoringRuleTransitions";
 
+export * from "./advent2026";
+
 export * from "./floorShadow";
