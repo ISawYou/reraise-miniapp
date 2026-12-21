@@ -47,6 +47,7 @@ export function AdventCalendar() {
   const [doors, setDoors] = useState<Door[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [started, setStarted] = useState(false);
   const [error, setError] = useState("");
   const [gift, setGift] = useState<Gift | null>(null);
   const [wrappedMessage, setWrappedMessage] = useState("");
@@ -61,6 +62,7 @@ export function AdventCalendar() {
       const suffix = process.env.NODE_ENV === "development" && previewAt ? `?previewAt=${encodeURIComponent(previewAt)}` : "";
       const data = await request(`/api/advent/2026${suffix}`);
       setEnabled(data.enabled === true);
+      setStarted(data.started === true);
       setDoors(data.enabled ? data.doors ?? [] : []);
       setHistory(data.history ?? []);
     } catch (reason) {
@@ -127,7 +129,9 @@ export function AdventCalendar() {
         {error ? <div role="alert" className="mb-4 rounded-2xl border border-red-300/20 bg-red-950/30 p-4 text-sm text-red-100"><p>{error}</p><button className="mt-2 underline" onClick={() => void load()}>Повторить</button></div> : null}
         {enabled === false ? <div className="rounded-3xl border border-[#d6bc70]/20 bg-[#0b1c13] p-6 text-center"><h2 className="text-lg font-semibold">{history.length ? "История подарков RERAISE ADVENT 2026" : "Календарь пока не открыт клубом"}</h2><p className="mt-2 text-sm text-white/60">{history.length ? "Полученные подарки сохранены и доступны для просмотра." : "Попробуйте зайти сюда позже."}</p>{history.length ? <div className="mt-4 space-y-2 text-left">{history.map((item) => <button key={item.day} onClick={() => setGift(item.rewardSnapshot)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-white/10 px-3 text-sm"><span>Дверь {item.day} · {item.rewardSnapshot.title || "Подарок"}</span><span className="text-[#d8bd70]">Посмотреть →</span></button>)}</div> : <button className="mt-4 rounded-xl border border-white/15 px-4 py-2 text-sm" onClick={() => void load()}>Проверить ещё раз</button>}</div> : null}
 
-        {enabled ? <div className="advent-door-grid grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        {enabled && !started ? <div className="rounded-3xl border border-[#d6bc70]/20 bg-[#0b1c13] p-6 text-center"><h2 className="text-lg font-semibold">Календарь откроется 23 декабря</h2><p className="mt-2 text-sm text-white/60">Двери RERAISE ADVENT появятся в начале дня по московскому времени.</p></div> : null}
+
+        {enabled && started ? <div className="advent-door-grid grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
           {orderedDoors.map((door) => (
             <button
               key={door.day}
