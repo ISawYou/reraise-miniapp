@@ -18,7 +18,7 @@ for (const width of [390, 1440]) {
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
   for (const [name, route] of [["calendar", "/advent/2026?previewAt=2026-12-23T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"]]) {
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForTimeout(500);
+    await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : "RERAISE ADVENT 2026" }).waitFor({ timeout: 45000 });
     const metrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       viewportWidth: innerWidth,
