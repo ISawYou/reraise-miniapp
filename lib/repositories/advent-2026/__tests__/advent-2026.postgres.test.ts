@@ -102,6 +102,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     // Wrapped accepts arrived=true or its legacy NULL + positive-points
     // fallback. A corrected false -> NULL result now makes this receipt eligible.
     await h.db.update(schema.results).set({ arrived: null }).where(eq(schema.results.playerId, p2));
+    expect(await repo.getGrantedMemorialAwards(p2)).toMatchObject([{ itemCode: "reraise-2026-memorial" }]);
     const replay = await repo.claim(p2, 30, new Date("2026-12-30T12:00:00Z"));
     expect(replay.id).toBe(initial.id);
     expect(replay.rewardGranted).toBe(true);
