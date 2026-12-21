@@ -146,6 +146,8 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     limited.days.find((item) => item.day === 23)!.gifts[0].validDays = 1;
     await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     const claim = await repo.claim(p1, 23, new Date("2026-12-22T21:05:00Z"));
+    const expiredFromCalendar = await repo.getClaims(p1, new Date("2026-12-24T00:00:00Z"));
+    expect(expiredFromCalendar.find((row) => row.day === 23)?.status).toBe("expired");
     await expect(repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-24T00:00:00Z"))).rejects.toThrow("Срок действия");
     const expired = (await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, claim.id)))[0];
     expect(expired.status).toBe("expired");

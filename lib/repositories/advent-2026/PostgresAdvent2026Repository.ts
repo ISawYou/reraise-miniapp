@@ -32,7 +32,7 @@ export class PostgresAdvent2026Repository {
 
   async getClaims(playerId: string, now = new Date()) {
     await db.update(advent2026Claims).set({ status: "expired", expiredAt: now })
-      .where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now}`));
+      .where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`));
     return db.select({ day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, rewardGranted: advent2026Claims.rewardGranted, status: advent2026Claims.status, redemptionCode: advent2026Claims.redemptionCode, usedAt: advent2026Claims.usedAt, openedAt: advent2026Claims.openedAt })
       .from(advent2026Claims).where(eq(advent2026Claims.playerId, playerId)).orderBy(advent2026Claims.day);
   }
@@ -185,7 +185,7 @@ export class PostgresAdvent2026Repository {
     if (!trimmed) return [];
     const now = new Date();
     await db.update(advent2026Claims).set({ status: "expired", expiredAt: now })
-      .where(and(eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now}`));
+      .where(and(eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`));
     return db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, playerName: players.displayName, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, redemptionCode: advent2026Claims.redemptionCode, status: advent2026Claims.status, estimatedCost: advent2026Claims.estimatedCost, usedAt: advent2026Claims.usedAt })
       .from(advent2026Claims).innerJoin(players, eq(advent2026Claims.playerId, players.id))
       .where(or(eq(advent2026Claims.redemptionCode, trimmed), sql`${players.displayName} ilike ${`%${trimmed}%`}`))
