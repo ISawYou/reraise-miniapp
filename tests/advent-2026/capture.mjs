@@ -16,7 +16,7 @@ for (const width of [390, 1440]) {
   await context.addCookies([{ name: "reraise_session", value: token, url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
-  for (const [name, route] of [["calendar", "/advent/2026"], ["admin", "/admin/advent/2026"]]) {
+  for (const [name, route] of [["calendar", "/advent/2026?previewAt=2026-12-23T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"]]) {
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForTimeout(500);
     const metrics = await page.evaluate(() => ({
