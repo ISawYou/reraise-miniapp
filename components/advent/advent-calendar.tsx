@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getTelegramInitData } from "@/lib/telegram";
+import { ensureWrappedAvailable } from "@/features/advent-wrapped-navigation";
 
 type Door = {
   day: number;
@@ -96,7 +97,8 @@ export function AdventCalendar() {
     setOpeningDay(door.day);
     setError("");
     try {
-      const data = await request(`/api/advent/2026/doors/${door.day}/open`, { method: "POST" });
+      const suffix = process.env.NODE_ENV === "development" && previewAt ? `?previewAt=${encodeURIComponent(previewAt)}` : "";
+      const data = await request(`/api/advent/2026/doors/${door.day}/open${suffix}`, { method: "POST" });
       const claim = data.claim as { rewardSnapshot: Gift; rewardGranted: boolean; openedAt: string };
       const nextGift = { ...claim.rewardSnapshot, granted: claim.rewardGranted };
       setDoors((current) => current.map((item) => item.day === door.day ? { ...item, state: "opened", gift: nextGift, rewardGranted: claim.rewardGranted, openedAt: claim.openedAt } : item));
@@ -167,8 +169,11 @@ export function AdventCalendar() {
               event.preventDefault();
               try {
                 const initData = await getTelegramInitData();
-                const response = await fetch("/api/wrapped/2026", { cache: "no-store", credentials: "include", headers: initData ? { "x-telegram-init-data": initData } : {} });
-                if (!response.ok) throw new Error();
+                // Wrapped's server endpoint authenticates the canonical
+                // reraise_session cookie. Exchange verified Mini App initData
+                // through the existing auth route before probing that endpoint.
+                const available = await ensureWrappedAvailable(initData);
+                if (!available) throw new Error("Wrapped пока недоступен");
                 window.location.assign(gift.targetUrl!);
               } catch {
                 setWrappedMessage("Wrapped пока недоступен. Попробуй перейти позже.");

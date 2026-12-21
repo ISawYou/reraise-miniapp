@@ -6,13 +6,19 @@ The campaign has eight doors for 23–30 December 2026, using `Europe/Moscow`. I
 
 Supported content types are Wrapped link, memorial trophy, collectible, personal information card, club announcement, and festive message. URLs and artwork must be local application paths. The implementation does not invent marketing gifts or duplicate annual statistics from Wrapped.
 
-The memorial trophy checks for at least one result joined to a canonical tournament whose status is `completed`, with tournament start time inside the 2026 calendar year in Moscow time. Ineligible players receive a durable opened receipt with `rewardGranted: false`; no tournament victory or existing trophy row is fabricated. The distinct memorial item code is `reraise-2026-memorial`.
+The memorial trophy uses the Wrapped participation rule: a canonical player must have a result in a completed tournament whose start time falls in calendar 2026 in Moscow time, and `arrived=true`, or (for legacy rows only) `arrived IS NULL` with positive frozen rating points. Blocked and merged-away player rows are excluded. Ineligible players receive a durable opened receipt with `rewardGranted: false`; no tournament victory or existing trophy row is fabricated. The distinct memorial item code is `reraise-2026-memorial`.
+
+If the door was opened before an eligible result was finalized or corrected, the same receipt is promoted on repeat-open or profile trophy-summary read. A conditional update keeps the award idempotent and preserves the original claim. Once granted, the memorial award is durable and is not withdrawn by a later correction. The profile's existing award showcase displays memorial awards separately from tournament-format victory medals. This uses the Advent claim as its source of truth and does not add a generic achievement or trophy-victory row.
 
 ## Admin setup
 
 Open **Админка → Настройки → Адвент RERAISE 2026**, or `/admin/advent/2026`. The campaign master switch starts OFF. Select a door, edit the title, description, local image path, content type, URL/item code/message, then save the draft. Review the rendered preview and explicitly publish the door. A published door requires a non-empty title and content appropriate to its type. Day 23 uses `/wrapped/2026`. Review the claim counts and recent immutable claim/audit history in the same page.
 
-The `/api/admin/advent/2026` endpoint checks the existing server-side admin role. Player requests use the normal authenticated session. A development-only `?date=YYYY-MM-DD` override is accepted only for an authenticated admin while `NODE_ENV=development`; production ignores it.
+The `/api/admin/advent/2026` endpoint checks the existing server-side admin role. Player requests use the normal authenticated session. A development-only `previewAt` query can simulate calendar display and claims only for an authenticated admin while `NODE_ENV=development`; production ignores it and always uses server wall time. This supports a complete local synthetic gift opening without a production clock bypass.
+
+## Wrapped authentication contract
+
+The Wrapped API contract is `GET /api/wrapped/2026` with the existing `reraise_session` cookie. It does not consume Telegram initData headers directly. Before probing Wrapped from Telegram, Advent posts the signed initData to the existing `/api/auth/telegram/mini-app-session` endpoint with credentials included, then requests the Wrapped API with the cookie. Web users use their existing cookie. If session exchange fails, or the Wrapped API returns unavailable/unauthorized, Advent stays on the gift screen and shows a retry-later fallback. PR #91 remains untouched.
 
 ## Persistence and migration order
 
@@ -22,7 +28,7 @@ This branch is based on the PKO correction candidate because that candidate owns
 
 ## Local owner preview
 
-Use a disposable PostgreSQL database only. Apply migrations, create a synthetic admin/player, sign in with the repository's synthetic session helper, enable the campaign and publish only the test doors you want to inspect. The player route is `/advent/2026`; admin editing is `/admin/advent/2026`. Set a local test date in the admin preview control to inspect the eight date states. Do not copy fixture rows into production.
+Use a disposable PostgreSQL database only. Apply migrations, seed synthetic accounts, then run `tests/advent-2026/prepare-preview.mjs` with `DATABASE_URL` set to that database. Sign in with the synthetic admin session used by the preview scripts. The player route is `/advent/2026`; admin editing is `/admin/advent/2026`. Open `/advent/2026?previewAt=2026-12-24T12:00:00%2B03:00` in local development and open door 24 to test a complete claim/replay. The local fixture publishes a synthetic door 24; campaign defaults remain unaffected. Do not copy fixture rows into production.
 
 The verification workflow applies migrations to disposable PostgreSQL, runs the durable-claim integration tests, focused unit/API tests, TypeScript, scoped lint and production build. It captures authenticated browser screenshots with synthetic accounts and uploads them as workflow artifacts.
 

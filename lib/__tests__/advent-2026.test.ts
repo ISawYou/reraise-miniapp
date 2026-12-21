@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ADVENT_2026_DAYS, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config } from "@/config/advent-2026";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026DoorStartUtc, moscowDateParts } from "@/lib/advent-2026-time";
-import { getAdventDoorState } from "@/features/advent-2026";
+const h = vi.hoisted(() => ({ config: vi.fn(), claims: vi.fn() }));
+vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getClaims: h.claims } }));
+const { getAdventDoorState, getAdvent2026Calendar } = await import("@/features/advent-2026");
 
 describe("RERAISE Advent 2026 calendar rules", () => {
   it("uses Moscow day boundaries for every door and calendar end", () => {
@@ -38,5 +40,13 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     const configured = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     configured.days[1] = { ...configured.days[1], published: true, title: "Подарок клуба", message: "Тёплое послание" };
     expect(validateAdvent2026Config(configured)).toEqual(configured);
+  });
+
+  it("keeps all eight number-only doors visible after unpublished dates pass", async () => {
+    h.config.mockResolvedValue({ ...DEFAULT_ADVENT_2026_CONFIG, enabled: true });
+    h.claims.mockResolvedValue([]);
+    const calendar = await getAdvent2026Calendar("synthetic-player", new Date("2026-12-28T12:00:00Z"));
+    expect(calendar.doors.map((door) => door.day)).toEqual([...ADVENT_2026_DAYS]);
+    expect(calendar.doors.every((door) => door.state === "closed" && door.gift === null && door.published === false)).toBe(true);
   });
 });

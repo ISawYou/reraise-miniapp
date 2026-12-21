@@ -38,11 +38,13 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     h.db = drizzle(client, { schema });
     await h.db.insert(schema.players).values([{ id: p1, displayName: "Synthetic Advent 1" }, { id: p2, displayName: "Synthetic Advent 2" }, { id: admin, displayName: "Synthetic Admin", role: "admin" }]);
     await h.db.insert(schema.tournaments).values({ id: tournament, title: "Synthetic completed tournament", startAt: new Date("2026-06-10T16:00:00Z"), maxPlayers: 40, kind: "free", status: "completed", tournamentType: "classic" });
-    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p1, place: 1, ratingPoints: 10 });
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p1, place: 1, ratingPoints: 10, arrived: true });
   });
   beforeEach(async () => {
     await h.db.delete(schema.advent2026AdminAudit);
     await h.db.delete(schema.advent2026Claims);
+    await h.db.delete(schema.results).where(eq(schema.results.playerId, p2));
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
     await h.db.delete(schema.appSettings).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     await h.db.insert(schema.appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: campaign() });
   });
@@ -87,6 +89,38 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(ineligible.rewardSnapshot).toMatchObject({ contentType: "memorial_trophy", granted: false });
     expect(await h.db.select().from(schema.results)).toHaveLength(1);
     expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0].status).toBe("completed");
+    expect(await repo.getGrantedMemorialAwards(p1)).toMatchObject([{ itemCode: "reraise-2026-memorial", title: "RERAISE 2026" }]);
+  });
+
+  it("matches Wrapped participation semantics and promotes the existing claim after canonical result correction", async () => {
+    const now = new Date("2026-12-29T21:05:00Z");
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p2, place: 2, ratingPoints: 20, arrived: false });
+    const initial = await repo.claim(p2, 30, now);
+    expect(initial.rewardGranted).toBe(false);
+    expect(await repo.getGrantedMemorialAwards(p2)).toEqual([]);
+
+    // Wrapped accepts arrived=true or its legacy NULL + positive-points
+    // fallback. A corrected false -> NULL result now makes this receipt eligible.
+    await h.db.update(schema.results).set({ arrived: null }).where(eq(schema.results.playerId, p2));
+    const replay = await repo.claim(p2, 30, new Date("2026-12-30T12:00:00Z"));
+    expect(replay.id).toBe(initial.id);
+    expect(replay.rewardGranted).toBe(true);
+    expect(replay.rewardSnapshot).toMatchObject({ granted: true, itemCode: "reraise-2026-memorial" });
+    expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p2))).toHaveLength(1);
+    expect(await repo.getGrantedMemorialAwards(p2)).toMatchObject([{ itemCode: "reraise-2026-memorial" }]);
+  });
+
+  it("promotes the same opened receipt when the tournament is finalized later", async () => {
+    await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p2, place: 2, ratingPoints: 20, arrived: true });
+    await h.db.update(schema.tournaments).set({ status: "open" }).where(eq(schema.tournaments.id, tournament));
+    const pending = await repo.claim(p2, 30, new Date("2026-12-29T21:05:00Z"));
+    expect(pending.rewardGranted).toBe(false);
+
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
+    const finalized = await repo.claim(p2, 30, new Date("2026-12-30T12:00:00Z"));
+    expect(finalized.id).toBe(pending.id);
+    expect(finalized.rewardGranted).toBe(true);
+    expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p2))).toHaveLength(1);
   });
 
   it("audits campaign edits transactionally without adding claims", async () => {

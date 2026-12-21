@@ -22,21 +22,19 @@ export async function getAdvent2026Calendar(playerId: string, now: Date = new Da
   if (!config.enabled) return { enabled: false, doors: [], history: claims };
   const claimsByDay = new Map(claims.map((claim) => [claim.day, claim]));
   const parts = moscowDateParts(now);
-  const doors = config.days.flatMap((day) => {
+  const doors = config.days.map((day) => {
     const claim = claimsByDay.get(day.day);
-    // Future doors are visible as numbers only. Draft content never reaches
-    // the player; a due unpublished day is omitted until the owner publishes it.
-    if (!day.published && !claim) return now < advent2026DoorStartUtc(day.day)
-      ? [{ day: day.day, state: "closed" as const, published: false, gift: null, openedAt: null, rewardGranted: false }]
-      : [];
-    return [{
+    // Keep every date in the calendar. An unpublished door stays a closed
+    // number-only shell even after its day; its draft content never escapes.
+    if (!day.published && !claim) return { day: day.day, state: "closed" as const, published: false, gift: null, openedAt: null, rewardGranted: false };
+    return {
       day: day.day,
       state: getAdventDoorState({ day: day.day, now, opened: Boolean(claim), published: day.published }),
       published: day.published,
       gift: claim ? claim.rewardSnapshot : day.published ? { title: day.title, description: day.description, imageUrl: day.imageUrl, contentType: day.contentType, targetUrl: day.targetUrl } : null,
       openedAt: claim?.openedAt ?? null,
       rewardGranted: claim?.rewardGranted ?? false,
-    }];
+    };
   });
   return {
     enabled: true,

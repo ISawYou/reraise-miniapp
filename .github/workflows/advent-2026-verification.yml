@@ -8,12 +8,16 @@ on:
       - "app/advent/**"
       - "app/api/admin/advent/**"
       - "app/api/advent/**"
+      - "app/api/players/[id]/trophies/route.ts"
+      - "app/players/[id]/page.tsx"
       - "app/admin/settings/page.tsx"
       - "app/page.tsx"
       - "app/globals.css"
       - "components/advent/**"
       - "config/advent-2026.ts"
       - "features/advent-2026.ts"
+      - "features/advent-wrapped-navigation.ts"
+      - "features/__tests__/advent-wrapped-navigation.test.ts"
       - "lib/advent-2026-time.ts"
       - "lib/db/migrations/0054_advent_2026.sql"
       - "lib/db/migrations/meta/0054_snapshot.json"
@@ -69,6 +73,8 @@ jobs:
           npx vitest run
           lib/__tests__/advent-2026.test.ts
           app/api/admin/advent/2026/route.test.ts
+          'app/api/advent/2026/doors/[day]/open/route.test.ts'
+          features/__tests__/advent-wrapped-navigation.test.ts
           lib/repositories/advent-2026/__tests__/advent-2026.postgres.test.ts
       - name: TypeScript, scoped lint, and production build
         run: |
@@ -77,7 +83,10 @@ jobs:
             app/page.tsx app/admin/settings/page.tsx \
             app/advent/2026 app/admin/advent/2026 \
             app/api/advent/2026 app/api/admin/advent/2026 \
+            'app/api/advent/2026/doors/[day]/open/route.test.ts' \
+            'app/api/players/[id]/trophies/route.ts' 'app/players/[id]/page.tsx' \
             components/advent config/advent-2026.ts features/advent-2026.ts \
+            features/advent-wrapped-navigation.ts features/__tests__/advent-wrapped-navigation.test.ts \
             lib/advent-2026-time.ts lib/db/schema/advent2026.ts \
             lib/repositories/advent-2026 lib/__tests__/advent-2026.test.ts
           npm run build

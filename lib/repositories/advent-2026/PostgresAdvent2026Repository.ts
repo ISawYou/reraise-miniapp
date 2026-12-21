@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { advent2026AdminAudit, advent2026Claims, appSettings, players, results, tournaments } from "@/lib/db/schema";
 import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber } from "@/config/advent-2026";
@@ -36,9 +36,63 @@ export class PostgresAdvent2026Repository {
 
   async hasValidFinalizedTournament2026(playerId: string): Promise<boolean> {
     const bounds = advent2026CalendarYearBoundsUtc();
-    const rows = await db.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id))
-      .where(and(eq(results.playerId, playerId), eq(tournaments.status, "completed"), gte(tournaments.startAt, bounds.start), lt(tournaments.startAt, bounds.end))).limit(1);
+    const rows = await db.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
+      .where(and(
+        eq(results.playerId, playerId),
+        eq(players.isBlocked, false),
+        isNull(players.mergedIntoPlayerId),
+        eq(tournaments.status, "completed"),
+        gte(tournaments.startAt, bounds.start),
+        lt(tournaments.startAt, bounds.end),
+        or(eq(results.arrived, true), and(isNull(results.arrived), gt(results.ratingPoints, 0))),
+      )).limit(1);
     return rows.length > 0;
+  }
+
+  /**
+   * Read-repair for a door opened before its tournament result was finalized.
+   * The original claim remains the same row and is promoted at most once when
+   * the canonical Wrapped participation rule later becomes true.
+   */
+  async getGrantedMemorialAwards(playerId: string) {
+    return db.transaction(async (tx) => {
+      const [claim] = await tx.select().from(advent2026Claims)
+        .where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, 30)))
+        .for("update").limit(1);
+      if (!claim || (claim.rewardSnapshot as { contentType?: string }).contentType !== "memorial_trophy") return [];
+
+      let current = claim;
+      if (!current.rewardGranted) {
+        const bounds = advent2026CalendarYearBoundsUtc();
+        const [eligible] = await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
+          .where(and(
+            eq(results.playerId, playerId),
+            eq(players.isBlocked, false),
+            isNull(players.mergedIntoPlayerId),
+            eq(tournaments.status, "completed"),
+            gte(tournaments.startAt, bounds.start),
+            lt(tournaments.startAt, bounds.end),
+            or(eq(results.arrived, true), and(isNull(results.arrived), gt(results.ratingPoints, 0))),
+          )).limit(1);
+        if (eligible) {
+          const rewardSnapshot: Record<string, unknown> = { ...(claim.rewardSnapshot as Record<string, unknown>), granted: true, grantedAt: new Date().toISOString() };
+          delete rewardSnapshot.unavailableReason;
+          const [promoted] = await tx.update(advent2026Claims).set({ rewardGranted: true, rewardSnapshot })
+            .where(and(eq(advent2026Claims.id, claim.id), eq(advent2026Claims.rewardGranted, false))).returning();
+          current = promoted ?? claim;
+        }
+      }
+
+      if (!current.rewardGranted) return [];
+      const snapshot = current.rewardSnapshot as Record<string, unknown>;
+      return [{
+        itemCode: String(snapshot.itemCode ?? "reraise-2026-memorial"),
+        title: String(snapshot.title ?? "Памятная награда RERAISE 2026"),
+        description: String(snapshot.description ?? ""),
+        imageUrl: String(snapshot.imageUrl ?? ""),
+        receivedAt: String(snapshot.grantedAt ?? current.openedAt.toISOString()),
+      }];
+    }, { isolationLevel: "read committed" });
   }
 
   async claim(playerId: string, day: Advent2026DayNumber, now: Date) {
@@ -53,11 +107,38 @@ export class PostgresAdvent2026Repository {
       if (now < advent2026DoorStartUtc(day)) throw new Advent2026DoorClosedError("Эта дверь откроется позже");
 
       const [existing] = await tx.select().from(advent2026Claims).where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, day))).limit(1);
-      if (existing) return existing;
+      if (existing) {
+        if (day !== 30 || existing.rewardGranted || (existing.rewardSnapshot as { contentType?: string }).contentType !== "memorial_trophy") return existing;
+        const bounds = advent2026CalendarYearBoundsUtc();
+        const [eligible] = await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
+          .where(and(
+            eq(results.playerId, playerId),
+            eq(players.isBlocked, false),
+            isNull(players.mergedIntoPlayerId),
+            eq(tournaments.status, "completed"),
+            gte(tournaments.startAt, bounds.start),
+            lt(tournaments.startAt, bounds.end),
+            or(eq(results.arrived, true), and(isNull(results.arrived), gt(results.ratingPoints, 0))),
+          )).limit(1);
+        if (!eligible) return existing;
+        const rewardSnapshot: Record<string, unknown> = { ...(existing.rewardSnapshot as Record<string, unknown>), granted: true, grantedAt: now.toISOString() };
+        delete rewardSnapshot.unavailableReason;
+        const [promoted] = await tx.update(advent2026Claims).set({ rewardGranted: true, rewardSnapshot })
+          .where(and(eq(advent2026Claims.id, existing.id), eq(advent2026Claims.rewardGranted, false))).returning();
+        return promoted ?? existing;
+      }
 
       const eligible = door.contentType === "memorial_trophy"
-        ? (await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id))
-          .where(and(eq(results.playerId, playerId), eq(tournaments.status, "completed"), gte(tournaments.startAt, advent2026CalendarYearBoundsUtc().start), lt(tournaments.startAt, advent2026CalendarYearBoundsUtc().end))).limit(1)).length > 0
+        ? (await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
+          .where(and(
+            eq(results.playerId, playerId),
+            eq(players.isBlocked, false),
+            isNull(players.mergedIntoPlayerId),
+            eq(tournaments.status, "completed"),
+            gte(tournaments.startAt, advent2026CalendarYearBoundsUtc().start),
+            lt(tournaments.startAt, advent2026CalendarYearBoundsUtc().end),
+            or(eq(results.arrived, true), and(isNull(results.arrived), gt(results.ratingPoints, 0))),
+          )).limit(1)).length > 0
         : true;
       const rewardSnapshot = {
         day: door.day,
@@ -69,6 +150,7 @@ export class PostgresAdvent2026Repository {
         itemCode: door.itemCode,
         message: door.message,
         granted: eligible,
+        ...(eligible ? { grantedAt: now.toISOString() } : {}),
         ...(door.contentType === "memorial_trophy" && !eligible ? { unavailableReason: "Для получения нужен минимум один завершённый турнир 2026 года" } : {}),
       };
       const [inserted] = await tx.insert(advent2026Claims).values({ playerId, day, rewardSnapshot, rewardGranted: eligible, openedAt: now }).onConflictDoNothing().returning();

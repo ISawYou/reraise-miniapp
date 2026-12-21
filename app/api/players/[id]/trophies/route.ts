@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { buildTournamentTrophyCollection, buildTournamentTrophyFormatStats, buildTournamentTrophySummary, TOURNAMENT_TROPHY_FORMATS } from "@/features/tournament-trophies";
 import { resolveCanonicalPlayer } from "@/lib/canonical-player";
 import { playerRepository, resultRepository } from "@/lib/repositories";
+import { advent2026Repository } from "@/lib/repositories/advent-2026/PostgresAdvent2026Repository";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       });
     }
 
-    const counts = await resultRepository.countCompletedTournamentVictoriesByPlayerId(player.id);
-    return NextResponse.json({ player: { id: player.id, display_name: player.display_name }, ...buildTournamentTrophySummary(counts) });
+    const [counts, memorialAwards] = await Promise.all([
+      resultRepository.countCompletedTournamentVictoriesByPlayerId(player.id),
+      advent2026Repository.getGrantedMemorialAwards(player.id),
+    ]);
+    return NextResponse.json({ player: { id: player.id, display_name: player.display_name }, ...buildTournamentTrophySummary(counts), memorialAwards });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Не удалось загрузить трофеи" },
