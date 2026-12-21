@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnnualPlayerStatistics } from "@/features/annual-statistics";
 import { getTelegramWebApp } from "@/lib/telegram";
 
-export type WrappedData = Pick<AnnualPlayerStatistics, "player" | "hasHistory" | "tournaments" | "wins" | "topThree" | "winRate" | "ratingPoints" | "firstTournament" | "favoriteFormat" | "strongestFormat" | "formatsPlayed" | "formatsWon" | "mostActiveMonth" | "earnedTrophies" | "achievements" | "comparisons" | "bestResults"> & { asOf?: string };
+export type WrappedData = Pick<AnnualPlayerStatistics, "player" | "hasHistory" | "tournaments" | "wins" | "topThree" | "winRate" | "ratingPoints" | "firstTournament" | "favoriteFormat" | "strongestFormat" | "formatsPlayed" | "formatsWon" | "mostActiveMonth" | "formatWins" | "achievements" | "comparisons" | "bestResults"> & { asOf?: string };
 type Props = { initialPreview?: WrappedData; previewProfiles?: WrappedData[]; initialFinal?: boolean };
 type Story = { id: string; tone: "intro" | "date" | "number" | "gold" | "format" | "month" | "compare" | "trophy" | "outro"; eyebrow?: string; title: string; body?: string; value?: string; image?: string; note?: string };
 
@@ -18,23 +18,25 @@ export function createWrappedStories(data: WrappedData): Story[] {
   ];
   const result: Story[] = [{ id: "intro", tone: "intro", eyebrow: "ТВОЙ ГОД В РЕРЕЙЗ", title: `${name}, твой год за столом`, body: "Вот каким запомнился твой покерный 2026." }];
   if (data.firstTournament) result.push({ id: "first", tone: "date", eyebrow: "ПЕРВАЯ ГЛАВА", title: "С этого всё началось", body: "Твой первый турнир года", value: data.firstTournament });
-  if (data.tournaments) result.push({ id: "scale", tone: "number", eyebrow: "ГОД В ИГРЕ", title: "Ты возвращался снова", value: String(data.tournaments), body: data.tournaments === 1 ? "турнир за год" : "турнира за год" });
-  if (data.wins) result.push({ id: "wins", tone: "gold", eyebrow: "ТВОИ ПОБЕДЫ", title: data.wins > 1 ? "И каждый раз — первый" : "Однажды всё сложилось", value: String(data.wins), body: data.wins === 1 ? "победа в турнире" : "побед в турнирах" });
+  if (data.tournaments) result.push({ id: "scale", tone: "number", eyebrow: "ГОД В ИГРЕ", title: "Ты возвращался снова", value: String(data.tournaments), body: `${data.tournaments} ${tournamentWord(data.tournaments)} за год` });
+  if (data.wins) result.push({ id: "wins", tone: "gold", eyebrow: "ТВОИ ПОБЕДЫ", title: data.wins > 1 ? "И каждый раз — первый" : "Однажды всё сложилось", value: String(data.wins), body: `${data.wins} ${winWord(data.wins)} в турнирах` });
   if (data.bestResults.length) result.push({ id: "best", tone: "trophy", eyebrow: "МОМЕНТЫ ГОДА", title: "Эти финиши хочется помнить", body: data.bestResults.slice(0, 3).map((item) => `${item.place === 1 ? "Победа" : `${item.place}-е место`} · ${item.title}`).join("\n") });
   if (data.tournaments >= 5 && data.topThree > data.wins) result.push({ id: "top3", tone: "number", eyebrow: "БЛИЖЕ К ВЕРШИНЕ", title: "Ты часто был в борьбе до конца", value: String(data.topThree), body: "раз попал в тройку лучших" });
   if (data.ratingPoints > 0) result.push({ id: "points", tone: "gold", eyebrow: "ОЧКИ ТВОЕГО ГОДА", title: "Каждая игра добавила свой штрих", value: data.ratingPoints.toLocaleString("ru-RU"), body: "рейтинговых очков начислено за 2026" });
-  if (data.favoriteFormat) result.push({ id: "favorite", tone: "format", eyebrow: "ТВОЙ ВЫБОР", title: "За этим столом ты бывал чаще", value: data.favoriteFormat.name, body: `${data.favoriteFormat.count} ${data.favoriteFormat.count === 1 ? "турнир" : "турниров"}`, image: `/trophies/formats/${formatAsset(data.favoriteFormat.name)}.png` });
+  if (data.favoriteFormat) result.push({ id: "favorite", tone: "format", eyebrow: "ТВОЙ ВЫБОР", title: "За этим столом ты бывал чаще", value: data.favoriteFormat.name, body: `${data.favoriteFormat.count} ${tournamentWord(data.favoriteFormat.count)}`, image: `/trophies/formats/${formatAsset(data.favoriteFormat.name)}.png` });
   if (data.strongestFormat && data.strongestFormat.wins && data.strongestFormat.name !== data.favoriteFormat?.name) result.push({ id: "strongest", tone: "gold", eyebrow: "ТВОЯ СИЛЬНАЯ СТОРОНА", title: "Формат, где получалось чаще", value: data.strongestFormat.name, body: `${data.strongestFormat.wins} побед из ${data.strongestFormat.played}` });
-  if (data.formatsPlayed > 1) result.push({ id: "range", tone: "format", eyebrow: "ШИРОТА ИГРЫ", title: "Ты не застрял за одним столом", value: `${data.formatsPlayed} форматов`, body: data.formatsWon ? `В ${data.formatsWon} из них ты побеждал.` : "Каждый новый формат — новая история." });
-  if (data.mostActiveMonth) result.push({ id: "month", tone: "month", eyebrow: "ТВОЙ РИТМ", title: `Чаще всего ты играл в ${data.mostActiveMonth.name}`, value: String(data.mostActiveMonth.count), body: "турниров за месяц" });
-  if (data.comparisons.length) { const item = [...data.comparisons].sort((a, b) => Number(b.detail.match(/\d+/)?.[0] ?? 0) - Number(a.detail.match(/\d+/)?.[0] ?? 0))[0]; result.push({ id: "club", tone: "compare", eyebrow: "ЗА ОДНИМ СТОЛОМ", title: "Твой год выделился", value: item.detail, body: item.title }); }
-  if (data.earnedTrophies.length || data.achievements.length) result.push({ id: "trophies", tone: "trophy", eyebrow: "ЧТО ОСТАЛОСЬ С ТОБОЙ", title: "Твои отметки этого года", image: data.earnedTrophies[0] ? `/trophies/formats/${formatAsset(data.earnedTrophies[0].format)}.png` : undefined, body: [...data.earnedTrophies.slice(0, 3).map((item) => `${item.format} · ${item.count}`), ...data.achievements.slice(0, 2).map((item) => achievementName(item.code))].join("\n") || "Каждая игра оставила след." });
-  result.push({ id: "outro", tone: "outro", eyebrow: "ТВОЙ RERAISE WRAPPED", title: "Следующая глава — за тобой", body: `${data.tournaments} турниров · ${data.wins} побед`, value: "2026" });
+  if (data.formatsPlayed > 1) result.push({ id: "range", tone: "format", eyebrow: "ШИРОТА ИГРЫ", title: "Ты не застрял за одним столом", value: `${data.formatsPlayed} форматов`, body: data.formatsWon ? `Побеждал в ${data.formatsWon} форматах:\n${data.formatWins.slice(0, 3).map((item) => `${item.format} · ${item.count} ${winWord(item.count)}`).join("\n")}` : "Каждый новый формат — новая история." });
+  if (data.mostActiveMonth) result.push({ id: "month", tone: "month", eyebrow: "ТВОЙ РИТМ", title: `Чаще всего ты играл в ${data.mostActiveMonth.name}`, value: String(data.mostActiveMonth.count), body: `${data.mostActiveMonth.count} ${tournamentWord(data.mostActiveMonth.count)} за месяц` });
+  if (data.comparisons.length) { const item = [...data.comparisons].sort((a, b) => Number(b.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0) - Number(a.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0))[0]; result.push({ id: "club", tone: "compare", eyebrow: "ЗА ОДНИМ СТОЛОМ", title: "Твой год выделился", value: item.detail, body: item.title }); }
+  const earnedAchievements = data.achievements.filter((item) => item.name.trim());
+  if (earnedAchievements.length) result.push({ id: "trophies", tone: "trophy", eyebrow: "НАГРАДЫ 2026", title: "Достижения, сохранённые в профиле", body: earnedAchievements.slice(0, 3).map((item) => item.name).join("\n") });
+  result.push({ id: "outro", tone: "outro", eyebrow: "ТВОЙ RERAISE WRAPPED", title: "Следующая глава — за тобой", body: `${data.tournaments} ${tournamentWord(data.tournaments)} · ${data.wins} ${winWord(data.wins)}`, value: "2026" });
   return result;
 }
 
 function formatAsset(name: string) { return ({ "Классика": "classic", "Феникс": "phoenix", "Глубокий стек": "deep-stack", "Баунти": "bounty", "Босс Баунти": "boss-bounty", "Победи на баттоне": "win-the-button", "Мистери Баунти": "mystery-bounty", "Крейзи Пайнэппл": "crazy-pineapple", "Бомб-пот": "bomb-pot", "Фриролл": "free-roll", "Омаха / Холдем микс": "omaha-holdem-mix", "Прогрессивный нокаут": "progressive-knockout", "Main Event": "boost-rating", "Финал квалификации": "qualification-final" } as Record<string, string>)[name] ?? "classic"; }
-function achievementName(code: string) { return ({ headhunter: "Достижение «Хедхантер»", triumphator: "Достижение «Триумфатор»", wins: "Достижение за победы", itm: "Достижение за топ-места" } as Record<string, string>)[code] ?? "Новое достижение"; }
+function tournamentWord(count: number) { const n = Math.abs(count) % 100; const last = n % 10; return n >= 11 && n <= 14 ? "турниров" : last === 1 ? "турнир" : last >= 2 && last <= 4 ? "турнира" : "турниров"; }
+function winWord(count: number) { const n = Math.abs(count) % 100; const last = n % 10; return n >= 11 && n <= 14 ? "побед" : last === 1 ? "победа" : last >= 2 && last <= 4 ? "победы" : "побед"; }
 
 export function WrappedStories({ initialPreview, previewProfiles = [], initialFinal = false }: Props) {
   const [data, setData] = useState<WrappedData | null>(initialPreview ?? null);
@@ -71,8 +73,8 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
     ctx.fillStyle = "#d9b86f"; ctx.font = "500 30px Arial"; ctx.fillText("Р Е Р Е Й З", 96, 142);
     ctx.fillStyle = "#f6f1e4"; ctx.font = "500 74px Arial"; ctx.fillText("ТВОЙ ГОД", 96, 290); ctx.fillText("В РЕРЕЙЗ", 96, 380);
     ctx.fillStyle = "#d9b86f"; ctx.font = "700 182px Arial"; ctx.fillText(String(data.wins), 90, 660);
-    ctx.fillStyle = "#f6f1e4"; ctx.font = "40px Arial"; ctx.fillText(data.wins === 1 ? "ПОБЕДА" : "ПОБЕД", 104, 730);
-    ctx.fillStyle = "rgba(246,241,228,.8)"; ctx.font = "32px Arial"; ctx.fillText(`${data.tournaments} ТУРНИРОВ  ·  ${data.topThree} ТОП-3`, 96, 844);
+    ctx.fillStyle = "#f6f1e4"; ctx.font = "40px Arial"; ctx.fillText(winWord(data.wins).toLocaleUpperCase("ru-RU"), 104, 730);
+    ctx.fillStyle = "rgba(246,241,228,.8)"; ctx.font = "32px Arial"; ctx.fillText(`${data.tournaments} ${tournamentWord(data.tournaments).toLocaleUpperCase("ru-RU")}  ·  ${data.topThree} ТОП-3`, 96, 844);
     ctx.save(); ctx.beginPath(); ctx.arc(131, 1055, 37, 0, Math.PI * 2); ctx.fillStyle = "#20382b"; ctx.fill(); ctx.strokeStyle = "#d9b86f"; ctx.lineWidth = 2; ctx.stroke();
     let hasImage = false;
     if (data.player.avatarUrl?.startsWith("/")) {

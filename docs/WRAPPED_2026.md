@@ -17,16 +17,21 @@ The tournament model has no persisted `is_test`/`is_synthetic` marker. Its sourc
 - Favorite format is the most played tournament type; format ties are resolved by Russian display name. Strongest format requires at least three plays and maximizes wins per play; ties use wins, then display name. The second story is omitted when it would repeat the favorite-format story.
 - Active month is the month with the most eligible starts in Moscow time; ties use the earliest month.
 - Yearly rating points are summed from frozen `results.rating_points`. They describe the player's own accumulated total only. They are never used in player comparisons because the rating engine and scoring rules changed over time.
-- Format trophy stories count actual wins in each format during 2026. Achievement stories use `player_achievements.completed_at` in the year. There is no separate year-scoped trophy ledger.
+- Format wins are shown as statistics, separate from the lifetime format trophy collection returned by the existing trophy feature. Wrapped does not relabel annual wins as trophies. Its award story only lists actual achievement rows with `player_achievements.completed_at` in 2026 and names from `ACHIEVEMENTS_CATALOG`; there is no separate year-scoped format-trophy ledger.
 - Final table participation cannot be calculated: the model stores finishing place but no per-tournament final-table size or final-table flag. Knockouts are hidden because the result field is non-null with a default of zero, so historic placeholder zeros cannot be distinguished from verified zero knockouts. PKO rating points are not treated as knockout counts.
 
 ## Comparison policy
 
-Each comparison cohort contains canonical, unblocked players with at least five eligible tournaments in 2026. The subject also needs at least five tournaments and the cohort needs at least ten players. For the selected metric, the relative standing is `(strictly lower values + half of equal values) / cohort size`; only positive standings at or above 65% are shown. Comparisons cover wins, tournament count, top-three finishes, win rate and distinct formats won. No comparison uses seasonal rank or rating points.
+Each comparison cohort contains other canonical, unblocked players with at least five eligible tournaments in 2026. The subject also needs at least five tournaments and the comparison group needs at least ten players. For the selected metric, the relative standing is `(strictly lower values + half of equal values) / comparison group size`; ties are midpoint ranked and the subject is excluded from that group. Only positive standings at or above 65% are shown with the group size in the copy. Comparisons cover wins, tournament count, top-three finishes, win rate and distinct formats won. No comparison uses seasonal rank or rating points.
 
 ## Story catalogue
 
-The available 14 story types are intro, first tournament, tournament count, wins, best finishes, top three, yearly rating points, favorite format, strongest format, format range, active month, club comparison, earned format trophies/achievements and final card. A profile receives only applicable stories. A one-tournament profile gets a short story and no unsupported comparisons. A profile without an eligible result gets a two-card welcome with no invented stats.
+The available story types cover intro, first tournament, tournament count, wins, best finishes, top three, yearly rating points, favorite format, strongest format, format range and per-format wins, active month, comparison, stored achievements and final card. A profile receives only applicable stories. Strongest format requires at least three plays and at least one win; one- and two-tournament profiles do not get a special zero-win story. A profile without an eligible result gets a two-card welcome with no invented stats.
+
+## Release gate
+
+- Wrapped-specific PostgreSQL integration runs against a disposable migrated database and tests the real `getAnnualStatistics` query.
+- Separate blocker: AKIS Closed Tournament Verification has eight invitation tests failing because their fixture deadlines are in the past at the 21 December 2026 CI date. The same AKIS workflow passed in baseline PR #87 on 18 December 2026 ([run 50303335587](https://github.com/ISawYou/reraise-miniapp/actions/runs/50303335587)), before those deadlines expired. The failing invitation implementation, test file and AKIS workflow are unchanged by PR #91. This confirms a date-sensitive failure independent of Wrapped's diff. Track it in the AKIS release gate; do not fold an AKIS fix into this PR.
 
 ## Access and preview
 

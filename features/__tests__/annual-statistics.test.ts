@@ -42,14 +42,14 @@ describe("annual statistics", () => {
     expect(stats.mostActiveMonth?.name).toBe("январе");
   });
 
-  it("uses midpoint ties and only compares players with at least five tournaments", () => {
+  it("uses midpoint ties against a named five-tournament group that excludes the player", () => {
     const rows: AnnualResult[] = [];
     for (let player = 0; player < 12; player += 1) {
       for (let tournament = 1; tournament <= 5; tournament += 1) rows.push(result(`p${player}`, tournament, player < 2 ? 1 : player === 2 ? 2 : 5));
     }
     const stats = buildAnnualStatistics("p0", rows, [], undefined, identity);
     const wins = stats.comparisons.find((item) => item.key === "wins");
-    expect(wins?.detail).toContain("92%");
+    expect(wins?.detail).toBe("перцентиль 95% среди игроков с 5+ турнирами (группа: 11; равные делят место)");
     expect(stats.comparisons.some((item) => item.key === "ratingPoints")).toBe(false);
     expect(stats.finalTables).toBeNull();
     expect(stats.knockouts).toBeNull();
@@ -62,8 +62,14 @@ describe("annual statistics", () => {
 
   it("keeps achievement completion timestamps as supplied", () => {
     const completedAt = new Date("2026-12-31T20:59:59Z");
-    const stats = buildAnnualStatistics("p", [], [{ code: "head", completedAt }], undefined, identity);
-    expect(stats.achievements).toEqual([{ code: "head", completedAt: completedAt.toISOString() }]);
+    const stats = buildAnnualStatistics("p", [], [{ code: "first_win", completedAt }, { code: "unknown", completedAt }], undefined, identity);
+    expect(stats.achievements).toEqual([{ code: "first_win", name: "Первая победа", completedAt: completedAt.toISOString() }]);
+  });
+
+  it("keeps per-format wins as statistics and never calls them earned trophies", () => {
+    const stats = buildAnnualStatistics("p", [result("p", 1, 1, "classic"), result("p", 2, 1, "classic"), result("p", 3, 4)], []);
+    expect(stats.formatWins).toEqual([{ format: "Классика", count: 2 }]);
+    expect("earnedTrophies" in stats).toBe(false);
   });
 });
 

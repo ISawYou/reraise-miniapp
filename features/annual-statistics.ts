@@ -1,5 +1,6 @@
 import { and, eq, gte, lt, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { ACHIEVEMENTS_CATALOG } from "@/config/achievements";
 
 export const WRAPPED_YEAR = 2026;
 export const WRAPPED_TIME_ZONE = "Europe/Moscow";
@@ -44,8 +45,8 @@ export type AnnualPlayerStatistics = {
   formatsPlayed: number;
   formatsWon: number;
   mostActiveMonth: { name: string; count: number } | null;
-  earnedTrophies: Array<{ format: string; count: number }>;
-  achievements: Array<{ code: string; completedAt: string }>;
+  formatWins: Array<{ format: string; count: number }>;
+  achievements: Array<{ code: string; name: string; completedAt: string }>;
   comparisons: Array<{ key: string; title: string; detail: string }>;
   catalog: string[];
   methodology: string[];
@@ -96,7 +97,7 @@ export function buildAnnualStatistics(
   const wins = own.filter((row) => row.place === 1).length;
   const players = new Map<string, AnnualResult[]>();
   for (const row of rows) players.set(row.playerId, [...(players.get(row.playerId) ?? []), row]);
-  const cohort = [...players.values()].filter((items) => items.length >= MIN_COMPARISON_SAMPLE);
+  const cohort = [...players.entries()].filter(([id, items]) => id !== playerId && items.length >= MIN_COMPARISON_SAMPLE).map(([, items]) => items);
   const metric = (key: string, title: string, val: (items: AnnualResult[]) => number, higherIsBetter = true) => {
     if (own.length < MIN_COMPARISON_SAMPLE || cohort.length < MIN_COMPARISON_POOL) return null;
     const ownValue = val(own);
@@ -105,7 +106,7 @@ export function buildAnnualStatistics(
     const tied = comparison.filter((value) => value === ownValue).length;
     const share = Math.round(((better + tied / 2) / comparison.length) * 100);
     if (share < 65 || better === 0) return null;
-    return { key, title, detail: `впереди ${share}% клуба` };
+    return { key, title, detail: comparisonDetail(share, comparison.length) };
   };
   const winComparisons = [
     metric("wins", "По победам", (items) => items.filter((row) => row.place === 1).length),
@@ -114,9 +115,7 @@ export function buildAnnualStatistics(
     metric("winRate", "По проценту побед", (items) => items.filter((row) => row.place === 1).length / items.length),
     metric("formatsWon", "По выигранным форматам", (items) => new Set(items.filter((row) => row.place === 1).map((row) => row.format)).size),
   ].filter((item): item is NonNullable<typeof item> => item !== null);
-  const trophyCounts = new Map<string, number>();
-  for (const item of formatRows) if (item.wins) trophyCounts.set(item.name, item.wins);
-  const catalog = ["intro", "first-tournament", "scale", "wins", "best-results", "top-three", "favorite-format", "strongest-format", "format-range", "active-month", "club-comparison", "trophies", "achievements", "final-card"];
+  const catalog = ["intro", "first-tournament", "scale", "wins", "best-results", "top-three", "favorite-format", "strongest-format", "format-range", "active-month", "club-comparison", "trophies", "final-card"];
   const ratingPoints = own.reduce((sum, row) => sum + row.ratingPoints, 0);
   return {
     year: 2026,
@@ -135,8 +134,11 @@ export function buildAnnualStatistics(
     strongestFormat: successful ? { name: successful.name, wins: successful.wins, played: successful.count, rate: ratio(successful.wins, successful.count) ?? 0 } : null,
     formatsPlayed: formatRows.length, formatsWon: formatRows.filter((item) => item.wins > 0).length,
     mostActiveMonth: activeMonth >= 0 ? { name: months[activeMonth], count: monthMax } : null,
-    earnedTrophies: [...trophyCounts].map(([format, count]) => ({ format, count })).sort((a, b) => b.count - a.count),
-    achievements: achievements.map((item) => ({ code: item.code, completedAt: item.completedAt.toISOString() })),
+    formatWins: formatRows.filter((item) => item.wins > 0).map((item) => ({ format: item.name, count: item.wins })).sort((a, b) => b.count - a.count || a.format.localeCompare(b.format, "ru")),
+    achievements: achievements.flatMap((item) => {
+      const definition = ACHIEVEMENTS_CATALOG.find((achievement) => achievement.code === item.code);
+      return definition ? [{ code: item.code, name: definition.name, completedAt: item.completedAt.toISOString() }] : [];
+    }),
     comparisons: winComparisons,
     catalog,
     methodology: [
@@ -145,9 +147,13 @@ export function buildAnnualStatistics(
       "Включены только завершённые турниры и сохранённые результаты. Исправленные результаты учитываются при новом открытии.",
       "Финальный стол в модели не хранится, поэтому показатель не показываем. KO в старых строках неотличим от технического нуля и тоже скрыт.",
       "Рейтинговые очки суммируются как личный итог из замороженных значений, но не используются для сравнения игроков: формулы менялись.",
-      `Сравнения: минимум ${MIN_COMPARISON_SAMPLE} турниров у игрока и минимум ${MIN_COMPARISON_POOL} игроков в выборке. Равные результаты делят место поровну; показываем только позитивный результат от 65%.`,
+      `Сравнения: другие игроки с минимум ${MIN_COMPARISON_SAMPLE} турнирами; нужно не менее ${MIN_COMPARISON_POOL} игроков в группе. Равные результаты учитываются как половина места; показываем позитивный перцентиль от 65%.`,
     ],
   };
+}
+
+function comparisonDetail(share: number, size: number): string {
+  return `перцентиль ${share}% среди игроков с 5+ турнирами (группа: ${size}; равные делят место)`;
 }
 
 export async function getAnnualStatistics(playerId: string, asOf = new Date()) {
