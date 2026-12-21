@@ -654,6 +654,15 @@ export default function PlayerProfilePage() {
               testId="profile-dealer-link"
             />
           ) : null}
+          {isOwnProfile ? (
+            <ProfileNavigationRow
+              href="/wrapped/2026"
+              icon={<span aria-hidden="true">✦</span>}
+              title="Твой 2026 в РЕРЕЙЗ"
+              subtitle="Открыть личную историю года"
+              testId="profile-wrapped-2026-link"
+            />
+          ) : null}
         </div>
 
         <section data-testid="profile-kpis" className={`mt-3 grid w-full grid-cols-2 gap-2 ${PROFILE_SURFACE.card} p-3 ${winterAppearance.enabled ? "winter-rating-accent" : ""}`}>

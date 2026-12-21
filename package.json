@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "preview:wrapped-2026": "WRAPPED_2026_OWNER_PREVIEW=true next dev --webpack -H 127.0.0.1 -p 3100",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

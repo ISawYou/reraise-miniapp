@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildAnnualStatistics, type AnnualResult, WRAPPED_YEAR_END, WRAPPED_YEAR_START } from "@/features/annual-statistics";
+import { isWrappedOwnerPreviewAvailable, isWrappedPubliclyAvailable } from "@/lib/wrapped-campaign";
+
+const identity = { displayName: "Игрок", username: "player", avatarUrl: null };
+afterEach(() => vi.unstubAllEnvs());
+function result(playerId: string, tournamentId: number, place: number, format = "classic", day = tournamentId): AnnualResult {
+  return { playerId, displayName: playerId, username: null, avatarUrl: null, tournamentId: String(tournamentId), title: `Турнир ${tournamentId}`, startAt: new Date(`2026-01-${String(Math.min(day, 28)).padStart(2, "0")}T12:00:00+03:00`), format, place, ratingPoints: 5 + place, knockouts: 0 };
+}
+
+describe("annual statistics", () => {
+  it("returns a clean zero-history profile without fabricated results", () => {
+    const stats = buildAnnualStatistics("p", [], [], new Date("2026-12-20T12:00:00Z"), identity);
+    expect(stats.hasHistory).toBe(false);
+    expect(stats.player.displayName).toBe("Игрок");
+    expect(stats.tournaments).toBe(0);
+    expect(stats.winRate).toBeNull();
+    expect(stats.firstTournament).toBeNull();
+    expect(stats.bestResults).toEqual([]);
+  });
+
+  it("uses the Europe/Moscow calendar year as a half-open interval", () => {
+    expect(WRAPPED_YEAR_START.toISOString()).toBe("2025-12-31T21:00:00.000Z");
+    expect(WRAPPED_YEAR_END.toISOString()).toBe("2026-12-31T21:00:00.000Z");
+    expect(WRAPPED_YEAR_END.getTime() - WRAPPED_YEAR_START.getTime()).toBe(365 * 24 * 60 * 60 * 1000);
+  });
+
+  it("handles one tournament and no wins with exact ratios", () => {
+    const stats = buildAnnualStatistics("p", [result("p", 1, 4)], [], undefined, identity);
+    expect(stats.tournaments).toBe(1);
+    expect(stats.wins).toBe(0);
+    expect(stats.winRate).toBe(0);
+    expect(stats.topThree).toBe(0);
+    expect(stats.favoriteFormat?.count).toBe(1);
+  });
+
+  it("counts multiple wins, top three, active month and format wins", () => {
+    const rows = [result("p", 1, 1, "classic", 2), result("p", 2, 1, "bomb_pot", 10), result("p", 3, 2, "classic", 11), result("p", 4, 1, "classic", 12)];
+    const stats = buildAnnualStatistics("p", rows, [], undefined, identity);
+    expect([stats.tournaments, stats.wins, stats.topThree, stats.formatsWon]).toEqual([4, 3, 4, 2]);
+    expect(stats.strongestFormat?.name).toBe("Классика");
+    expect(stats.mostActiveMonth?.name).toBe("январе");
+  });
+
+  it("uses midpoint ties and only compares players with at least five tournaments", () => {
+    const rows: AnnualResult[] = [];
+    for (let player = 0; player < 12; player += 1) {
+      for (let tournament = 1; tournament <= 5; tournament += 1) rows.push(result(`p${player}`, tournament, player < 2 ? 1 : player === 2 ? 2 : 5));
+    }
+    const stats = buildAnnualStatistics("p0", rows, [], undefined, identity);
+    const wins = stats.comparisons.find((item) => item.key === "wins");
+    expect(wins?.detail).toContain("92%");
+    expect(stats.comparisons.some((item) => item.key === "ratingPoints")).toBe(false);
+    expect(stats.finalTables).toBeNull();
+    expect(stats.knockouts).toBeNull();
+  });
+
+  it("does not show comparisons when the comparison pool is too small", () => {
+    const rows = Array.from({ length: 5 }, (_, i) => result("p", i + 1, 1));
+    expect(buildAnnualStatistics("p", rows, []).comparisons).toEqual([]);
+  });
+
+  it("keeps achievement completion timestamps as supplied", () => {
+    const completedAt = new Date("2026-12-31T20:59:59Z");
+    const stats = buildAnnualStatistics("p", [], [{ code: "head", completedAt }], undefined, identity);
+    expect(stats.achievements).toEqual([{ code: "head", completedAt: completedAt.toISOString() }]);
+  });
+});
+
+describe("wrapped campaign gates", () => {
+  it("requires both the launch flag and the Moscow launch date", () => {
+    const oldFlag = process.env.WRAPPED_2026_ENABLED;
+    process.env.WRAPPED_2026_ENABLED = "true";
+    expect(isWrappedPubliclyAvailable(new Date("2026-12-22T20:59:59Z"))).toBe(false);
+    expect(isWrappedPubliclyAvailable(new Date("2026-12-22T21:00:00Z"))).toBe(true);
+    process.env.WRAPPED_2026_ENABLED = "false";
+    expect(isWrappedPubliclyAvailable(new Date("2026-12-23T12:00:00Z"))).toBe(false);
+    if (oldFlag === undefined) delete process.env.WRAPPED_2026_ENABLED;
+    else process.env.WRAPPED_2026_ENABLED = oldFlag;
+  });
+
+  it("allows owner preview only when explicitly enabled in development", () => {
+    const oldFlag = process.env.WRAPPED_2026_OWNER_PREVIEW;
+    vi.stubEnv("NODE_ENV", "development");
+    process.env.WRAPPED_2026_OWNER_PREVIEW = "true";
+    expect(isWrappedOwnerPreviewAvailable()).toBe(true);
+    process.env.WRAPPED_2026_OWNER_PREVIEW = "false";
+    expect(isWrappedOwnerPreviewAvailable()).toBe(false);
+    if (oldFlag === undefined) delete process.env.WRAPPED_2026_OWNER_PREVIEW;
+    else process.env.WRAPPED_2026_OWNER_PREVIEW = oldFlag;
+  });
+});
