@@ -49,4 +49,10 @@ Run `npm run preview:wrapped-2026`, then open `http://localhost:3100/wrapped/202
 | --- | --- | --- |
 | ![Начало истории игрока с большой выборкой](wrapped-preview/ace-mobile.png) | ![Сокращённая история с одним турниром](wrapped-preview/single-mobile.png) | ![Приветственная история без турниров](wrapped-preview/empty-mobile.png) |
 
+Обновлённые слайды на той же ширине 390 px:
+
+| Победы по форматам | Сравнение | Реальные достижения |
+| --- | --- | --- |
+| ![Годовые победы по форматам](wrapped-preview/format-wins-mobile.png) | ![Перцентиль среди игроков с пятью и более турнирами](wrapped-preview/comparison-mobile.png) | ![Сохранённые в профиле достижения](wrapped-preview/awards-mobile.png) |
+
 Финальная карточка с сохранением PNG: ![Финальная Wrapped карточка](wrapped-preview/final-card-mobile.png)
