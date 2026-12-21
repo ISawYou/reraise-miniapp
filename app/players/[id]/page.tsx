@@ -202,6 +202,7 @@ export default function PlayerProfilePage() {
   >([]);
   const [teamStatusBusy, setTeamStatusBusy] = useState(false);
   const [isMiniApp, setIsMiniApp] = useState<boolean | null>(null);
+  const [wrappedCampaignAvailable, setWrappedCampaignAvailable] = useState(false);
   // Player following -- an auxiliary block that loads and fails on its own
   // (never part of loadPage's Promise.all). The summary and the error are
   // tagged with the profile they belong to, so a response that lands after
@@ -246,7 +247,7 @@ export default function PlayerProfilePage() {
           setViewerId(ensuredViewer.id);
         }
 
-        const [profileResponse, visualsData, tournamentVisualsData] = await Promise.all([
+        const [profileResponse, visualsData, tournamentVisualsData, settingsData] = await Promise.all([
           fetch(`/api/players/${playerId}/profile-v2`, {
             headers: await getAdminHeaders(),
             credentials: "include",
@@ -259,6 +260,7 @@ export default function PlayerProfilePage() {
           }),
           fetch("/api/achievement-visuals").then((r) => r.json()),
           fetchTournamentVisualConfigs(),
+          fetch("/api/settings").then((r) => r.ok ? r.json() : null).catch(() => null),
         ]);
 
         const profile = profileResponse.profile;
@@ -303,6 +305,7 @@ export default function PlayerProfilePage() {
         setFeaturedKeys(profile.featured_achievement_keys);
         setDealerCard(isOwnProfileLoad && ownProfile?.dealer?.dealer ? ownProfile.dealer : null);
         setTeamBadge(profile.team);
+        setWrappedCampaignAvailable(settingsData?.wrapped_2026_available === true);
         if (isOwnProfileLoad && "team_state" in profile) {
           setTeamInvites(profile.team_state.pending_invitations);
           setTeamOutgoingRequests(profile.team_state.pending_outgoing_join_requests);
@@ -652,6 +655,15 @@ export default function PlayerProfilePage() {
               title="Моя работа · Дилер"
               subtitle={dealerCard.monthSummary.completedShiftCount > 0 ? dealerCard.monthSummary.completedShiftCount + " смен · " + formatWholeHours(dealerCard.monthSummary.workedMinutes) + " · " + formatRub(dealerCard.monthSummary.payoutRub) : "В этом месяце смен ещё не было"}
               testId="profile-dealer-link"
+            />
+          ) : null}
+          {isOwnProfile && wrappedCampaignAvailable ? (
+            <ProfileNavigationRow
+              href="/wrapped/2026"
+              icon={<span aria-hidden="true">✦</span>}
+              title="Твой 2026 в РЕРЕЙЗ"
+              subtitle="Открыть личную историю года"
+              testId="profile-wrapped-2026-link"
             />
           ) : null}
         </div>

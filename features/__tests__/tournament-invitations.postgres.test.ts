@@ -33,6 +33,10 @@ function assertDisposableLocalDatabase(value: string) {
   }
 }
 
+function futureResponseDeadline() {
+  return new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+}
+
 describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
   let client: Sql;
   let service: typeof import("@/features/tournament-invitations");
@@ -48,7 +52,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
       (${PLAYER_2}::uuid, 'AKIS Synthetic Two', 'player'),
       (${PLAYER_3}::uuid, 'AKIS Synthetic Replacement', 'player')`;
     await client`INSERT INTO tournaments (id, title, start_at, max_players, status, kind, is_final, tournament_type, starting_stack, registration_mode, rating_enabled, max_reentries, reentry_fee_rub)
-      VALUES (${TOURNAMENT}::uuid, 'AKIS Synthetic Final', '2026-12-19T15:00:00Z', 2, 'open', 'free', false, 'phoenix', 50000, 'invite_only', false, 1, 1500)`;
+      VALUES (${TOURNAMENT}::uuid, 'AKIS Synthetic Final', ${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()}, 2, 'open', 'free', false, 'phoenix', 50000, 'invite_only', false, 1, 1500)`;
     for (const [index, id] of SEAT_PLAYERS.entries()) {
       await client`INSERT INTO players (id, display_name, role) VALUES (${id}::uuid, ${`AKIS Seat ${index + 1}`}, 'player')`;
     }
@@ -77,7 +81,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("returns the pending invitation for a signed-in player's tournament list", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     auth.actorId = PLAYER_1;
     await expect(service.getOwnTournamentInvitationStatuses()).resolves.toEqual([
@@ -87,7 +91,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("serializes concurrent confirmation and creates one registration", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     const [invitation] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid`;
     auth.actorId = PLAYER_1;
@@ -105,7 +109,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
   it("counts confirmed registrations once while pending invitations reserve the remaining seats", async () => {
     await client`UPDATE tournaments SET max_players = 18 WHERE id = ${TOURNAMENT}::uuid`;
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: SEAT_PLAYERS.map((playerId) => ({
-      playerId, responseDeadline: "2026-12-18T20:59:00.000Z",
+      playerId, responseDeadline: futureResponseDeadline(),
     })) });
     const invitations = await client`SELECT id, player_id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid ORDER BY player_id`;
     for (const invitation of invitations.slice(0, 6)) {
@@ -130,14 +134,14 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("reserves capacity, then lets the administrator invite a replacement after a decline", async () => {
     const result = await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
-      { playerId: PLAYER_2, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
+      { playerId: PLAYER_2, responseDeadline: futureResponseDeadline() },
     ] });
     expect(result.created).toBe(2);
     expect((await service.getAdminTournamentInvitations(TOURNAMENT, "Synthetic")).tournament.activeSeats).toBe(2);
     expect((await service.getAdminTournamentInvitations(TOURNAMENT, "Synthetic")).candidates).toHaveLength(1);
     await expect(service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_3, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_3, responseDeadline: futureResponseDeadline() },
     ] })).rejects.toThrow("Свободно мест: 0");
 
     const [first] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid AND player_id = ${PLAYER_1}::uuid`;
@@ -145,7 +149,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
     await service.respondToTournamentInvitation(TOURNAMENT, first.id, "decline");
     auth.assertServerActorRole.mockResolvedValueOnce({ id: STAFF, role: "admin" });
     expect((await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_3, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_3, responseDeadline: futureResponseDeadline() },
     ] })).created).toBe(1);
     const [replacement] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid AND player_id = ${PLAYER_3}::uuid`;
     auth.actorId = PLAYER_3;
@@ -155,7 +159,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("atomically cancels a confirmed registration before play and frees its seat for a replacement", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     const [invitation] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid`;
     auth.actorId = PLAYER_1;
@@ -167,7 +171,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
     expect((await client`SELECT status FROM registrations WHERE tournament_id = ${TOURNAMENT}::uuid AND player_id = ${PLAYER_1}::uuid`)[0].status).toBe("cancelled");
 
     expect((await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_3, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_3, responseDeadline: futureResponseDeadline() },
     ] })).created).toBe(1);
     const [replacement] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid AND player_id = ${PLAYER_3}::uuid`;
     auth.actorId = PLAYER_3;
@@ -177,7 +181,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("refuses confirmed-participant removal after an attendance fact exists", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     const [invitation] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid`;
     auth.actorId = PLAYER_1;
@@ -192,7 +196,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("expires at the response deadline and never creates a late registration", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     const [invitation] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid`;
     await client`UPDATE tournament_invitations SET response_deadline = now() - interval '1 minute' WHERE id = ${invitation.id}`;
@@ -204,7 +208,7 @@ describePostgres("Closed tournament invitations (real PostgreSQL)", () => {
 
   it("allows the free initial Phoenix entry plus one re-entry, but rejects a third total entry", async () => {
     await service.createTournamentInvitations({ tournamentId: TOURNAMENT, invites: [
-      { playerId: PLAYER_1, responseDeadline: "2026-12-18T20:59:00.000Z" },
+      { playerId: PLAYER_1, responseDeadline: futureResponseDeadline() },
     ] });
     const [invitation] = await client`SELECT id FROM tournament_invitations WHERE tournament_id = ${TOURNAMENT}::uuid AND player_id = ${PLAYER_1}::uuid`;
     auth.actorId = PLAYER_1;

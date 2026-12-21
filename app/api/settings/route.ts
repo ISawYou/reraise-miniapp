@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAppSetting } from "@/lib/app-settings";
+import { isWrappedPubliclyAvailable } from "@/lib/wrapped-campaign";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export async function GET() {
       // isAutomaticAchievementsEnabled, which applies the same rule
       // server-side for the actual write-path guard).
       automatic_achievements_enabled: automaticAchievementsEnabled === true,
+      wrapped_2026_available: isWrappedPubliclyAvailable(),
     });
   } catch (error) {
     console.error("[settings] GET error:", error);
