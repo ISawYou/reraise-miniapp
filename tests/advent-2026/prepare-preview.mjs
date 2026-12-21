@@ -1,0 +1,22 @@
+import postgres from "postgres";
+
+const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+const adminId = "00000000-0000-4000-8000-000000000804";
+const days = [23, 24, 25, 26, 27, 28, 29, 30].map((day) => ({
+  day,
+  published: day === 23 || day === 30,
+  title: day === 23 ? "RERAISE WRAPPED 2026" : day === 30 ? "Памятный трофей RERAISE 2026" : "",
+  description: day === 23 ? "Ваш год за игровыми столами — в персональном Wrapped." : "",
+  imageUrl: "",
+  contentType: day === 23 ? "wrapped" : day === 30 ? "memorial_trophy" : "message",
+  targetUrl: day === 23 ? "/wrapped/2026" : "",
+  itemCode: day === 30 ? "reraise-2026-memorial" : "",
+  message: "",
+}));
+try {
+  await sql`UPDATE players SET role='admin' WHERE id=${adminId}`;
+  await sql`INSERT INTO app_settings (key,value) VALUES ('reraise_advent_2026',${sql.json({ enabled: true, days })})
+    ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`;
+} finally {
+  await sql.end();
+}

@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { ADVENT_2026_DAYS, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config } from "@/config/advent-2026";
+import { ADVENT_2026_CLAIM_END_UTC, advent2026DoorStartUtc, moscowDateParts } from "@/lib/advent-2026-time";
+import { getAdventDoorState } from "@/features/advent-2026";
+
+describe("RERAISE Advent 2026 calendar rules", () => {
+  it("uses Moscow day boundaries for every door and calendar end", () => {
+    expect(advent2026DoorStartUtc(23).toISOString()).toBe("2026-12-22T21:00:00.000Z");
+    expect(advent2026DoorStartUtc(30).toISOString()).toBe("2026-12-29T21:00:00.000Z");
+    expect(ADVENT_2026_CLAIM_END_UTC.toISOString()).toBe("2026-12-31T21:00:00.000Z");
+    expect(moscowDateParts(new Date("2026-12-22T21:00:00.000Z"))).toEqual({ year: 2026, month: 12, day: 23 });
+    expect(moscowDateParts(new Date("2026-12-31T21:00:00.000Z"))).toEqual({ year: 2027, month: 1, day: 1 });
+  });
+
+  it("keeps future doors closed, missed published doors available, and opened gifts replayable", () => {
+    expect(getAdventDoorState({ day: 23, now: new Date("2026-12-22T20:59:59Z"), opened: false, published: true })).toBe("closed");
+    expect(getAdventDoorState({ day: 23, now: new Date("2026-12-26T12:00:00Z"), opened: false, published: true })).toBe("available");
+    expect(getAdventDoorState({ day: 24, now: new Date("2026-12-23T12:00:00Z"), opened: false, published: true })).toBe("closed");
+    expect(getAdventDoorState({ day: 23, now: ADVENT_2026_CLAIM_END_UTC, opened: true, published: true })).toBe("opened");
+    expect(getAdventDoorState({ day: 23, now: ADVENT_2026_CLAIM_END_UTC, opened: false, published: true })).toBe("expired");
+  });
+
+  it("defaults OFF with eight unpublished drafts and rejects invalid/public external URLs", () => {
+    expect(DEFAULT_ADVENT_2026_CONFIG.enabled).toBe(false);
+    expect(DEFAULT_ADVENT_2026_CONFIG.days.map((item) => item.day)).toEqual([...ADVENT_2026_DAYS]);
+    expect(DEFAULT_ADVENT_2026_CONFIG.days.some((item) => item.published)).toBe(false);
+    expect(validateAdvent2026Config(DEFAULT_ADVENT_2026_CONFIG)).toEqual(DEFAULT_ADVENT_2026_CONFIG);
+    const invalid = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
+    invalid.days[0].targetUrl = "https://example.com";
+    expect(validateAdvent2026Config(invalid)).toBeNull();
+    expect(validateAdvent2026Config({ enabled: true, days: [] })).toBeNull();
+  });
+
+  it("keeps incomplete drafts valid but refuses to publish empty gifts", () => {
+    const emptyMessage = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
+    emptyMessage.days[1] = { ...emptyMessage.days[1], published: true, title: "Подарок" };
+    expect(validateAdvent2026Config(emptyMessage)).toBeNull();
+    const configured = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
+    configured.days[1] = { ...configured.days[1], published: true, title: "Подарок клуба", message: "Тёплое послание" };
+    expect(validateAdvent2026Config(configured)).toEqual(configured);
+  });
+});

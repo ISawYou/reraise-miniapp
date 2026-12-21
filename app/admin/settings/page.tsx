@@ -1,6 +1,7 @@
 "use client";
 
 import { BackButton } from "@/components/ui/back-button";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { resolveCurrentPlayer } from "@/lib/current-player";
 import { getTelegramInitData } from "@/lib/telegram";
@@ -259,6 +260,7 @@ export default function AdminSettingsPage() {
             <input aria-label="Дата автоматического отключения" type="date" value={seasonal.expiresOn} disabled={!seasonalLoaded || seasonalLoading || settingsLoading} onChange={(event) => setSeasonal({ ...seasonal, expiresOn: event.target.value })} className="mt-1 block min-h-11 rounded-lg border border-white/15 bg-black px-3 text-white disabled:opacity-50" />
           </label>
           <div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" disabled={!seasonalLoaded || seasonalLoading || settingsLoading} onClick={() => void saveSeasonal(seasonal)} className="min-h-11 rounded-lg bg-[#c9a84c] px-4 font-semibold text-black disabled:opacity-50">Сохранить оформление</button>{seasonalSaved ? <span role="status" className="text-sm text-emerald-300">Сохранено · эффективное состояние обновлено</span> : null}</div>
+          <Link href="/admin/advent/2026" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-[#d6bc70]/30 px-4 text-sm text-[#e1cc84]">Управление календарём RERAISE ADVENT 2026 →</Link>
         </section>
 
         <section className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
