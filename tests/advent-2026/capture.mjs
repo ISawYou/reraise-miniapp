@@ -26,8 +26,9 @@ for (const width of [390, 1440]) {
       bodyText: document.body.innerText,
     }));
     if (metrics.scrollWidth > width) errors.push(`${name}/${width}px horizontal overflow (${metrics.scrollWidth}px)`);
-    if (name === "calendar" && !metrics.bodyText.includes("Адвент")) errors.push(`Calendar route did not render at ${width}px`);
-    if (name === "admin" && !metrics.bodyText.includes("Адвент")) errors.push(`Admin route did not render at ${width}px`);
+    const text = metrics.bodyText.toLocaleUpperCase("ru-RU");
+    if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
+    if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
     await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true, animations: "disabled" });
     console.log(`${name} ${width}px: ${metrics.scrollWidth}/${width}px`);
   }
