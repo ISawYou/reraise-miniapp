@@ -76,6 +76,7 @@
 @media(max-width:380px){.wrapped-brand{margin-top:12px}}
 @media(prefers-reduced-motion:reduce){.wrapped-story,.wrapped-story *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .wrapped-brand{position:relative;left:auto;bottom:auto;align-self:flex-start;margin:22px 0 0}
+@media(max-width:380px){.wrapped-brand{margin-top:12px}.wrapped-final-card{margin-top:12px}}
 
 :root {
   --font-ui: Arial, Helvetica, sans-serif;
