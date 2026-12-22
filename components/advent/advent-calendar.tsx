@@ -241,16 +241,10 @@ export function AdventHomePromo({ playerId }: { playerId: string }) {
   };
   if (!visible) return null;
   return <>
-    <section className="advent-home-links mb-3 grid gap-2 sm:grid-cols-2">
-      <Link href="/advent/2026" data-testid="home-advent-promo" className="advent-home-promo flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#cdb66c]/35 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.13),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] px-4 py-3 shadow-[0_10px_35px_rgba(0,0,0,.28)]">
-        <span><span className="block text-[10px] font-semibold tracking-[.24em] text-[#d8c47e]">RERAISE ADVENT 2026</span><span className="mt-1 block text-sm font-medium text-white">{label}</span></span>
-        <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">→</span>
-      </Link>
-      <Link href="/wrapped/2026" data-testid="home-wrapped-promo" className="flex min-h-[68px] items-center justify-between rounded-2xl border border-[#cdb66c]/25 bg-[linear-gradient(115deg,#101d17,#0b1510)] px-4 py-3">
-        <span><span className="block text-[10px] font-semibold tracking-[.24em] text-[#d8c47e]">RERAISE WRAPPED 2026</span><span className="mt-1 block text-sm font-medium text-white">Твой год за столами</span></span>
-        <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">↗</span>
-      </Link>
-    </section>
+    <Link href="/advent/2026" data-testid="home-advent-promo" className="advent-home-promo mb-3 flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#cdb66c]/35 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.13),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] px-4 py-3 shadow-[0_10px_35px_rgba(0,0,0,.28)]">
+      <span><span className="block text-[10px] font-semibold tracking-[.24em] text-[#d8c47e]">RERAISE ADVENT 2026</span><span className="mt-1 block text-sm font-medium text-white">{label}</span></span>
+      <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">→</span>
+    </Link>
     {promptDoor ? <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) dismissPrompt(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="advent-welcome-title" className="advent-welcome-card w-full max-w-md rounded-[28px] border border-[#d9c477]/55 bg-[radial-gradient(ellipse_at_top,#193b29,#07120d_68%)] p-6 text-center shadow-[0_24px_100px_rgba(0,0,0,.7)]">
         <p className="text-[10px] tracking-[.3em] text-[#d3bd77]">RERAISE • {promptDoor} ДЕКАБРЯ</p><h2 id="advent-welcome-title" className="mt-3 text-2xl font-semibold text-[#f1e4bc]">Твой новогодний календарь уже здесь</h2><p className="mt-3 text-sm leading-6 text-white/70">Дверь {promptDoor} ждёт тебя. Открой календарь и посмотри, что приготовил клуб.</p>
