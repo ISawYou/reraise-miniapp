@@ -124,7 +124,7 @@ jobs:
               file === "lib/db/schema/advent2026.ts" ||
               file.startsWith("lib/repositories/advent-2026/") ||
               file.startsWith("tests/advent-2026/") ||
-              [".github/workflows/advent-2026-verification.yml", "app/admin/settings/page.tsx", "app/api/players/[id]/trophies/route.ts", "app/globals.css", "app/page.tsx", "app/players/[id]/page.tsx", "docs/RERAISE_ADVENT_2026.md", "lib/__tests__/admin-permissions.test.ts", "lib/__tests__/advent-2026.test.ts", "lib/admin-permissions.ts", "lib/db/schema/index.ts"].includes(file);
+              [".github/workflows/advent-2026-verification.yml", ".github/workflows/floor-shadow-verification.yml", ".github/workflows/legacy-infrastructure-verification.yml", "app/__tests__/home-critical-secondary-loading.test.tsx", "app/admin/settings/page.tsx", "app/api/players/[id]/trophies/__tests__/route.test.ts", "app/api/players/[id]/trophies/route.ts", "app/globals.css", "app/page.tsx", "app/players/[id]/page.tsx", "docs/RERAISE_ADVENT_2026.md", "lib/__tests__/admin-permissions.test.ts", "lib/__tests__/advent-2026.test.ts", "lib/admin-permissions.ts", "lib/db/schema/index.ts"].includes(file);
             if (adventRelease) {
               const expectedMigrationFiles = ["lib/db/migrations/0053_advent_2026.sql", "lib/db/migrations/meta/0053_snapshot.json", "lib/db/migrations/meta/_journal.json"];
               if (expectedMigrationFiles.some(file => !migrationDiff.includes(file))) throw new Error("Advent 0053 SQL, snapshot, and journal must all be present");
