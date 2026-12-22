@@ -38,7 +38,7 @@ describe("annual statistics", () => {
     const rows = [result("p", 1, 1, "classic", 2), result("p", 2, 1, "bomb_pot", 10), result("p", 3, 2, "classic", 11), result("p", 4, 1, "classic", 12)];
     const stats = buildAnnualStatistics("p", rows, [], undefined, identity);
     expect([stats.tournaments, stats.wins, stats.topThree, stats.formatsWon]).toEqual([4, 3, 4, 2]);
-    expect(stats.strongestFormat?.name).toBe("Классика");
+    expect(stats.strongestFormat?.name).toBe("Классический");
     expect(stats.mostActiveMonth?.name).toBe("январе");
   });
 
@@ -63,12 +63,12 @@ describe("annual statistics", () => {
   it("keeps achievement completion timestamps as supplied", () => {
     const completedAt = new Date("2026-12-31T20:59:59Z");
     const stats = buildAnnualStatistics("p", [], [{ code: "first_win", completedAt }, { code: "unknown", completedAt }], undefined, identity);
-    expect(stats.achievements).toEqual([{ code: "first_win", name: "Первая победа", completedAt: completedAt.toISOString() }]);
+    expect(stats.achievements).toEqual([{ code: "first_win", name: "Первая победа", description: "Победить в одном турнире", visualKey: "triumphator", tier: "bronze", completedAt: completedAt.toISOString() }]);
   });
 
   it("keeps per-format wins as statistics and never calls them earned trophies", () => {
     const stats = buildAnnualStatistics("p", [result("p", 1, 1, "classic"), result("p", 2, 1, "classic"), result("p", 3, 4)], []);
-    expect(stats.formatWins).toEqual([{ format: "Классика", count: 2 }]);
+    expect(stats.formatWins).toEqual([{ format: "Классический", count: 2 }]);
     expect("earnedTrophies" in stats).toBe(false);
   });
 });
