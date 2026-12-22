@@ -1,6 +1,8 @@
 import { and, eq, gte, lt, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { ACHIEVEMENTS_CATALOG } from "@/config/achievements";
+import { ACHIEVEMENTS_CATALOG, ACHIEVEMENT_FAMILIES, type AchievementDefinition } from "@/config/achievements";
+import type { AchievementTierLevel, AchievementVisualKey } from "@/config/achievements";
+import { TOURNAMENT_TROPHY_FORMATS } from "@/features/tournament-trophies";
 
 export const WRAPPED_YEAR = 2026;
 export const WRAPPED_TIME_ZONE = "Europe/Moscow";
@@ -39,17 +41,29 @@ export type AnnualPlayerStatistics = {
   knockouts: number | null;
   ratingPoints: number;
   firstTournament: string | null;
-  bestResults: Array<{ title: string; date: string; place: number }>;
+  firstTournamentDetails: AnnualTournamentHighlight | null;
+  bestResults: AnnualTournamentHighlight[];
   favoriteFormat: { name: string; count: number } | null;
   strongestFormat: { name: string; wins: number; played: number; rate: number } | null;
   formatsPlayed: number;
   formatsWon: number;
   mostActiveMonth: { name: string; count: number } | null;
   formatWins: Array<{ format: string; count: number }>;
-  achievements: Array<{ code: string; name: string; completedAt: string }>;
+  formatActivity: Array<{ type: string; slug: string | null; name: string; played: number; wins: number }>;
+  activityByMonth: Array<{ name: string; count: number }>;
+  achievements: Array<{ code: string; name: string; description: string; visualKey: AchievementVisualKey | null; tier: AchievementTierLevel | null; completedAt: string }>;
   comparisons: Array<{ key: string; title: string; detail: string }>;
   catalog: string[];
   methodology: string[];
+};
+
+export type AnnualTournamentHighlight = {
+  tournamentId: string;
+  title: string;
+  date: string;
+  place: number;
+  formatType: string;
+  formatName: string;
 };
 
 const formatNames: Record<string, string> = {
@@ -60,6 +74,10 @@ const formatNames: Record<string, string> = {
   qualification_final: "Финал квалификации",
 };
 const months = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+function formatName(type: string): string { return TOURNAMENT_TROPHY_FORMATS.find((format) => format.type === type)?.name ?? formatNames[type] ?? "Турнир"; }
+function tournamentHighlight(row: AnnualResult): AnnualTournamentHighlight {
+  return { tournamentId: row.tournamentId, title: row.title, date: displayDate(row.startAt), place: row.place, formatType: row.format, formatName: formatName(row.format) };
+}
 
 function displayDate(date: Date): string {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: WRAPPED_TIME_ZONE, day: "numeric", month: "long" }).format(date);
@@ -80,11 +98,11 @@ export function buildAnnualStatistics(
   const own = rows.filter((row) => row.playerId === playerId).sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
   const person = own[0];
   const noHistory = !person;
-  const formats = new Map<string, { name: string; count: number; wins: number }>();
+  const formats = new Map<string, { type: string; name: string; count: number; wins: number }>();
   const monthCounts = Array.from({ length: 12 }, () => 0);
   for (const row of own) {
     monthCounts[monthIndex(row.startAt)] += 1;
-    const format = formats.get(row.format) ?? { name: formatNames[row.format] ?? "Турнир", count: 0, wins: 0 };
+    const format = formats.get(row.format) ?? { type: row.format, name: formatName(row.format), count: 0, wins: 0 };
     format.count += 1;
     if (row.place === 1) format.wins += 1;
     formats.set(row.format, format);
@@ -129,15 +147,22 @@ export function buildAnnualStatistics(
     knockouts: null,
     ratingPoints,
     firstTournament: own[0] ? displayDate(own[0].startAt) : null,
-    bestResults: own.filter((row) => row.place <= 3).sort((a, b) => a.place - b.place || a.startAt.getTime() - b.startAt.getTime()).slice(0, 3).map((row) => ({ title: row.title, date: displayDate(row.startAt), place: row.place })),
+    firstTournamentDetails: own[0] ? tournamentHighlight(own[0]) : null,
+    bestResults: own.filter((row) => row.place <= 3).sort((a, b) => a.place - b.place || a.startAt.getTime() - b.startAt.getTime()).map(tournamentHighlight),
     favoriteFormat: favorite ? { name: favorite.name, count: favorite.count } : null,
     strongestFormat: successful ? { name: successful.name, wins: successful.wins, played: successful.count, rate: ratio(successful.wins, successful.count) ?? 0 } : null,
     formatsPlayed: formatRows.length, formatsWon: formatRows.filter((item) => item.wins > 0).length,
     mostActiveMonth: activeMonth >= 0 ? { name: months[activeMonth], count: monthMax } : null,
     formatWins: formatRows.filter((item) => item.wins > 0).map((item) => ({ format: item.name, count: item.wins })).sort((a, b) => b.count - a.count || a.format.localeCompare(b.format, "ru")),
+    formatActivity: formatRows.map((item) => {
+      const trophyFormat = TOURNAMENT_TROPHY_FORMATS.find((format) => format.type === item.type);
+      return { type: item.type, slug: trophyFormat?.slug ?? null, name: item.name, played: item.count, wins: item.wins };
+    }).sort((a, b) => b.played - a.played || a.name.localeCompare(b.name, "ru")),
+    activityByMonth: months.map((name, month) => ({ name, count: monthCounts[month] })),
     achievements: achievements.flatMap((item) => {
-      const definition = ACHIEVEMENTS_CATALOG.find((achievement) => achievement.code === item.code);
-      return definition ? [{ code: item.code, name: definition.name, completedAt: item.completedAt.toISOString() }] : [];
+      const definition = (ACHIEVEMENTS_CATALOG as readonly AchievementDefinition[]).find((achievement) => achievement.code === item.code);
+      const familyVisual = definition?.family ? ACHIEVEMENT_FAMILIES[definition.family].visualKey : null;
+      return definition ? [{ code: item.code, name: definition.name, description: definition.description, visualKey: definition.visualKey ?? familyVisual, tier: definition.tier ?? null, completedAt: item.completedAt.toISOString() }] : [];
     }),
     comparisons: winComparisons,
     catalog,
