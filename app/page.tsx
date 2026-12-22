@@ -1653,7 +1653,7 @@ export default function HomePage() {
 
         {checkedTelegram && !!player && !playerLoading && !playerError ? (
           <>
-            <AdventHomePromo playerId={player.id} />
+            <AdventHomePromo key={player.id} playerId={player.id} />
             <section className="space-y-2.5">
               {homeDataLoading ? (
                 <div className="rounded-[24px] border border-white/10 bg-white/[0.05] p-4 text-sm text-white/40 animate-pulse">

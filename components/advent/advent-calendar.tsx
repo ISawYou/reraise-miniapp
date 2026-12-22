@@ -215,10 +215,6 @@ export function AdventHomePromo({ playerId }: { playerId: string }) {
   const [promptDate, setPromptDate] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    setVisible(false);
-    setPromptDoor(null);
-    setPromptDate(null);
-    setLabel("Открыть календарь");
     void (async () => {
       try {
         const data = await request("/api/advent/2026");
