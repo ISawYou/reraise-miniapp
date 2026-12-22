@@ -206,6 +206,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const before = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     before.days[0] = { ...before.days[0], published: true, title: "Already published Wrapped" };
     before.days[1] = { ...before.days[1], published: false, title: "Existing claimed door" };
+    before.days[3] = { ...before.days[3], description: "Owner's saved draft" };
     await h.db.update(schema.appSettings).set({ value: before }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     const [existingClaim] = await h.db.insert(schema.advent2026Claims).values({
       playerId: p1,
@@ -220,6 +221,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(applied.days.find((day) => day.day === 22)).toEqual(before.days[0]);
     expect(applied.days.find((day) => day.day === 23)).toEqual(before.days[1]);
     expect(applied.days.find((day) => day.day === 24)).toMatchObject({ published: true, title: "Тёплый Pineapple Eve" });
+    expect(applied.days.find((day) => day.day === 25)).toEqual(before.days[3]);
     const [claimAfter] = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, existingClaim.id));
     expect(claimAfter).toEqual(existingClaim);
     const audit = await h.db.select().from(schema.advent2026AdminAudit);
