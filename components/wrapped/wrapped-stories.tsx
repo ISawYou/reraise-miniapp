@@ -64,15 +64,10 @@ function formatArt(type: string) {
 }
 function resultLabel(place: number) { return place === 1 ? "Победа" : `${place}-е место`; }
 function tournamentHref(result: AnnualTournamentHighlight) { return `/tournaments/${encodeURIComponent(result.tournamentId)}`; }
-function comparisonStory(key: string) {
-  switch (key) {
-    case "wins": return "Ты побеждал чаще большинства игроков в группе сравнения.";
-    case "tournaments": return "Ты возвращался за стол чаще большинства игроков в группе сравнения.";
-    case "top3": return "Ты чаще большинства игроков доходил до тройки лидеров.";
-    case "winRate": return "Доля твоих побед была выше, чем у большинства игроков в группе сравнения.";
-    case "formatsWon": return "Ты побеждал в большем числе форматов, чем большинство игроков в группе сравнения.";
-    default: return "Твой год вошёл в число заметных в клубе.";
-  }
+function readableComparisonDetail(detail: string) {
+  const match = detail.match(/^перцентиль (\\d+)% среди игроков с 5\\+ турнирами \\(группа: (\\d+); равные делят место\\)$/i);
+  if (!match) return "Сравнение рассчитано по итоговым данным игроков с достаточной историей.";
+  return `Твой результат — ${match[1]}-й перцентиль среди ${match[2]} игроков с 5+ турнирами. Равные результаты делят место.`;
 }
 
 export function createWrappedStories(data: WrappedData): Story[] {
@@ -99,7 +94,7 @@ export function createWrappedStories(data: WrappedData): Story[] {
   if (data.mostActiveMonth && data.mostActiveMonth.count >= 2) stories.push({ id: "month", eyebrow: "ТВОЙ РИТМ", title: `В ${data.mostActiveMonth.name} ты был особенно рядом`, value: String(data.mostActiveMonth.count), body: `${data.mostActiveMonth.count} ${tournamentWord(data.mostActiveMonth.count)} за месяц` });
   if (data.comparisons.length) {
     const item = [...data.comparisons].sort((a, b) => Number(b.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0) - Number(a.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0))[0];
-    stories.push({ id: "club", eyebrow: "ЗА ОДНИМ СТОЛОМ", title: "Твой год заметили", body: comparisonStory(item.key), comparisonKey: item.key });
+    stories.push({ id: "club", eyebrow: "СРАВНЕНИЕ В КЛУБЕ", title: item.title, body: readableComparisonDetail(item.detail), comparisonKey: item.key });
   }
   if (data.achievements.length) stories.push({ id: "achievements", eyebrow: "ТВОИ ДОСТИЖЕНИЯ", title: `${data.achievements.length} ${data.achievements.length === 1 ? "глава" : data.achievements.length >= 2 && data.achievements.length <= 4 ? "главы" : "глав"} в коллекции`, body: "Каждое из них отмечает свой шаг." });
   stories.push({ id: "outro", eyebrow: "ТВОЯ ИСТОРИЯ · RERAISE", title: "Следующая глава — за тобой", body: `${data.tournaments} ${tournamentWord(data.tournaments)} · ${data.topThree} ${occurrenceWord(data.topThree)} в тройке`, value: "2026" });
@@ -289,7 +284,7 @@ function FormatGrid({ formats, visuals, playerId, expanded, onExpand, onClick }:
   const visible = expanded ? formats : formats.slice(0, 4);
   return <div className="wrapped-format-grid">{visible.map((format) => {
     const art = visuals[format.type]?.assetUrl ?? DEFAULT_TOURNAMENT_VISUALS[format.type as keyof typeof DEFAULT_TOURNAMENT_VISUALS];
-    const content = <><Artwork src={art} fallbackSrc={formatArt(format.type) ?? undefined} alt=""/><span className="wrapped-format-name">{format.name}</span><span className="wrapped-format-count">{format.played} {tournamentWord(format.played)}</span><span className="wrapped-format-wins">{format.wins > 0 ? `${format.wins} ${winWord(format.wins)}` : "Без побед в этом формате"}</span></>;
+    const content = <><span className="wrapped-format-artwork"><Artwork src={art} fallbackSrc={formatArt(format.type) ?? undefined} alt=""/></span><span className="wrapped-format-name">{format.name}</span><span className="wrapped-format-count">{format.played} {tournamentWord(format.played)}</span><span className="wrapped-format-wins">{format.wins > 0 ? `${format.wins} ${winWord(format.wins)}` : "Без побед в этом формате"}</span></>;
     return format.slug ? <Link key={format.type} href={`/players/${encodeURIComponent(playerId)}/trophies/${format.slug}`} onClick={onClick} className="wrapped-format-tile">{content}</Link> : <div key={format.type} className="wrapped-format-tile">{content}</div>;
   })}{!expanded && formats.length > visible.length && <button className="wrapped-expand wrapped-expand-wide" onClick={onExpand}>Показать ещё {formats.length - visible.length} {formatWord(formats.length - visible.length)}</button>}</div>;
 }
@@ -322,7 +317,7 @@ function AchievementDialog({ achievement, configs, onClose }: { achievement: Wra
 }
 
 function ComparisonDialog({ onClose }: { onClose: (event: React.MouseEvent) => void }) {
-  return <div className="wrapped-dialog-backdrop" onClick={onClose} onTouchStart={(event) => event.stopPropagation()}><section className="wrapped-dialog wrapped-comparison-dialog" role="dialog" aria-modal="true" aria-label="Как мы сравнивали игроков" onClick={(event) => event.stopPropagation()}><button className="wrapped-dialog-close" onClick={onClose} aria-label="Закрыть пояснение">×</button><p className="wrapped-eyebrow">КОРОТКО О СРАВНЕНИИ</p><h2>С кем мы сравнивали</h2><p>Только с игроками, сыгравшими не меньше пяти турниров за год. Для результата нужно как минимум десять человек в группе.</p><p>Если результаты совпали, место делится пополам. Поэтому эта история говорит о твоём месте в группе, а не о точной доле игроков, которых ты обошёл.</p></section></div>;
+  return <div className="wrapped-dialog-backdrop" onClick={onClose} onTouchStart={(event) => event.stopPropagation()}><section className="wrapped-dialog wrapped-comparison-dialog" role="dialog" aria-modal="true" aria-label="Как мы сравнивали игроков" onClick={(event) => event.stopPropagation()}><button className="wrapped-dialog-close" onClick={onClose} aria-label="Закрыть пояснение">×</button><p className="wrapped-eyebrow">КОРОТКО О СРАВНЕНИИ</p><h2>С кем мы сравнивали</h2><p>Сравниваем только игроков, сыгравших не меньше пяти турниров за год. Для результата нужно как минимум десять человек в группе.</p><p>Перцентиль показывает место твоего показателя в этой группе. Игроки с одинаковым результатом делят место пополам; это не процент побед и не доля выигранных турниров.</p></section></div>;
 }
 
 function MetricHero({ value, label, variant }: { value: string; label: string; variant: "stack" | "podium" }) {
