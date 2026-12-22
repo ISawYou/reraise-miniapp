@@ -49,7 +49,13 @@ export class PostgresAdvent2026Repository {
         enabled: true,
         days: ADVENT_2026_CAMPAIGN_PRESET.days.map((day) => {
           const current = currentDays.get(day.day);
-          return current && (current.published || claimed.has(day.day)) ? current : day;
+          const defaultDay = DEFAULT_ADVENT_2026_CONFIG.days.find((item) => item.day === day.day)!;
+          const hasOwnerDraft = Boolean(current && (
+            (current.title.trim() && current.title !== defaultDay.title) || current.description.trim() || current.imageUrl ||
+            current.targetUrl !== defaultDay.targetUrl || current.itemCode !== defaultDay.itemCode || current.message ||
+            current.gifts.length > 0 || current.dailyBudget !== defaultDay.dailyBudget
+          ));
+          return current && (current.published || claimed.has(day.day) || hasOwnerDraft) ? current : day;
         }),
       };
       await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
