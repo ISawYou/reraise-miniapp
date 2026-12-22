@@ -72,6 +72,60 @@ jobs:
       - run: npm ci
       - name: Apply migrations to disposable PostgreSQL
         run: npm run db:migrate
+      - name: Reapply migrations and verify Advent schema objects
+        run: |
+          npm run db:migrate
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          try {
+            const [tables] = await sql`
+              SELECT
+                to_regclass('public.advent_2026_admin_audit')::text AS audit,
+                to_regclass('public.advent_2026_claims')::text AS claims
+            `;
+            if (tables.audit !== "advent_2026_admin_audit" || tables.claims !== "advent_2026_claims") throw new Error("Advent tables are missing after the repeated migration run");
+            const constraints = await sql`
+              SELECT conname FROM pg_constraint
+              WHERE conrelid IN ('public.advent_2026_admin_audit'::regclass, 'public.advent_2026_claims'::regclass)
+              ORDER BY conname
+            `;
+            const expectedConstraints = [
+              "advent_2026_admin_audit_actor_id_players_id_fk",
+              "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_day_check",
+              "advent_2026_claims_estimated_cost_check",
+              "advent_2026_claims_player_id_players_id_fk",
+              "advent_2026_claims_pkey",
+              "advent_2026_claims_status_check",
+              "advent_2026_claims_used_by_players_id_fk",
+            ];
+            const actualConstraints = constraints.map(row => row.conname);
+            if (JSON.stringify(actualConstraints) !== JSON.stringify(expectedConstraints)) throw new Error(`Unexpected Advent constraints: ${actualConstraints.join(", ")}`);
+            const indexes = await sql`
+              SELECT indexname, indexdef FROM pg_indexes
+              WHERE schemaname = 'public' AND tablename IN ('advent_2026_admin_audit', 'advent_2026_claims')
+              ORDER BY indexname
+            `;
+            const actualIndexes = indexes.map(row => row.indexname);
+            const expectedIndexes = [
+              "advent_2026_admin_audit_created_idx",
+              "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_player_day_key",
+              "advent_2026_claims_player_opened_idx",
+              "advent_2026_claims_pkey",
+              "advent_2026_claims_redemption_code_key",
+            ];
+            if (JSON.stringify(actualIndexes) !== JSON.stringify(expectedIndexes)) throw new Error(`Unexpected Advent indexes: ${actualIndexes.join(", ")}`);
+            for (const name of ["advent_2026_claims_player_day_key", "advent_2026_claims_redemption_code_key"]) {
+              const index = indexes.find(row => row.indexname === name);
+              if (!index?.indexdef.includes("UNIQUE")) throw new Error(`Advent unique index missing: ${name}`);
+            }
+            console.log("PASS: repeat migration is a no-op; both Advent tables, all constraints and indexes are present");
+          } finally {
+            await sql.end();
+          }
+          NODE
       - name: Focused campaign, authorization, and transaction tests
         run: >-
           npx vitest run
