@@ -110,7 +110,7 @@ export default function AdminAdvent2026Page() {
         <div className="mt-4 flex flex-wrap gap-2">
           <button disabled={!loaded || saving || config.enabled} onClick={() => void save("enable")} className="rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Включить кампанию</button>
           <button disabled={!loaded || saving || !config.enabled} onClick={() => void save("disable")} className="rounded-xl border border-white/15 px-4 py-2 text-sm disabled:opacity-40">Выключить кампанию</button>
-          <button disabled={!loaded || saving || !config.days.some((day) => day.title.trim() && !day.published)} onClick={() => void save("publish_ready_days")} className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84] disabled:opacity-40">Опубликовать заполненные дни по расписанию</button>
+          <button disabled={!loaded || saving || !config.days.some((day) => !day.published && day.title.trim() && (day.day === 22 || day.gifts.some((gift) => gift.active && gift.weight > 0)))} onClick={() => void save("publish_ready_days")} className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84] disabled:opacity-40">Опубликовать подготовленные дни по расписанию</button>
         </div>
       </section>
 
