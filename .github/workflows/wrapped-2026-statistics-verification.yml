@@ -49,7 +49,7 @@ jobs:
       - name: Apply existing schema to disposable PostgreSQL
         run: npm run db:migrate
       - name: Run annual-statistics unit and PostgreSQL integration tests
-        run: npx vitest run features/__tests__/annual-statistics.test.ts features/__tests__/annual-statistics.postgres.integration.test.ts components/wrapped/wrapped-stories.test.ts app/api/wrapped/2026/__tests__/route.test.ts
+        run: npx vitest run features/__tests__/annual-statistics.test.ts features/__tests__/annual-statistics.postgres.integration.test.ts components/wrapped/wrapped-stories.test.ts components/wrapped/wrapped-home-link.test.tsx app/api/wrapped/2026/__tests__/route.test.ts
       - name: TypeScript and scoped lint
         run: |
           npx tsc --noEmit
