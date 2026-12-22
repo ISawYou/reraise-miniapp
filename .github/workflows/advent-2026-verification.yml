@@ -95,8 +95,8 @@ jobs:
               "advent_2026_admin_audit_pkey",
               "advent_2026_claims_day_check",
               "advent_2026_claims_estimated_cost_check",
-              "advent_2026_claims_player_id_players_id_fk",
               "advent_2026_claims_pkey",
+              "advent_2026_claims_player_id_players_id_fk",
               "advent_2026_claims_status_check",
               "advent_2026_claims_used_by_players_id_fk",
             ];
@@ -111,9 +111,9 @@ jobs:
             const expectedIndexes = [
               "advent_2026_admin_audit_created_idx",
               "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_pkey",
               "advent_2026_claims_player_day_key",
               "advent_2026_claims_player_opened_idx",
-              "advent_2026_claims_pkey",
               "advent_2026_claims_redemption_code_key",
             ];
             if (JSON.stringify(actualIndexes) !== JSON.stringify(expectedIndexes)) throw new Error(`Unexpected Advent indexes: ${actualIndexes.join(", ")}`);
