@@ -38,6 +38,7 @@ for (const width of [360, 390, 430, 1440]) {
       await page.getByRole("heading", { name: "Итоги года 2026" }).waitFor({ timeout: 15000 });
       await page.getByRole("link", { name: "Посмотреть итоги года" }).waitFor({ timeout: 15000 });
       await page.screenshot({ path: `${out}/day-22-${width}.png`, fullPage: false });
+      await page.getByRole("button", { name: "Закрыть подарок" }).click();
     }
     if (name === "home" && !text.includes("АДВЕНТ РЕРЕЙЗ · 2026")) errors.push(`Home calendar card did not render at ${width}px`);
     if (name === "admin" && !text.includes("АДВЕНТ РЕРЕЙЗ")) errors.push(`Admin route did not render at ${width}px`);
