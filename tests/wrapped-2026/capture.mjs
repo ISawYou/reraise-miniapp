@@ -17,11 +17,14 @@ try {
     await page.getByRole("heading", { name: "Ты попробовал 7 форматов" }).waitFor();
     const geometry = await page.locator(".wrapped-format-tile").evaluateAll((cards) => cards.map((card) => {
       const tile = card.getBoundingClientRect();
-      const art = card.querySelector(".wrapped-format-artwork")!.getBoundingClientRect();
-      const label = card.querySelector(".wrapped-format-name")!.getBoundingClientRect();
+      const artElement = card.querySelector(".wrapped-format-artwork");
+      const labelElement = card.querySelector(".wrapped-format-name");
+      if (!artElement || !labelElement) return null;
+      const art = artElement.getBoundingClientRect();
+      const label = labelElement.getBoundingClientRect();
       return { inside: art.left >= tile.left && art.right <= tile.right && art.top >= tile.top && art.bottom <= tile.bottom, separated: art.bottom <= label.top + 1 };
     }));
-    if (!geometry.length || geometry.some((item) => !item.inside || !item.separated)) throw new Error(`${width}px: format artwork overlaps or leaves its card: ${JSON.stringify(geometry)}`);
+    if (!geometry.length || geometry.some((item) => !item || !item.inside || !item.separated)) throw new Error(`${width}px: format artwork overlaps or leaves its card: ${JSON.stringify(geometry)}`);
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     if (pageWidth > width) throw new Error(`${width}px: horizontal overflow to ${pageWidth}px`);
     await page.screenshot({ path: `${out}/formats-${width}.png`, fullPage: false });
