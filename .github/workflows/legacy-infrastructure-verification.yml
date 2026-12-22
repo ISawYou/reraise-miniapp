@@ -98,6 +98,16 @@ jobs:
             const published = execFileSync("git", ["show", `${base}:${file}`]);
             const current = readFileSync(file);
             const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+            if (file === "lib/db/migrations/meta/_journal.json" && hash(current) !== hash(published)) {
+              const publishedJournal = JSON.parse(published.toString("utf8"));
+              const candidateJournal = JSON.parse(current.toString("utf8"));
+              const prefix = candidateJournal.entries.slice(0, publishedJournal.entries.length);
+              const additions = candidateJournal.entries.slice(publishedJournal.entries.length);
+              if (JSON.stringify(prefix) !== JSON.stringify(publishedJournal.entries)) throw new Error("Published migration journal prefix changed");
+              if (additions.length !== 1 || additions[0].idx !== publishedJournal.entries.length || additions[0].tag !== "0053_advent_2026" || additions[0].version !== "7" || additions[0].breakpoints !== true) throw new Error("Migration journal may append only the expected Advent 0053 entry");
+              console.log(`PASS: journal prefix preserved; appended ${additions[0].tag}`);
+              continue;
+            }
             if (hash(current) !== hash(published)) throw new Error(`Published migration bytes changed: ${file}`);
             console.log(`${hash(current)}  ${file}`);
           }
