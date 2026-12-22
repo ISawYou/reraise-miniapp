@@ -62,7 +62,7 @@ for (const width of [360, 390, 430, 1440]) {
         return { status: response.status, days: data.doors?.map((door) => door.day), safeDrafts: data.doors?.filter((door) => !door.published && !door.openedAt).every((door) => door.gift === null && door.state === "closed") };
       });
       if (state.status !== 200 || state.days?.length !== 9 || !state.safeDrafts) errors.push(`Calendar door visibility or draft privacy failed at ${width}px: ${JSON.stringify(state)}`);
-      await page.getByRole("button", { name: /^Дверь 24 декабря: (Открой сегодня|Открыта)$/ }).click();
+      await page.getByRole("button", { name: /^Дверь 24 декабря: (Открой сегодня|Открыта|Подарок получен)$/ }).click();
       await page.getByRole("dialog").waitFor({ timeout: 15000 });
       await page.screenshot({ path: `${out}/gift-${width}.png`, fullPage: true, animations: "disabled" });
       await page.getByRole("button", { name: "Закрыть подарок" }).click();
