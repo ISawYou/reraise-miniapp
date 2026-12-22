@@ -151,7 +151,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const now = new Date("2026-12-22T21:05:00Z");
     const [first, repeated] = await Promise.all([repo.claim(p1, 23, now), repo.claim(p1, 23, now)]);
     expect(first.id).toBe(repeated.id);
-    expect(first).toMatchObject({ rewardGranted: true, estimatedCost: 0, rewardSnapshot: { giftType: "digital_surprise", title: "Сюрприз RERAISE" } });
+    expect(first).toMatchObject({ rewardGranted: true, estimatedCost: 0, rewardSnapshot: { giftType: "digital_surprise", title: "Тёплый сюрприз RERAISE", imageUrl: "/advent/gifts/digital-surprise.svg" } });
     expect(first.redemptionCode).toBeNull();
     expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p1))).toHaveLength(1);
   });
