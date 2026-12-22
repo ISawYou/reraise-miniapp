@@ -43,7 +43,7 @@ export type Advent2026Config = { enabled: boolean; days: Advent2026Day[] };
 const draft = (day: Advent2026DayNumber): Advent2026Day => ({
   day,
   published: false,
-  title: day === 22 ? "RERAISE WRAPPED 2026" : day === 30 ? "Памятная награда RERAISE 2026" : "",
+  title: day === 22 ? "Итоги года 2026" : day === 30 ? "Памятная награда РЕРЕЙЗ 2026" : "",
   description: "",
   imageUrl: "",
   contentType: day === 22 ? "wrapped" : day === 30 ? "memorial_trophy" : "message",

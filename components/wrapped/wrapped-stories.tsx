@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AchievementVisual } from "@/components/achievements/achievement-visual";
 import { ACHIEVEMENT_ASSET_KEYS, getDefaultAchievementVisual, type AchievementVisualConfig } from "@/config/achievement-visuals";
 import { DEFAULT_TOURNAMENT_VISUALS, TOURNAMENT_VISUAL_TYPES, getDefaultTournamentVisual, type TournamentVisualConfig } from "@/config/tournament-visuals";
 import { TOURNAMENT_TROPHY_FORMATS } from "@/features/tournament-trophies";
-import type { AnnualPlayerStatistics, AnnualTournamentHighlight } from "@/features/annual-statistics";
+import type { AnnualPlayerStatistics, AnnualRecognition, AnnualTournamentHighlight } from "@/features/annual-statistics";
 import { fetchTournamentVisualConfigs } from "@/lib/tournament-visuals-client";
 import { getTelegramWebApp } from "@/lib/telegram";
 
@@ -15,13 +16,13 @@ export type WrappedData = Pick<AnnualPlayerStatistics,
   "player" | "hasHistory" | "tournaments" | "wins" | "topThree" | "winRate" | "ratingPoints" |
   "firstTournament" | "firstTournamentDetails" | "favoriteFormat" | "strongestFormat" | "formatsPlayed" |
   "formatsWon" | "mostActiveMonth" | "formatWins" | "formatActivity" | "activityByMonth" |
-  "achievements" | "comparisons" | "bestResults"> & {
+  "achievements" | "recognition" | "bestResults"> & {
     asOf?: string;
     previewTrophies?: WrappedTrophy[];
   };
 type Props = { initialPreview?: WrappedData; previewProfiles?: WrappedData[]; initialFinal?: boolean };
-type StoryId = "welcome" | "invite" | "intro" | "first" | "scale" | "wins" | "best" | "top3" | "favorite" | "strongest" | "formats" | "month" | "club" | "achievements" | "outro";
-type Story = { id: StoryId; eyebrow: string; title: string; body?: string; value?: string; comparisonKey?: string };
+type StoryId = "welcome" | "invite" | "intro" | "first" | "scale" | "wins" | "best" | "top3" | "favorite" | "strongest" | "formats" | "month" | "recognition" | "achievements" | "outro";
+type Story = { id: StoryId; eyebrow: string; title: string; body?: string; value?: string; recognition?: AnnualRecognition };
 type TrophyPayload = { trophies?: Array<{ slug: string; name: string; image: string; count: number; earned: boolean }> };
 type AchievementPayload = { visuals?: AchievementVisualConfig[] };
 
@@ -64,20 +65,14 @@ function formatArt(type: string) {
 }
 function resultLabel(place: number) { return place === 1 ? "Победа" : `${place}-е место`; }
 function tournamentHref(result: AnnualTournamentHighlight) { return `/tournaments/${encodeURIComponent(result.tournamentId)}`; }
-function readableComparisonDetail(detail: string) {
-  const match = detail.match(/^перцентиль (\d+)% среди игроков с 5\+ турнирами \(группа: (\d+); равные делят место\)$/i);
-  if (!match) return "Сравнение рассчитано по итоговым данным игроков с достаточной историей.";
-  return `Твой результат — ${match[1]}-й перцентиль среди ${match[2]} игроков с 5+ турнирами. Равные результаты делят место.`;
-}
-
 export function createWrappedStories(data: WrappedData): Story[] {
   const name = data.player.displayName.split(/\s+/)[0] || data.player.displayName;
   if (!data.hasHistory) return [
-    { id: "welcome", eyebrow: "РЕРЕЙЗ · 2026", title: `${name}, это только начало`, body: "Первый турнир станет первой главой твоей истории в клубе." },
+    { id: "welcome", eyebrow: "ИТОГИ ГОДА 2026", title: `${name}, это только начало`, body: "Первый турнир станет первой главой твоей истории в клубе." },
     { id: "invite", eyebrow: "ТВОЯ ИСТОРИЯ НАЧИНАЕТСЯ", title: "Увидимся за столом", body: "Когда появятся первые результаты, мы соберём их в историю.", value: "2027" },
   ];
 
-  const stories: Story[] = [{ id: "intro", eyebrow: "ТВОЙ ГОД В РЕРЕЙЗ", title: `${name}, год, который ты провёл за столом`, body: "Вспомним турниры, встречи и моменты, которые сложились в твой 2026-й." }];
+  const stories: Story[] = [{ id: "intro", eyebrow: "ИТОГИ ГОДА 2026", title: `${name}, твой год за столами РЕРЕЙЗ`, body: "Вспомним турниры, достижения и моменты, которые сложились в твой 2026-й." }];
   const first = data.firstTournamentDetails;
   if (first) stories.push({ id: "first", eyebrow: "ПЕРВАЯ ГЛАВА", title: first.title, body: `${first.date} · ${first.formatName} · ${resultLabel(first.place)}`, value: "ТВОЙ ДЕБЮТ" });
   else if (data.firstTournament) stories.push({ id: "first", eyebrow: "ПЕРВАЯ ГЛАВА", title: "С этого всё началось", body: `Твой первый турнир года · ${data.firstTournament}` });
@@ -92,12 +87,9 @@ export function createWrappedStories(data: WrappedData): Story[] {
   if (data.strongestFormat?.wins && data.strongestFormat.name !== data.favoriteFormat?.name) stories.push({ id: "strongest", eyebrow: "ФОРМАТ, ГДЕ ПОЛУЧАЛОСЬ", title: data.strongestFormat.name, value: `${data.strongestFormat.wins} из ${data.strongestFormat.played}`, body: "стартов закончились победой" });
   if (data.formatActivity.length > 1) stories.push({ id: "formats", eyebrow: "НОВЫЕ СТОЛЫ", title: `Ты попробовал ${data.formatActivity.length} ${formatWord(data.formatActivity.length)}`, body: data.formatsWon ? `Победы пришли в ${data.formatsWon} ${formatWord(data.formatsWon)}.` : "У каждого формата был свой характер." });
   if (data.mostActiveMonth && data.mostActiveMonth.count >= 2) stories.push({ id: "month", eyebrow: "ТВОЙ РИТМ", title: `В ${data.mostActiveMonth.name} ты был особенно рядом`, value: String(data.mostActiveMonth.count), body: `${data.mostActiveMonth.count} ${tournamentWord(data.mostActiveMonth.count)} за месяц` });
-  if (data.comparisons.length) {
-    const item = [...data.comparisons].sort((a, b) => Number(b.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0) - Number(a.detail.match(/перцентиль (\d+)%/)?.[1] ?? 0))[0];
-    stories.push({ id: "club", eyebrow: "СРАВНЕНИЕ В КЛУБЕ", title: item.title, body: readableComparisonDetail(item.detail), comparisonKey: item.key });
-  }
+  if (data.recognition) stories.push({ id: "recognition", eyebrow: "ТВОЁ ДОСТИЖЕНИЕ ГОДА", title: data.recognition.title, body: data.recognition.body, value: data.recognition.value, recognition: data.recognition });
   if (data.achievements.length) stories.push({ id: "achievements", eyebrow: "ТВОИ ДОСТИЖЕНИЯ", title: `${data.achievements.length} ${data.achievements.length === 1 ? "глава" : data.achievements.length >= 2 && data.achievements.length <= 4 ? "главы" : "глав"} в коллекции`, body: "Каждое из них отмечает свой шаг." });
-  stories.push({ id: "outro", eyebrow: "ТВОЯ ИСТОРИЯ · RERAISE", title: "Следующая глава — за тобой", body: `${data.tournaments} ${tournamentWord(data.tournaments)} · ${data.topThree} ${occurrenceWord(data.topThree)} в тройке`, value: "2026" });
+  stories.push({ id: "outro", eyebrow: "ИТОГИ ГОДА 2026", title: "Следующая глава — за тобой", body: `${data.tournaments} ${tournamentWord(data.tournaments)} · ${data.topThree} ${occurrenceWord(data.topThree)} в тройке`, value: "2026" });
   return stories;
 }
 
@@ -108,7 +100,6 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
   const [index, setIndex] = useState(() => initialFinal && initialPreview ? createWrappedStories(initialPreview).length - 1 : 0);
   const [expanded, setExpanded] = useState(false);
   const [selectedAchievement, setSelectedAchievement] = useState<WrappedData["achievements"][number] | null>(null);
-  const [comparisonOpen, setComparisonOpen] = useState(false);
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>(DEFAULT_TOURNAMENT_CONFIGS);
   const [achievementVisuals, setAchievementVisuals] = useState<Record<string, AchievementVisualConfig>>(DEFAULT_ACHIEVEMENT_CONFIGS);
   const [earnedTrophies, setEarnedTrophies] = useState<WrappedTrophy[]>(initialPreview?.previewTrophies ?? []);
@@ -179,11 +170,13 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
     const bg = ctx.createLinearGradient(0, 0, 1000, 1350); bg.addColorStop(0, "#173a2b"); bg.addColorStop(.58, "#0b1c15"); bg.addColorStop(1, "#030807"); ctx.fillStyle = bg; ctx.fillRect(0, 0, 1080, 1350);
     const glow = ctx.createRadialGradient(820, 400, 30, 820, 400, 600); glow.addColorStop(0, "rgba(217,184,111,.18)"); glow.addColorStop(1, "rgba(217,184,111,0)"); ctx.fillStyle = glow; ctx.fillRect(0, 0, 1080, 1350);
     ctx.strokeStyle = "rgba(217,184,111,.5)"; ctx.lineWidth = 2; ctx.strokeRect(48, 48, 984, 1254);
-    ctx.fillStyle = "#d9b86f"; ctx.font = "600 32px Arial"; ctx.fillText("RERAISE", 92, 130);
-    ctx.fillStyle = "#f6f1e4"; ctx.font = "500 70px Georgia"; ctx.fillText("ТВОЙ ГОД", 92, 262); ctx.fillText("ЗА СТОЛОМ", 92, 342);
-    ctx.fillStyle = "#d9b86f"; ctx.font = "700 154px Georgia"; ctx.fillText(String(data.wins), 90, 588);
-    ctx.fillStyle = "#f6f1e4"; ctx.font = "36px Arial"; ctx.fillText(`${data.wins} ${winWord(data.wins)}`, 102, 648);
-    ctx.fillStyle = "rgba(246,241,228,.8)"; ctx.font = "31px Arial"; ctx.fillText(`${data.tournaments} ${tournamentWord(data.tournaments)}  ·  ${data.topThree} раза в тройке`, 92, 738);
+    ctx.fillStyle = "#d9b86f"; ctx.font = "600 32px Arial"; ctx.fillText("РЕРЕЙЗ", 92, 130);
+    ctx.fillStyle = "#f6f1e4"; ctx.font = "500 70px Georgia"; ctx.fillText("ИТОГИ ГОДА", 92, 262); ctx.fillText("2026", 92, 342);
+    const shareHeadline = data.recognition?.value ?? String(data.wins);
+    const shareHeadlineLabel = data.recognition?.title ?? `${data.wins} ${winWord(data.wins)}`;
+    ctx.fillStyle = "#d9b86f"; ctx.font = "700 154px Georgia"; ctx.fillText(shareHeadline, 90, 588, 850);
+    ctx.fillStyle = "#f6f1e4"; ctx.font = "36px Arial"; ctx.fillText(shareHeadlineLabel, 102, 648, 850);
+    ctx.fillStyle = "rgba(246,241,228,.8)"; ctx.font = "31px Arial"; ctx.fillText(`${data.tournaments} ${tournamentWord(data.tournaments)}  ·  ${data.topThree} ${occurrenceWord(data.topThree)} в тройке`, 92, 738, 890);
     const badges = earnedTrophies.slice(0, 3);
     for (let position = 0; position < badges.length; position += 1) {
       const trophy = badges[position];
@@ -201,17 +194,16 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
     ctx.restore(); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#f6f1e4"; ctx.font = "44px Arial"; ctx.fillText(data.player.displayName.slice(0, 22), 210, 1045, 770);
     ctx.fillStyle = "rgba(246,241,228,.7)"; ctx.font = "25px Arial"; ctx.fillText(data.player.username ? `@${data.player.username}` : "История клуба · 2026", 210, 1090);
-    ctx.fillStyle = "#d9b86f"; ctx.font = "28px Arial"; ctx.fillText("RERAISE", 92, 1207); ctx.fillStyle = "rgba(246,241,228,.75)"; ctx.font = "24px Arial"; ctx.fillText("re-raise.ru", 92, 1244); ctx.fillText("2026", 895, 1222);
+    ctx.fillStyle = "#d9b86f"; ctx.font = "28px Arial"; ctx.fillText("РЕРЕЙЗ", 92, 1207); ctx.fillStyle = "rgba(246,241,228,.75)"; ctx.font = "24px Arial"; ctx.fillText("re-raise.ru", 92, 1244); ctx.fillText("2026", 895, 1222);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png")); if (!blob) return;
-    const file = new File([blob], "reraise-wrapped-2026.png", { type: "image/png" });
-    try { if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "Мой год в РЕРЕЙЗ" }); else downloadBlob(blob, file.name); }
+    const file = new File([blob], "reraise-itogi-2026.png", { type: "image/png" });
+    try { if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "РЕРЕЙЗ — Итоги года 2026", text: "Мои итоги года в РЕРЕЙЗ" }); else downloadBlob(blob, file.name); }
     catch (reason) { if ((reason as DOMException)?.name !== "AbortError") downloadBlob(blob, file.name); }
   };
 
   if (loading) return <div className="wrapped-shell grid place-items-center"><div className="text-center"><div className="wrapped-spinner mx-auto"/><p className="mt-5 text-sm text-white/60">Собираем твою историю…</p></div></div>;
   if (error || !data || !story) return <main className="wrapped-shell grid place-items-center px-7 text-center"><div><p className="text-lg">{error || "История не найдена"}</p><Link className="mt-7 inline-block rounded-full border border-white/20 px-5 py-3" href="/">На главную</Link></div></main>;
 
-  const comparison = story.id === "club" ? data.comparisons.find((item) => item.key === story.comparisonKey) : undefined;
   const linkStop = (event: React.MouseEvent) => event.stopPropagation();
   const isInteractiveTarget = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("a,button,select,[role=dialog],input"));
   const visibleBest = expanded ? data.bestResults : data.bestResults.slice(0, 3);
@@ -237,19 +229,18 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
         {(story.id === "favorite" || story.id === "strongest") && <FormatHero type={story.id === "favorite" ? data.favoriteFormat?.name : data.strongestFormat?.name} label={story.body ?? ""} count={story.value ?? ""} formatActivity={data.formatActivity} visuals={tournamentVisuals}/>}
         {story.id === "formats" && <FormatGrid formats={data.formatActivity} visuals={tournamentVisuals} playerId={data.player.id} expanded={expanded} onExpand={(event) => { event.stopPropagation(); setExpanded(true); }} onClick={linkStop}/>}
         {story.id === "month" && <ActivityChart activity={data.activityByMonth} active={data.mostActiveMonth?.name ?? ""}/>}
-        {story.id === "club" && <div className="wrapped-comparison"><p>{story.body}</p><button className="wrapped-text-button" onClick={(event) => { event.stopPropagation(); setComparisonOpen(true); }}>Как мы сравнивали <span aria-hidden="true">ⓘ</span></button>{comparison && <span className="wrapped-comparison-line" aria-hidden="true">{comparison.title}</span>}</div>}
+        {story.id === "recognition" && story.recognition && <RecognitionCard recognition={story.recognition}/>}
         {story.id === "achievements" && <AchievementCollection achievements={visibleAchievements} total={data.achievements.length} expanded={expanded} configs={achievementVisuals} onExpand={(event) => { event.stopPropagation(); setExpanded(true); }} onSelect={(achievement, event) => { event.stopPropagation(); setSelectedAchievement(achievement); }} />}
         {story.id === "outro" && <FinalCard data={data} earnedTrophies={earnedTrophies} onShare={(event) => { event.stopPropagation(); void share(); }} onReplay={(event) => { event.stopPropagation(); goTo(0); }}/>}
-        {(story.id === "welcome" || story.id === "invite") && <div className="wrapped-welcome-art" aria-hidden="true"><div className="wrapped-welcome-chip">RERAISE · 2027</div><div className="wrapped-welcome-orbit"/><div className="wrapped-welcome-star">✦</div></div>}
-        {story.body && !["first", "scale", "wins", "best", "top3", "favorite", "strongest", "formats", "month", "club", "achievements", "outro", "welcome", "invite"].includes(story.id) && <p className="wrapped-copy">{story.body}</p>}
+        {(story.id === "welcome" || story.id === "invite") && <div className="wrapped-welcome-art" aria-hidden="true"><div className="wrapped-welcome-chip">РЕРЕЙЗ · 2027</div><div className="wrapped-welcome-orbit"/><div className="wrapped-welcome-star">✦</div></div>}
+        {story.body && !["first", "scale", "wins", "best", "top3", "favorite", "strongest", "formats", "month", "recognition", "achievements", "outro", "welcome", "invite"].includes(story.id) && <p className="wrapped-copy">{story.body}</p>}
         {story.value && ["welcome", "invite"].includes(story.id) && <p className="wrapped-value wrapped-value-words">{story.value}</p>}
         {story.body && ["welcome", "invite"].includes(story.id) && <p className="wrapped-copy">{story.body}</p>}
-        <p className="wrapped-brand">RERAISE <span>·</span> 2026</p>
+        <p className="wrapped-brand">РЕРЕЙЗ <span>·</span> 2026</p>
       </div>
     </section>
     {selectedAchievement && <AchievementDialog achievement={selectedAchievement} configs={achievementVisuals} onClose={(event) => { event.stopPropagation(); setSelectedAchievement(null); }}/ >}
-    {comparisonOpen && <ComparisonDialog onClose={(event) => { event.stopPropagation(); setComparisonOpen(false); }}/ >}
-    <div className="wrapped-hint" aria-hidden="true">{index + 1 < stories.length ? "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ" : "ТВОЯ ИСТОРИЯ · RERAISE.RU"}</div>
+    <div className="wrapped-hint" aria-hidden="true">{index + 1 < stories.length ? "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ" : "РЕРЕЙЗ · ИТОГИ ГОДА 2026"}</div>
   </main>;
 }
 
@@ -316,8 +307,13 @@ function AchievementDialog({ achievement, configs, onClose }: { achievement: Wra
   return <div className="wrapped-dialog-backdrop" onClick={onClose} onTouchStart={(event) => event.stopPropagation()}><section className="wrapped-dialog" role="dialog" aria-modal="true" aria-label={achievement.name} onClick={(event) => event.stopPropagation()}><button className="wrapped-dialog-close" onClick={onClose} aria-label="Закрыть описание">×</button><AchievementImage achievement={achievement} configs={configs}/><p className="wrapped-eyebrow">ДОСТИЖЕНИЕ</p><h2>{achievement.name}</h2><p>{achievement.description}</p><small>{achievement.completedAt ? new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", year: "numeric" }).format(new Date(achievement.completedAt)) : "2026"}</small></section></div>;
 }
 
-function ComparisonDialog({ onClose }: { onClose: (event: React.MouseEvent) => void }) {
-  return <div className="wrapped-dialog-backdrop" onClick={onClose} onTouchStart={(event) => event.stopPropagation()}><section className="wrapped-dialog wrapped-comparison-dialog" role="dialog" aria-modal="true" aria-label="Как мы сравнивали игроков" onClick={(event) => event.stopPropagation()}><button className="wrapped-dialog-close" onClick={onClose} aria-label="Закрыть пояснение">×</button><p className="wrapped-eyebrow">КОРОТКО О СРАВНЕНИИ</p><h2>С кем мы сравнивали</h2><p>Сравниваем только игроков, сыгравших не меньше пяти турниров за год. Для результата нужно как минимум десять человек в группе.</p><p>Перцентиль показывает место твоего показателя в этой группе. Игроки с одинаковым результатом делят место пополам; это не процент побед и не доля выигранных турниров.</p></section></div>;
+function RecognitionCard({ recognition }: { recognition: AnnualRecognition }) {
+  return <div className="wrapped-recognition-card">
+    <div className="wrapped-recognition-medal" aria-hidden="true"><Image src="/wrapped/year-award.svg" alt="" width={360} height={360} unoptimized/></div>
+    <strong className="wrapped-recognition-value">{recognition.value}</strong>
+    <p>{recognition.body}</p>
+    <span className="wrapped-recognition-signature">РЕРЕЙЗ · 2026</span>
+  </div>;
 }
 
 function MetricHero({ value, label, variant }: { value: string; label: string; variant: "stack" | "podium" }) {
@@ -325,7 +321,7 @@ function MetricHero({ value, label, variant }: { value: string; label: string; v
 }
 
 function FinalCard({ data, earnedTrophies, onShare, onReplay }: { data: WrappedData; earnedTrophies: WrappedTrophy[]; onShare: (event: React.MouseEvent) => void; onReplay: (event: React.MouseEvent) => void }) {
-  return <div className="wrapped-final-card"><div className="wrapped-final-header"><span className="wrapped-final-wordmark">RERAISE</span><span>2026</span></div><div className="wrapped-final-main"><div className="wrapped-final-avatar">{data.player.avatarUrl ? <img src={data.player.avatarUrl} alt=""/> : <span>{data.player.displayName.slice(0, 1)}</span>}</div><div><h2>{data.player.displayName}</h2>{data.player.username && <p>@{data.player.username}</p>}</div></div><div className="wrapped-final-stats"><div><strong>{data.tournaments}</strong><span>{tournamentWord(data.tournaments)}</span></div><div><strong>{data.wins}</strong><span>{winWord(data.wins)}</span></div><div><strong>{data.topThree}</strong><span>раз в тройке</span></div></div>{earnedTrophies.length > 0 && <div className="wrapped-final-trophies"><p>ТВОЯ КОЛЛЕКЦИЯ ФОРМАТОВ</p>{earnedTrophies.slice(0, 4).map((trophy) => <img key={trophy.slug} src={trophy.image} alt={`${trophy.name}, ${trophy.count} побед`} title={`${trophy.name} · ${trophy.count} побед`}/>)}</div>}<div className="wrapped-final-footer"><span>re-raise.ru</span><span>ТВОЯ ИСТОРИЯ · RERAISE</span></div><div className="wrapped-card-actions"><button onClick={onShare}>Сохранить карточку</button><button className="wrapped-replay" onClick={onReplay}>↺ Повторить историю</button></div></div>;
+  return <div className="wrapped-final-card"><div className="wrapped-final-header"><span className="wrapped-final-wordmark">РЕРЕЙЗ</span><span>2026</span></div><div className="wrapped-final-main"><div className="wrapped-final-avatar">{data.player.avatarUrl ? <img src={data.player.avatarUrl} alt=""/> : <span>{data.player.displayName.slice(0, 1)}</span>}</div><div><h2>{data.player.displayName}</h2>{data.player.username && <p>@{data.player.username}</p>}</div></div><div className="wrapped-final-stats"><div><strong>{data.tournaments}</strong><span>{tournamentWord(data.tournaments)}</span></div><div><strong>{data.wins}</strong><span>{winWord(data.wins)}</span></div><div><strong>{data.topThree}</strong><span>раз в тройке</span></div></div>{earnedTrophies.length > 0 && <div className="wrapped-final-trophies"><p>ТВОЯ КОЛЛЕКЦИЯ ФОРМАТОВ</p>{earnedTrophies.slice(0, 4).map((trophy) => <img key={trophy.slug} src={trophy.image} alt={`${trophy.name}, ${trophy.count} побед`} title={`${trophy.name} · ${trophy.count} побед`}/>)}</div>}<div className="wrapped-final-footer"><span>re-raise.ru</span><span>ИТОГИ ГОДА 2026</span></div><div className="wrapped-card-actions"><button onClick={onShare}>Поделиться итогами</button><button className="wrapped-replay" onClick={onReplay}>↺ Повторить историю</button></div></div>;
 }
 
 function Artwork({ src, alt, fallbackSrc }: { src?: string; alt: string; fallbackSrc?: string }) {

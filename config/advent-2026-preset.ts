@@ -22,7 +22,7 @@ const tournamentBenefits: Array<Pick<Advent2026Gift, "type" | "title" | "descrip
 ];
 
 const ordinaryGifts: Array<Pick<Advent2026Gift, "type" | "title" | "description" | "imageUrl" | "estimatedCost" | "maxDiscount" | "weight">> = [
-  { type: "free_tea", title: "Чай RERAISE", description: "Один чай в баре клуба. Покажите персональный код сотруднику; один раз, срок — 30 дней с открытия.", imageUrl: "/advent/gifts/tea.svg", estimatedCost: ADVENT_2026_PLANNING_COSTS.free_tea, maxDiscount: null, weight: 28 },
+  { type: "free_tea", title: "Чай РЕРЕЙЗ", description: "Один чай в баре клуба. Покажите персональный код сотруднику; один раз, срок — 30 дней с открытия.", imageUrl: "/advent/gifts/tea.svg", estimatedCost: ADVENT_2026_PLANNING_COSTS.free_tea, maxDiscount: null, weight: 28 },
   { type: "free_coffee", title: "Кофейная пауза", description: "Один кофе в баре клуба. Покажите персональный код сотруднику; один раз, срок — 30 дней с открытия.", imageUrl: "/advent/gifts/coffee.svg", estimatedCost: ADVENT_2026_PLANNING_COSTS.free_coffee, maxDiscount: null, weight: 18 },
   { type: "free_soft_drink", title: "Освежающий напиток", description: "Один безалкогольный напиток из доступного клубного меню. Покажите персональный код сотруднику; один раз, срок — 30 дней.", imageUrl: "/advent/gifts/soft-drink.svg", estimatedCost: ADVENT_2026_PLANNING_COSTS.free_soft_drink, maxDiscount: null, weight: 18 },
   { type: "bar_discount_10", title: "Золотые 10%", description: "Скидка 10% на один чек бара, максимум 200 ₽. Один раз; алкоголь и уже акционные позиции не включаются. Срок — 30 дней.", imageUrl: "/advent/gifts/discount-10.svg", estimatedCost: ADVENT_2026_PLANNING_COSTS.bar_discount_10, maxDiscount: 200, weight: 18 },
@@ -32,8 +32,8 @@ const ordinaryGifts: Array<Pick<Advent2026Gift, "type" | "title" | "description"
 
 const digitalSurprise: Pick<Advent2026Gift, "type" | "title" | "description" | "imageUrl"> = {
   type: "digital_surprise",
-  title: "Тёплый сюрприз RERAISE",
-  description: "Бесплатная цифровая открытка RERAISE. Выдаётся автоматически, если материальные подарки исчерпаны или достигнут бюджетный предел.",
+  title: "Тёплый сюрприз РЕРЕЙЗ",
+  description: "Бесплатная цифровая открытка РЕРЕЙЗ. Выдаётся автоматически, если материальные подарки исчерпаны или достигнут бюджетный предел.",
   imageUrl: "/advent/gifts/digital-surprise.svg",
 };
 
@@ -41,11 +41,11 @@ const dateCopy: Record<number, { title: string; description: string }> = {
   23: { title: "Классический праздник", description: "23 декабря, 19:00 — CLASSIC. Откройте дверь и получите персональный клубный подарок. Подарок не меняет условия турнира." },
   24: { title: "Тёплый Pineapple Eve", description: "24 декабря, 19:00 — CRAZY PINEAPPLE. Праздничный сюрприз дня; он не влияет на входы, стек или рейтинг." },
   25: { title: "Christmas Boss Bounty", description: "25 декабря, 19:00 — CHRISTMAS BOSS BOUNTY. В календаре — только обычный клубный подарок, без турнирного бонуса." },
-  26: { title: "Праздничный Main Event", description: "26 декабря, 18:00 — RERAISE MAIN EVENT. Подарок Advent не изменяет стартовый стек, оплату или рейтинг." },
+  26: { title: "Праздничный Main Event", description: "26 декабря, 18:00 — RERAISE MAIN EVENT. Подарок Адвента не изменяет стартовый стек, оплату или рейтинг." },
   27: { title: "Win the Button", description: "27 декабря, 17:00 — WIN THE BUTTON. Праздничный подарок действует отдельно от турнира." },
   28: { title: "Вечер клуба", description: "По опубликованному расписанию на 28 декабря турнира нет. Дверь содержит обычный клубный подарок и не обещает участие в событии." },
   29: { title: "Перед финалом года", description: "По опубликованному расписанию на 29 декабря турнира нет. Откройте подарок в удобное время; турнирных условий нет." },
-  30: { title: "Новогодний финал RERAISE", description: "Финальная дверь календаря: праздничный подарок и памятная награда RERAISE 2026 для игроков, отвечающих условиям завершённого сезона." },
+  30: { title: "Новогодний финал РЕРЕЙЗ", description: "Финальная дверь календаря: праздничный подарок и памятная награда РЕРЕЙЗ 2026 для игроков, отвечающих условиям завершённого сезона." },
 };
 
 function gift(day: number, item: (typeof ordinaryGifts)[number]): Advent2026Gift {
@@ -74,8 +74,8 @@ function preparedDay(day: number): Advent2026Day {
     ...DEFAULT_ADVENT_2026_CONFIG.days[0],
     day: 22,
     published: true,
-    title: "RERAISE WRAPPED 2026",
-    description: "Личная история года в RERAISE. Откройте Wrapped и вспомните свои турниры, достижения и моменты за столом.",
+    title: "Итоги года 2026",
+    description: "Персональные итоги года в РЕРЕЙЗ: турниры, достижения и яркие моменты за столом.",
     imageUrl: "/advent/gifts/digital-surprise.svg",
     contentType: "wrapped",
     targetUrl: "/wrapped/2026",
@@ -93,7 +93,7 @@ function preparedDay(day: number): Advent2026Day {
     contentType: day === 30 ? "memorial_trophy" : "message",
     targetUrl: "",
     itemCode: day === 30 ? "reraise-2026-memorial" : "",
-    message: day === 30 ? "Спасибо, что был с RERAISE в 2026 году. Памятный трофей — знак этого общего сезона." : copy.description,
+    message: day === 30 ? "Спасибо, что был с РЕРЕЙЗ в 2026 году. Памятный трофей — знак этого общего сезона." : copy.description,
     gifts: [
       ...ordinaryGifts.map((item) => gift(day, item)),
       ...tournamentBenefits.map((item) => disabledGift(day, item)),
@@ -113,6 +113,6 @@ export const ADVENT_2026_PRESET_CATALOG = [
   ...ordinaryGifts.map((item) => ({ ...item, conditions: item.description })),
   ...tournamentBenefits.map((item) => ({ ...item, active: false, weight: 0, conditions: item.description })),
   { ...digitalSurprise, active: false, weight: 0, estimatedCost: 0, maxDiscount: null, conditions: digitalSurprise.description },
-  { type: "memorial_trophy", title: "Памятный трофей RERAISE 2026", description: "Персональная памятная награда дня 30 для игроков с подтверждённым участием в завершённом турнире 2026 года.", imageUrl: "/advent/gifts/memorial-trophy.svg", active: true, weight: 0, estimatedCost: 0, maxDiscount: null, conditions: "Выдача только по существующему eligibility check; не является турнирным бонусом." },
+  { type: "memorial_trophy", title: "Памятный трофей РЕРЕЙЗ 2026", description: "Персональная памятная награда дня 30 для игроков с подтверждённым участием в завершённом турнире 2026 года.", imageUrl: "/advent/gifts/memorial-trophy.svg", active: true, weight: 0, estimatedCost: 0, maxDiscount: null, conditions: "Выдача только по существующему eligibility check; не является турнирным бонусом." },
 ] as const;
 

@@ -28,22 +28,35 @@ try {
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     if (pageWidth > width) throw new Error(`${width}px: horizontal overflow to ${pageWidth}px`);
     await page.screenshot({ path: `${out}/formats-${width}.png`, fullPage: false });
-    await page.getByRole("button", { name: /СРАВНЕНИЕ В КЛУБЕ/ }).click();
-    await page.getByRole("heading", { name: "По победам" }).waitFor();
-    const comparison = await page.locator(".wrapped-comparison").innerText();
-    if (!comparison.includes("82-й перцентиль среди 40 игроков") || comparison.includes("чаще большинства")) throw new Error(`${width}px: comparison is not clear and source-backed`);
-    await page.screenshot({ path: `${out}/comparison-${width}.png`, fullPage: false });
-    await page.getByRole("button", { name: "Как мы сравнивали" }).click();
-    await page.getByRole("dialog", { name: "Как мы сравнивали игроков" }).getByText(/Перцентиль показывает место/).waitFor();
+    await page.getByRole("button", { name: /ТВОЁ ДОСТИЖЕНИЕ ГОДА/ }).click();
+    await page.getByRole("heading", { name: "В числе лучших" }).waitFor();
+    const award = await page.locator(".wrapped-story").innerText();
+    if (!award.includes("В числе лучших") || !award.includes("ТОП-5") || !award.includes("побед за год") || award.includes("перцентиль")) throw new Error(`${width}px: award story is missing clear source-backed recognition`);
+    const awardBounds = await page.locator(".wrapped-recognition-card").evaluate((card) => {
+      const box = card.getBoundingClientRect();
+      return { inside: box.left >= 0 && box.right <= innerWidth && box.height > 180, width: box.width };
+    });
+    if (!awardBounds.inside) throw new Error(`${width}px: recognition card is clipped or too small: ${JSON.stringify(awardBounds)}`);
+    await page.screenshot({ path: `${out}/recognition-${width}.png`, fullPage: false });
     await context.close();
   }
 
-  for (const profile of ["demo-new", "demo-empty", "demo-collector"]) {
+  for (const profile of ["demo-tie", "demo-winner", "demo-new", "demo-empty", "demo-no-wins", "demo-collector"]) {
     const context = await browser.newContext({ viewport: { width: 360, height: 844 } });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(`${profile}: ${error.message}`));
     await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=${profile}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.getByLabel("Синтетический профиль").waitFor({ timeout: 30000 });
+    if (profile === "demo-tie" || profile === "demo-winner") {
+      await page.getByRole("button", { name: /ТВОЁ ДОСТИЖЕНИЕ ГОДА/ }).click();
+      const card = page.locator(".wrapped-recognition-card");
+      await card.waitFor();
+      const text = await page.locator(".wrapped-story").innerText();
+      const expected = profile === "demo-tie" ? ["В числе лидеров", "ТОП-3", "Делишь первое место"] : ["Настоящий чемпион", "№1", "Единоличное первое место"];
+      if (expected.some((value) => !text.includes(value))) throw new Error(`${profile}: recognition is inaccurate: ${text}`);
+    } else if (["demo-new", "demo-empty", "demo-no-wins"].includes(profile)) {
+      await page.getByRole("button", { name: /ТВОЁ ДОСТИЖЕНИЕ ГОДА/ }).count().then((count) => { if (count > 0) throw new Error(`${profile}: a missing achievement was rendered`); });
+    }
     if (await page.evaluate(() => document.documentElement.scrollWidth) > 360) throw new Error(`${profile}: horizontal overflow on mobile`);
     await page.screenshot({ path: `${out}/profile-${profile}.png`, fullPage: false });
     await context.close();

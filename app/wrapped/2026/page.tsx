@@ -3,8 +3,10 @@ import { WrappedStories, type WrappedData } from "@/components/wrapped/wrapped-s
 import { ACHIEVEMENTS_CATALOG, ACHIEVEMENT_FAMILIES, type AchievementDefinition } from "@/config/achievements";
 import { TOURNAMENT_TROPHY_FORMATS } from "@/features/tournament-trophies";
 import { isWrappedOwnerPreviewAvailable, isWrappedPubliclyAvailable } from "@/lib/wrapped-campaign";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Итоги года 2026 · РЕРЕЙЗ" };
 
 const demoFormats = new Map(TOURNAMENT_TROPHY_FORMATS.map((format) => [format.type, format]));
 const emptyMonths = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"].map((name) => ({ name, count: 0 }));
@@ -29,7 +31,7 @@ function demoProfile(overrides: Partial<WrappedData> & Pick<WrappedData, "player
     tournaments: 0, wins: 0, topThree: 0, winRate: null, ratingPoints: 0,
     firstTournament: null, firstTournamentDetails: null, favoriteFormat: null, strongestFormat: null,
     formatsPlayed: 0, formatsWon: 0, mostActiveMonth: null, formatWins: [], formatActivity: [], activityByMonth: emptyMonths,
-    achievements: [], comparisons: [], bestResults: [], previewTrophies: [],
+    achievements: [], recognition: null, bestResults: [], previewTrophies: [],
     ...rest,
   };
 }
@@ -46,12 +48,20 @@ const demoPlayers: WrappedData[] = [
     activityByMonth: [3, 4, 2, 5, 4, 2, 7, 3, 4, 2, 3, 3].map((count, i) => ({ name: emptyMonths[i]!.name, count })),
     bestResults: [demoResult("demo-tournament-1", "Бомб-пот · Субботний турнир", "17 августа", 1, "bomb_pot"), demoResult("demo-tournament-2", "Классика · Клубный вечер", "9 июня", 1, "classic"), demoResult("demo-tournament-3", "Phoenix Night", "22 марта", 1, "phoenix"), demoResult("demo-tournament-4", "Битва за стек", "4 февраля", 2, "deep_stack"), demoResult("demo-tournament-5", "Баунти · Финальный стол", "19 июля", 2, "bounty"), demoResult("demo-tournament-6", "Пятничная классика", "8 ноября", 2, "classic"), demoResult("demo-tournament-7", "Феникс · Большой вечер", "28 сентября", 3, "phoenix"), demoResult("demo-tournament-8", "Бомб-пот · Осенний кубок", "5 октября", 3, "bomb_pot")],
     achievements: [demoAchievement("first_tournament", "01-12"), demoAchievement("ten_tournaments", "03-20"), demoAchievement("first_win", "04-06"), demoAchievement("headhunter", "05-18"), demoAchievement("first_itm", "06-09"), demoAchievement("royal_flush", "07-22"), demoAchievement("number_one", "08-17"), demoAchievement("tournament_streak_gold", "09-28")].filter((item): item is NonNullable<typeof item> => Boolean(item)),
-    comparisons: [{ key: "wins", title: "По победам", detail: "перцентиль 82% среди игроков с 5+ турнирами (группа: 40; равные делят место)" }, { key: "tournaments", title: "По турнирам", detail: "перцентиль 76% среди игроков с 5+ турнирами (группа: 40; равные делят место)" }],
+    recognition: { metric: "wins", title: "В числе лучших", value: "ТОП-5", body: "Делишь 4-е место: 5 побед за год. Вместе с тобой — ещё одним игроком.", rank: 4, tiedPlayers: 2, count: 5 },
     previewTrophies: [{ slug: "classic", name: "Классический", image: "/trophies/formats/classic.png", count: 6 }, { slug: "bomb-pot", name: "Бомб-пот", image: "/trophies/formats/bomb-pot.png", count: 4 }, { slug: "phoenix", name: "Феникс", image: "/trophies/formats/phoenix.png", count: 3 }],
   }),
   demoProfile({
+    player: { id: "demo-tie", displayName: "Екатерина Миронова", username: "katya_cards", avatarUrl: null }, hasHistory: true,
+    tournaments: 31, wins: 7, topThree: 13, winRate: 23, formatsPlayed: 5, formatsWon: 4,
+    favoriteFormat: { name: "Феникс", count: 9 }, mostActiveMonth: { name: "октябре", count: 5 },
+    formatActivity: demoFormatsFor([["phoenix", 9, 3], ["classic", 7, 2], ["bomb_pot", 6, 1], ["deep_stack", 5, 1], ["bounty", 4, 0]]),
+    activityByMonth: [2, 1, 3, 2, 4, 1, 2, 3, 2, 5, 3, 3].map((count, i) => ({ name: emptyMonths[i]!.name, count })),
+    recognition: { metric: "wins", title: "В числе лидеров", value: "ТОП-3", body: "Делишь первое место: 7 побед за год. Вместе с тобой — ещё одним игроком.", rank: 1, tiedPlayers: 2, count: 7 },
+  }),
+  demoProfile({
     player: { id: "demo-new", displayName: "Мария Петрова", username: "masha_cards", avatarUrl: null }, hasHistory: true,
-    tournaments: 1, topThree: 1, winRate: 0, firstTournament: "8 декабря", firstTournamentDetails: demoResult("demo-tournament-new", "Вечерний фриролл", "8 декабря", 3, "free_roll"),
+    tournaments: 1, topThree: 1, winRate: 0, firstTournament: "8 декабря", firstTournamentDetails: demoResult("demo-tournament-new", "Вечерний фриролл", "8 декабря", 3, "free_roll"), recognition: null,
     favoriteFormat: { name: "Фриролл", count: 1 }, mostActiveMonth: { name: "декабре", count: 1 },
     formatActivity: demoFormatsFor([["free_roll", 1, 0]]), activityByMonth: emptyMonths.map((item, index) => ({ ...item, count: index === 11 ? 1 : 0 })),
     bestResults: [demoResult("demo-tournament-new", "Вечерний фриролл", "8 декабря", 3, "free_roll")],
@@ -72,6 +82,7 @@ const demoPlayers: WrappedData[] = [
     mostActiveMonth: { name: "июне", count: 5 }, activityByMonth: [2, 1, 2, 2, 1, 5, 3, 1, 3, 1, 2, 2].map((count, i) => ({ name: emptyMonths[i]!.name, count })),
     bestResults: [demoResult("demo-winner-1", "Phoenix Main Event", "21 июня", 1, "phoenix"), demoResult("demo-winner-2", "Бомб-пот · Большой банк", "2 августа", 1, "bomb_pot"), demoResult("demo-winner-3", "Классика · Финал", "10 мая", 1, "classic"), demoResult("demo-winner-4", "Баунти-вечер", "12 сентября", 2, "bounty")],
     achievements: [demoAchievement("first_win", "01-06"), demoAchievement("number_one", "03-12"), demoAchievement("royal_flush", "06-21")].filter((item): item is NonNullable<typeof item> => Boolean(item)),
+    recognition: { metric: "wins", title: "Настоящий чемпион", value: "№1", body: "Единоличное первое место: 15 побед за год.", rank: 1, tiedPlayers: 1, count: 15 },
   }),
   demoProfile({
     player: { id: "demo-collector", displayName: "Анна Соколова", username: "anna_s", avatarUrl: null }, hasHistory: true,
@@ -97,5 +108,5 @@ export default async function Wrapped2026Page({ searchParams }: { searchParams: 
 }
 
 function WrappedUnavailable() {
-  return <main className="min-h-screen bg-[#071410] px-7 pt-24 text-[#f3eddd]"><p className="text-[11px] uppercase tracking-[.34em] text-[#c8a960]">РЕРЕЙЗ · 2026</p><h1 className="mt-8 max-w-sm font-serif text-5xl leading-[1.05]">Твоя история скоро начнётся</h1><p className="mt-5 max-w-xs text-sm leading-6 text-white/60">Итоги откроются 22 декабря. Возвращайся за своей историей.</p><Link className="mt-10 inline-flex rounded-full border border-white/15 px-5 py-3 text-sm" href="/">На главную</Link></main>;
+  return <main className="min-h-screen bg-[#071410] px-7 pt-24 text-[#f3eddd]"><p className="text-[11px] uppercase tracking-[.34em] text-[#c8a960]">РЕРЕЙЗ · 2026</p><h1 className="mt-8 max-w-sm font-serif text-5xl leading-[1.05]">Итоги года 2026</h1><p className="mt-5 max-w-xs text-sm leading-6 text-white/60">История откроется 22 декабря. Возвращайся за своими итогами.</p><Link className="mt-10 inline-flex rounded-full border border-white/15 px-5 py-3 text-sm" href="/">На главную</Link></main>;
 }

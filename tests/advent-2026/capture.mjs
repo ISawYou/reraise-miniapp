@@ -20,7 +20,7 @@ for (const width of [360, 390, 430, 1440]) {
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
     else if (name === "home") await page.getByRole("dialog", { name: "Твой новогодний календарь уже здесь" }).waitFor({ timeout: 45000 });
-    else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "RERAISE ADVENT 2026" }).waitFor({ timeout: 45000 });
+    else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "Адвент РЕРЕЙЗ · 2026" }).waitFor({ timeout: 45000 });
     if (name === "profile") await page.getByTestId("profile-memorial-awards").waitFor({ timeout: 45000 });
     const metrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -31,14 +31,21 @@ for (const width of [360, 390, 430, 1440]) {
     if (metrics.scrollWidth > width) errors.push(`${name}/${width}px horizontal overflow (${metrics.scrollWidth}px)`);
     const text = metrics.bodyText.toLocaleUpperCase("ru-RU");
     if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
-    if (name === "home" && !text.includes("RERAISE ADVENT 2026")) errors.push(`Home calendar card did not render at ${width}px`);
-    if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
+    if (name === "calendar" && (!text.includes("Итоги года 2026") || text.includes("RERAISE WRAPPED 2026"))) errors.push(`Day 22 summary title was not localized at ${width}px`);
+    if (name === "calendar") {
+      await page.getByRole("button", { name: /22 декабря · Итоги года 2026/ }).click();
+      await page.getByRole("heading", { name: "Итоги года 2026" }).waitFor({ timeout: 15000 });
+      await page.getByRole("link", { name: "Посмотреть итоги года" }).waitFor({ timeout: 15000 });
+      await page.screenshot({ path: `${out}/day-22-${width}.png`, fullPage: false });
+    }
+    if (name === "home" && !text.includes("АДВЕНТ РЕРЕЙЗ · 2026")) errors.push(`Home calendar card did not render at ${width}px`);
+    if (name === "admin" && !text.includes("АДВЕНТ РЕРЕЙЗ")) errors.push(`Admin route did not render at ${width}px`);
     if (name === "admin") {
       await page.getByText("Календарь заполнен заранее").waitFor({ timeout: 15000 });
       if (width === 360) {
         page.once("dialog", (dialog) => dialog.accept());
         await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
-        await page.getByRole("status").filter({ hasText: "Готовый preset применён" }).waitFor({ timeout: 15000 });
+        await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
       }
     }
     if (name === "issue") {

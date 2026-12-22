@@ -10,7 +10,7 @@ function profile(overrides: Partial<WrappedData> = {}): WrappedData {
     formatActivity: [{ type: "classic", slug: "classic", name: "Классический", played: 5, wins: 2 }, { type: "bounty", slug: "bounty", name: "Баунти", played: 3, wins: 1 }],
     activityByMonth: Array.from({ length: 12 }, (_, i) => ({ name: String(i), count: i === 6 ? 4 : 0 })),
     achievements: [{ code: "headhunter", name: "Headhunter", description: "Выбивай игроков", visualKey: "headhunter", tier: null, completedAt: "2026-04-04T10:00:00Z" }],
-    comparisons: [{ key: "wins", title: "По победам", detail: "перцентиль 72% среди игроков с 5+ турнирами (группа: 11; равные делят место)" }],
+    recognition: { metric: "wins", title: "В числе лучших", value: "ТОП-5", body: "Делишь 4-е место: 5 побед за год. Вместе с тобой — ещё одним игроком.", rank: 4, tiedPlayers: 2, count: 5 },
     firstTournamentDetails: { tournamentId: "first", title: "Клубный турнир", date: "5 января", place: 1, formatType: "classic", formatName: "Классический" },
     bestResults: [{ tournamentId: "first", title: "Клубный турнир", date: "5 января", place: 1, formatType: "classic", formatName: "Классический" }],
     previewTrophies: [],
@@ -20,30 +20,30 @@ function profile(overrides: Partial<WrappedData> = {}): WrappedData {
 
 describe("adaptive Wrapped story catalogue", () => {
   it("uses a separate welcome for a player with no eligible history", () => {
-    const stories = createWrappedStories(profile({ hasHistory: false, tournaments: 0, wins: 0, topThree: 0, bestResults: [], comparisons: [] }));
+    const stories = createWrappedStories(profile({ hasHistory: false, tournaments: 0, wins: 0, topThree: 0, bestResults: [], recognition: null }));
     expect(stories.map((story) => story.id)).toEqual(["welcome", "invite"]);
     expect(stories.some((story) => story.value === "0")).toBe(false);
   });
 
   it("keeps a one-tournament player concise and never invents comparison stories", () => {
-    const stories = createWrappedStories(profile({ tournaments: 1, wins: 0, topThree: 1, comparisons: [], favoriteFormat: { name: "Фриролл", count: 1 }, strongestFormat: null, formatsPlayed: 1, formatsWon: 0, mostActiveMonth: { name: "декабре", count: 1 }, formatActivity: [{ type: "free_roll", slug: "free-roll", name: "Фриролл", played: 1, wins: 0 }], achievements: [], formatWins: [] }));
+    const stories = createWrappedStories(profile({ tournaments: 1, wins: 0, topThree: 1, recognition: null, favoriteFormat: { name: "Фриролл", count: 1 }, strongestFormat: null, formatsPlayed: 1, formatsWon: 0, mostActiveMonth: { name: "декабре", count: 1 }, formatActivity: [{ type: "free_roll", slug: "free-roll", name: "Фриролл", played: 1, wins: 0 }], achievements: [], formatWins: [] }));
     expect(stories.map((story) => story.id)).toEqual(["intro", "first", "scale", "outro"]);
-    expect(stories.some((story) => story.id === "club" || story.id === "strongest" || story.id === "top3")).toBe(false);
+    expect(stories.some((story) => story.id === "recognition" || story.id === "strongest" || story.id === "top3")).toBe(false);
     expect(stories.find((story) => story.id === "scale")?.body).toBe("1 турнир за год");
     expect(stories.some((story) => story.id === "wins")).toBe(false);
   });
 
-  it("includes real comparisons and wins for a richer profile, within the 14-story catalogue", () => {
+  it("includes a source-backed recognition card for a richer profile", () => {
     const stories = createWrappedStories(profile());
     expect(stories.map((story) => story.id)).toContain("wins");
-    expect(stories.map((story) => story.id)).toContain("club");
+    expect(stories.map((story) => story.id)).toContain("recognition");
     expect(stories.map((story) => story.id)).toContain("achievements");
     expect(stories.length).toBeLessThanOrEqual(15);
-    expect(stories.find((story) => story.id === "club")).toMatchObject({
-      title: "По победам",
-      body: "Твой результат — 72-й перцентиль среди 11 игроков с 5+ турнирами. Равные результаты делят место.",
+    expect(stories.find((story) => story.id === "recognition")).toMatchObject({
+      title: "В числе лучших",
+      value: "ТОП-5",
+      body: "Делишь 4-е место: 5 побед за год. Вместе с тобой — ещё одним игроком.",
     });
-    expect(stories.find((story) => story.id === "club")?.body).not.toContain("чаще большинства");
     expect(stories.find((story) => story.id === "formats")?.title).toBe("Ты попробовал 2 формата");
   });
 
@@ -91,7 +91,7 @@ describe("adaptive Wrapped story catalogue", () => {
       tournaments: 2,
       wins: 0,
       topThree: 1,
-      comparisons: [],
+      recognition: null,
       favoriteFormat: { name: "Классический", count: 2 },
       mostActiveMonth: { name: "январе", count: 1 },
       strongestFormat: null,
