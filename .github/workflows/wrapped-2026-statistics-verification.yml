@@ -8,6 +8,8 @@ on:
       - "features/annual-statistics.ts"
       - "features/__tests__/annual-statistics*"
       - "components/wrapped/**"
+      - "app/globals.css"
+      - "tests/wrapped-2026/**"
       - "app/api/wrapped/2026/**"
       - "app/wrapped/2026/**"
       - "config/achievements.ts"
@@ -52,3 +54,29 @@ jobs:
         run: |
           npx tsc --noEmit
           npx eslint features/annual-statistics.ts features/__tests__/annual-statistics.test.ts features/__tests__/annual-statistics.postgres.integration.test.ts components/wrapped/wrapped-stories.tsx components/wrapped/wrapped-stories.test.ts app/api/wrapped/2026/__tests__/route.test.ts app/wrapped/2026/page.tsx
+          npm run build
+      - name: Install Chromium for synthetic Wrapped browser checks
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Run Wrapped preview at mobile and desktop sizes
+        env:
+          WRAPPED_2026_OWNER_PREVIEW: "true"
+        run: |
+          npm run dev -- --hostname 127.0.0.1 --port 4179 > /tmp/wrapped-preview.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if node -e "fetch('http://127.0.0.1:4179/wrapped/2026?preview=owner&profile=demo-ace').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
+              break
+            fi
+            sleep 1
+          done
+          node tests/wrapped-2026/capture.mjs
+      - name: Upload synthetic Wrapped screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrapped-2026-ux-preview
+          path: artifacts/wrapped-2026/*.png
+          if-no-files-found: error
+          retention-days: 90
