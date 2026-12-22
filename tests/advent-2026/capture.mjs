@@ -32,8 +32,16 @@ for (const width of [360, 390, 430, 1440]) {
     if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
     if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
     if (name === "issue") {
-      await page.getByPlaceholder("Ник игрока или код").fill("RR26-LOCAL804");
-      await page.getByRole("button", { name: "Найти" }).click();
+      await page.waitForLoadState("networkidle", { timeout: 15000 });
+      const input = page.getByPlaceholder("Ник игрока или код");
+      const searchButton = page.getByRole("button", { name: "Найти" });
+      await input.fill("RR26-LOCAL804");
+      await page.waitForFunction(() => {
+        const field = document.querySelector('input[placeholder="Ник игрока или код"]');
+        const button = [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Найти");
+        return field?.value === "RR26-LOCAL804" && button instanceof HTMLButtonElement && !button.disabled;
+      }, undefined, { timeout: 10000 });
+      await searchButton.click();
       await page.getByText("Чай клуба · synthetic").waitFor({ timeout: 15000 });
     }
     if (name === "profile" && !text.includes("ПАМЯТНЫЕ НАГРАДЫ")) errors.push(`Profile memorial award did not render at ${width}px`);
