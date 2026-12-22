@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { ADVENT_2026_DAYS, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config } from "@/config/advent-2026";
+import { ADVENT_2026_CAMPAIGN_BUDGET_CAP, ADVENT_2026_CAMPAIGN_PRESET, ADVENT_2026_DAILY_BUDGET_CAP, ADVENT_2026_PRESET_CATALOG } from "@/config/advent-2026-preset";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026DoorStartUtc, moscowDateParts } from "@/lib/advent-2026-time";
 const h = vi.hoisted(() => ({ config: vi.fn(), claims: vi.fn() }));
 vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getClaims: h.claims } }));
@@ -57,5 +60,31 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     expect(validateAdvent2026Config(config)).toEqual(config);
     config.days[1].gifts[0].active = true;
     expect(validateAdvent2026Config(config)).toBeNull();
+  });
+
+  it("provides a complete bounded preset with unique art, scheduled copy, and tournament bonuses disabled", () => {
+    expect(ADVENT_2026_CAMPAIGN_PRESET.enabled).toBe(true);
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days).toHaveLength(9);
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days.map((day) => day.day)).toEqual([...ADVENT_2026_DAYS]);
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days[0]).toMatchObject({ day: 22, contentType: "wrapped", targetUrl: "/wrapped/2026" });
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days[4].description).toContain("18:00");
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days[5].description).toContain("17:00");
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days[6].description).toContain("турнира нет");
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days[8]).toMatchObject({ contentType: "memorial_trophy", itemCode: "reraise-2026-memorial" });
+    expect(ADVENT_2026_PRESET_CATALOG.map((item) => item.type)).toEqual(expect.arrayContaining([
+      "stack_5000", "stack_10000", "free_entry", "free_reentry", "free_addon", "free_tea", "free_coffee",
+      "free_soft_drink", "bar_discount_10", "bar_discount_20", "bar_discount_30", "digital_surprise", "memorial_trophy",
+    ]));
+    const artwork = ADVENT_2026_PRESET_CATALOG.map((item) => item.imageUrl);
+    expect(new Set(artwork).size).toBe(13);
+    expect(artwork.every((imageUrl) => existsSync(join(process.cwd(), "public", imageUrl.slice(1))))).toBe(true);
+    const active = ADVENT_2026_CAMPAIGN_PRESET.days.slice(1).flatMap((day) => day.gifts.filter((gift) => gift.active));
+    expect(active).toHaveLength(8 * 6);
+    expect(active.every((gift) => gift.maxIssues === 1 && gift.validDays === 30)).toBe(true);
+    expect(active.slice(0, 6).reduce((sum, gift) => sum + gift.estimatedCost, 0)).toBe(ADVENT_2026_DAILY_BUDGET_CAP);
+    expect(active.filter((gift) => gift.type.startsWith("stack_") || ["free_entry", "free_reentry", "free_addon"].includes(gift.type))).toHaveLength(0);
+    expect(ADVENT_2026_CAMPAIGN_PRESET.days.slice(1).every((day) => day.dailyBudget === ADVENT_2026_DAILY_BUDGET_CAP)).toBe(true);
+    expect(ADVENT_2026_CAMPAIGN_BUDGET_CAP).toBe(10_800);
+    expect(validateAdvent2026Config(ADVENT_2026_CAMPAIGN_PRESET)).toEqual(ADVENT_2026_CAMPAIGN_PRESET);
   });
 });

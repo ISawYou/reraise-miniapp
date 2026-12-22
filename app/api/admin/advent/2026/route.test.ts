@@ -2,19 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenActionError } from "@/lib/admin-auth";
 import { DEFAULT_ADVENT_2026_CONFIG, type Advent2026Config } from "@/config/advent-2026";
 
-const h = vi.hoisted(() => ({ actor: vi.fn(), config: vi.fn(), overview: vi.fn(), save: vi.fn() }));
+const h = vi.hoisted(() => ({ actor: vi.fn(), config: vi.fn(), overview: vi.fn(), save: vi.fn(), applyPreset: vi.fn() }));
 vi.mock("@/lib/admin-auth", async () => {
   const actual = await vi.importActual<typeof import("@/lib/admin-auth")>("@/lib/admin-auth");
   return { ...actual, assertServerActorRole: h.actor };
 });
-vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getAdminOverview: h.overview, saveConfig: h.save } }));
+vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getAdminOverview: h.overview, saveConfig: h.save, applyPreset: h.applyPreset } }));
 const { GET, PUT } = await import("./route");
 const request = (body: unknown) => new Request("https://example.test/api/admin/advent/2026", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("admin Advent 2026 controls", () => {
   beforeEach(() => {
     h.actor.mockReset().mockResolvedValue({ id: "admin-1", role: "admin" });
-    h.config.mockReset(); h.overview.mockReset().mockResolvedValue({ claims: [], audit: [], opensByDay: [] }); h.save.mockReset();
+    h.config.mockReset(); h.overview.mockReset().mockResolvedValue({ claims: [], audit: [], opensByDay: [] }); h.save.mockReset(); h.applyPreset.mockReset();
   });
   it("requires a global admin and exposes settings, opens, and audit history", async () => {
     h.actor.mockRejectedValueOnce(new ForbiddenActionError());
@@ -51,5 +51,13 @@ describe("admin Advent 2026 controls", () => {
     const saved = h.save.mock.calls[0][1] as Advent2026Config;
     expect(saved.days.filter((day) => day.published).map((day) => day.day)).toEqual([22, 23]);
     expect(h.save).toHaveBeenCalledWith("admin-1", saved, "publish_ready_days");
+  });
+  it("applies the server-owned full preset with one explicit admin action", async () => {
+    const config = { ...DEFAULT_ADVENT_2026_CONFIG, enabled: true };
+    h.applyPreset.mockResolvedValue(config);
+    const response = await PUT(request({ action: "apply_preset" }) as never);
+    expect(response.status).toBe(200);
+    expect(h.applyPreset).toHaveBeenCalledWith("admin-1");
+    expect(await response.json()).toMatchObject({ config: { enabled: true } });
   });
 });

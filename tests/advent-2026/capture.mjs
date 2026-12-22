@@ -33,6 +33,14 @@ for (const width of [360, 390, 430, 1440]) {
     if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
     if (name === "home" && !text.includes("RERAISE ADVENT 2026")) errors.push(`Home calendar card did not render at ${width}px`);
     if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
+    if (name === "admin") {
+      await page.getByText("Календарь заполнен заранее").waitFor({ timeout: 15000 });
+      if (width === 360) {
+        page.once("dialog", (dialog) => dialog.accept());
+        await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
+        await page.getByRole("status").filter({ hasText: "Готовый preset применён" }).waitFor({ timeout: 15000 });
+      }
+    }
     if (name === "issue") {
       await page.waitForLoadState("networkidle", { timeout: 15000 });
       const input = page.getByPlaceholder("Ник игрока или код");
