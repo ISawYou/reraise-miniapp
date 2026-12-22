@@ -34,10 +34,10 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     expect(validateAdvent2026Config({ enabled: true, days: [] })).toBeNull();
   });
 
-  it("keeps incomplete drafts valid and permits scheduled digital-surprise days", () => {
+  it("keeps incomplete drafts valid but requires a weighted gift before publishing non-Wrapped days", () => {
     const emptyMessage = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     emptyMessage.days[1] = { ...emptyMessage.days[1], published: true, title: "Подарок" };
-    expect(validateAdvent2026Config(emptyMessage)).toEqual(emptyMessage);
+    expect(validateAdvent2026Config(emptyMessage)).toBeNull();
     const configured = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     configured.days[1] = { ...configured.days[1], published: true, title: "Подарок клуба", gifts: [{ id: "tea", type: "free_tea", title: "Чай", description: "Выдача в клубе", imageUrl: "", active: true, weight: 7, maxIssues: 12, estimatedCost: 80, maxDiscount: null, validDays: 30, eventCode: "" }] };
     expect(validateAdvent2026Config(configured)).toEqual(configured);

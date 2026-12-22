@@ -30,7 +30,7 @@ export async function PUT(request: NextRequest) {
       : action === "disable"
         ? { ...submittedConfig, enabled: false }
         : action === "publish_ready_days"
-          ? { ...submittedConfig, days: submittedConfig.days.map((day) => day.title.trim() && (day.day === 22 || day.description.trim() || day.gifts.some((gift) => gift.active && gift.weight > 0)) ? { ...day, published: true } : day) }
+          ? { ...submittedConfig, days: submittedConfig.days.map((day) => day.title.trim() && (day.day === 22 || day.gifts.some((gift) => gift.active && gift.weight > 0)) ? { ...day, published: true } : day) }
         : submittedConfig;
     await advent2026Repository.saveConfig(actor.id, config, action);
     return NextResponse.json({ config: await advent2026Repository.getConfig() }, { headers: { "Cache-Control": "no-store" } });

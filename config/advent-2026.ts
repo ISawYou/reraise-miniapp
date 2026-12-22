@@ -97,6 +97,7 @@ export function validateAdvent2026Config(value: unknown): Advent2026Config | nul
     if (expected !== 22 && contentType !== "message" && contentType !== "memorial_trophy") return null;
     if (expected === 30 && contentType !== "memorial_trophy") return null;
     if (item.published && expected === 22 && !String(item.title).trim()) return null;
+    if (item.published && expected !== 22 && gifts.filter((gift) => gift.active && gift.weight > 0).length === 0) return null;
     days.push({ day: expected, published: item.published, title: item.title as string, description: item.description as string, imageUrl, contentType: contentType as Advent2026Day["contentType"], targetUrl, itemCode: item.itemCode as string, message: item.message as string, gifts, dailyBudget: item.dailyBudget as number | null });
   }
   return { enabled: raw.enabled, days };

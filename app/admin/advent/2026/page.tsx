@@ -68,7 +68,7 @@ export default function AdminAdvent2026Page() {
   const save = async (action: "save" | "publish" | "unpublish" | "enable" | "disable" | "publish_ready_days") => {
     if (!loaded || saving) return;
     setSaving(true); setError(""); setNotice("");
-    const next = { ...config, ...(action === "enable" ? { enabled: true } : action === "disable" ? { enabled: false } : {}), days: config.days.map((item) => action === "publish_ready_days" && item.title.trim() && (item.day === 22 || item.description.trim() || item.gifts.some((gift) => gift.active && gift.weight > 0)) ? { ...item, published: true } : item.day === selected ? { ...item, ...(action === "publish" ? { published: true } : action === "unpublish" ? { published: false } : {}) } : item) };
+    const next = { ...config, ...(action === "enable" ? { enabled: true } : action === "disable" ? { enabled: false } : {}), days: config.days.map((item) => action === "publish_ready_days" && item.title.trim() && (item.day === 22 || item.gifts.some((gift) => gift.active && gift.weight > 0)) ? { ...item, published: true } : item.day === selected ? { ...item, ...(action === "publish" ? { published: true } : action === "unpublish" ? { published: false } : {}) } : item) };
     try {
       const data = await adminRequest("PUT", { config: next, action: action === "enable" ? "enable" : action === "disable" ? "disable" : action });
       setConfig(data.config);
@@ -144,7 +144,7 @@ export default function AdminAdvent2026Page() {
           {currentDay.day !== 22 && currentDay.published && !currentDay.gifts.some((gift) => gift.active && gift.weight > 0) ? <p className="mt-3 rounded-xl border border-amber-300/20 bg-amber-950/20 p-3 text-xs text-amber-100">Если активные подарки закончатся или выйдет бюджет, игрок всё равно получит бесплатный цифровой сюрприз.</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={!loaded || saving} onClick={() => void save("save")} className="min-h-11 rounded-xl border border-white/15 px-4 text-sm disabled:opacity-40">Сохранить черновик</button>
-            {currentDay.published ? <button disabled={!loaded || saving} onClick={() => void save("unpublish")} className="min-h-11 rounded-xl border border-white/15 px-4 text-sm disabled:opacity-40">Снять с публикации</button> : <button disabled={!loaded || saving || !currentDay.title.trim()} onClick={() => void save("publish")} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 text-sm font-semibold text-[#11170f] disabled:opacity-40">Добавить день в расписание</button>}
+            {currentDay.published ? <button disabled={!loaded || saving} onClick={() => void save("unpublish")} className="min-h-11 rounded-xl border border-white/15 px-4 text-sm disabled:opacity-40">Снять с публикации</button> : <button disabled={!loaded || saving || !currentDay.title.trim() || (currentDay.day !== 22 && !currentDay.gifts.some((gift) => gift.active && gift.weight > 0))} onClick={() => void save("publish")} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 text-sm font-semibold text-[#11170f] disabled:opacity-40">Добавить день в расписание</button>}
           </div>
         </section>
 

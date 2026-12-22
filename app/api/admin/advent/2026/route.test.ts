@@ -44,7 +44,7 @@ describe("admin Advent 2026 controls", () => {
   it("publishes only titled schedule entries in one audited admin save", async () => {
     const config = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     config.days[0] = { ...config.days[0], title: "RERAISE WRAPPED 2026" };
-    config.days[1] = { ...config.days[1], title: "Клубный день", description: "День клуба" };
+    config.days[1] = { ...config.days[1], title: "Клубный день", description: "День клуба", gifts: [{ id: "tea", type: "free_tea", title: "Чай", description: "Предъявить в клубе", imageUrl: "", active: true, weight: 4, maxIssues: 8, estimatedCost: 0, maxDiscount: null, validDays: 30, eventCode: "" }] };
     h.config.mockResolvedValue(config);
     const response = await PUT(request({ config, action: "publish_ready_days" }) as never);
     expect(response.status).toBe(200);
