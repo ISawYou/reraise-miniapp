@@ -115,6 +115,13 @@ export function AdventCalendar() {
   };
 
   const orderedDoors = useMemo(() => [...doors].sort((a, b) => a.day - b.day), [doors]);
+  const doorLabel = (door: Door) => {
+    if (door.state !== "opened") return stateCopy[door.state];
+    if (door.gift?.status === "used") return "Подарок использован";
+    if (door.gift?.status === "expired") return "Подарок истёк";
+    if (door.rewardGranted) return "Подарок получен";
+    return "Открыта";
+  };
 
   if (loading) return <main className="min-h-screen bg-[#07120d] px-4 pt-12 text-white"><p className="mx-auto max-w-xl text-sm text-white/60">Загружаем календарь…</p></main>;
   return (
@@ -144,17 +151,25 @@ export function AdventCalendar() {
               type="button"
               onClick={() => void open(door)}
               disabled={door.state === "closed" || door.state === "expired" || openingDay === door.day}
-              aria-label={`Дверь ${door.day} декабря: ${stateCopy[door.state]}`}
+              aria-label={`Дверь ${door.day} декабря: ${doorLabel(door)}`}
               className={`advent-door relative flex min-h-36 flex-col items-center justify-center overflow-hidden rounded-[24px] border p-3 text-center transition duration-300 sm:min-h-44 ${door.state === "available" ? `advent-door-available ${pageVisible ? "is-visible" : ""} border-[#e4c96e]/75` : door.state === "opened" ? "border-[#78967d]/45 bg-[#10231a]" : "border-white/10 bg-[#0a1710]/85 disabled:cursor-not-allowed"}`}
             >
               <span aria-hidden="true" className="absolute inset-[5px] rounded-[19px] border border-white/[.06]" />
               <span aria-hidden="true" className="absolute right-3 top-2 text-[10px] tracking-[.14em] text-[#d2bb78]/60">ДЕКАБРЯ</span>
               <span className={`relative mt-2 text-5xl font-semibold tabular-nums ${door.state === "available" ? "text-[#f0d47a]" : "text-white/85"}`}>{door.day}</span>
-              <span className="relative mt-2 text-[11px] font-medium text-white/60">{openingDay === door.day ? "Открываем…" : stateCopy[door.state]}</span>
+              <span className="relative mt-2 text-[11px] font-medium text-white/60">{openingDay === door.day ? "Открываем…" : doorLabel(door)}</span>
               {door.state === "opened" ? <span aria-hidden="true" className="relative mt-2 text-[#dbc477]">✦</span> : null}
             </button>
           ))}
         </div> : null}
+        {enabled && history.length > 0 ? <section aria-labelledby="advent-history-title" className="relative mt-8 rounded-3xl border border-[#d6bc70]/20 bg-[#0b1c13]/90 p-4 sm:p-5">
+          <h2 id="advent-history-title" className="text-lg font-semibold text-[#f1e4bc]">Мои подарки и история</h2>
+          <p className="mt-1 text-xs text-white/55">Условия и коды сохраняются здесь после открытия двери.</p>
+          <div className="mt-4 space-y-2">{history.map((item) => <button key={item.day} onClick={() => setGift(item.rewardSnapshot)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 text-left text-sm">
+            <span><span className="block font-medium">{item.day} декабря · {item.rewardSnapshot.title || "Сюрприз RERAISE"}</span><span className="mt-1 block text-xs text-white/50">{item.rewardSnapshot.status === "used" ? "Использован" : item.rewardSnapshot.status === "expired" ? "Срок истёк" : item.rewardGranted ? "Получен" : "Открыт"}{item.rewardSnapshot.validUntil ? ` · до ${new Date(item.rewardSnapshot.validUntil).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" })}` : ""}</span></span>
+            <span className="shrink-0 text-xs text-[#d8bd70]">{item.rewardSnapshot.redemptionCode || "Подробнее"} →</span>
+          </button>)}</div>
+        </section> : null}
         <p className="relative mt-6 text-center text-xs leading-5 text-white/40">Подарки, которые ты уже открыл, останутся доступны для просмотра.</p>
       </section>
 
@@ -193,27 +208,52 @@ export function AdventCalendar() {
   );
 }
 
-export function AdventHomePromo() {
+export function AdventHomePromo({ playerId }: { playerId: string }) {
   const [visible, setVisible] = useState(false);
   const [label, setLabel] = useState("Открыть календарь");
+  const [promptDoor, setPromptDoor] = useState<number | null>(null);
+  const [promptDate, setPromptDate] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
+    setVisible(false);
+    setPromptDoor(null);
+    setPromptDate(null);
+    setLabel("Открыть календарь");
     void (async () => {
       try {
         const data = await request("/api/advent/2026");
         if (!active || data.enabled !== true || data.started !== true || data.ended === true) return;
-        const available = (data.doors as Door[]).filter((door) => door.state === "available").length;
+        const availableDoors = (data.doors as Door[]).filter((door) => door.state === "available");
+        const available = availableDoors.length;
         setLabel(available > 0 ? `Открой подарок • ${available} доступно` : "Смотреть календарь");
         setVisible(true);
+        if (availableDoors.length && typeof data.moscowDate === "string") {
+          const key = `reraise.advent.prompt.${playerId}.${data.moscowDate}`;
+          setPromptDate(data.moscowDate);
+          try { if (window.localStorage.getItem(key) !== "dismissed") setPromptDoor(availableDoors[0].day); }
+          catch { setPromptDoor(availableDoors[0].day); }
+        }
       } catch {
         if (active) setVisible(false);
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [playerId]);
+  const dismissPrompt = () => {
+    try { if (promptDate) window.localStorage.setItem(`reraise.advent.prompt.${playerId}.${promptDate}`, "dismissed"); } catch { /* the persistent calendar link remains available */ }
+    setPromptDoor(null);
+  };
   if (!visible) return null;
-  return <Link href="/advent/2026" className="mb-3 flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#cdb66c]/35 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.13),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] px-4 py-3 shadow-[0_10px_35px_rgba(0,0,0,.28)]">
-    <span><span className="block text-[10px] font-semibold tracking-[.24em] text-[#d8c47e]">RERAISE ADVENT 2026</span><span className="mt-1 block text-sm font-medium text-white">{label}</span></span>
-    <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">→</span>
-  </Link>;
+  return <>
+    <Link href="/advent/2026" data-testid="home-advent-promo" className="advent-home-promo mb-3 flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#cdb66c]/35 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.13),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] px-4 py-3 shadow-[0_10px_35px_rgba(0,0,0,.28)]">
+      <span><span className="block text-[10px] font-semibold tracking-[.24em] text-[#d8c47e]">RERAISE ADVENT 2026</span><span className="mt-1 block text-sm font-medium text-white">{label}</span></span>
+      <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">→</span>
+    </Link>
+    {promptDoor ? <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) dismissPrompt(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="advent-welcome-title" className="advent-welcome-card w-full max-w-md rounded-[28px] border border-[#d9c477]/55 bg-[radial-gradient(ellipse_at_top,#193b29,#07120d_68%)] p-6 text-center shadow-[0_24px_100px_rgba(0,0,0,.7)]">
+        <p className="text-[10px] tracking-[.3em] text-[#d3bd77]">RERAISE • {promptDoor} ДЕКАБРЯ</p><h2 id="advent-welcome-title" className="mt-3 text-2xl font-semibold text-[#f1e4bc]">Твой новогодний календарь уже здесь</h2><p className="mt-3 text-sm leading-6 text-white/70">Дверь {promptDoor} ждёт тебя. Открой календарь и посмотри, что приготовил клуб.</p>
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center"><Link href="/advent/2026" onClick={dismissPrompt} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#d9bd68] px-5 font-semibold text-[#11170f]">Открыть Advent</Link><button type="button" onClick={dismissPrompt} className="min-h-12 rounded-xl border border-white/15 px-5 text-sm text-white/75">Позже сегодня</button></div>
+      </section>
+    </div> : null}
+  </>;
 }

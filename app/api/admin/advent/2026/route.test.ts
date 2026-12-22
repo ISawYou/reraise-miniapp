@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenActionError } from "@/lib/admin-auth";
-import { DEFAULT_ADVENT_2026_CONFIG } from "@/config/advent-2026";
+import { DEFAULT_ADVENT_2026_CONFIG, type Advent2026Config } from "@/config/advent-2026";
 
 const h = vi.hoisted(() => ({ actor: vi.fn(), config: vi.fn(), overview: vi.fn(), save: vi.fn() }));
 vi.mock("@/lib/admin-auth", async () => {
@@ -25,13 +25,31 @@ describe("admin Advent 2026 controls", () => {
     expect(await response.json()).toMatchObject({ config: { enabled: false }, claims: [], audit: [], opensByDay: [] });
     expect(h.actor).toHaveBeenLastCalledWith(["admin"]);
   });
-  it("validates all eight days before writing and stores the actor plus audit action", async () => {
+  it("validates all days before writing and stores the actor plus audit action", async () => {
     const config = { ...DEFAULT_ADVENT_2026_CONFIG, enabled: false };
     expect((await PUT(request({ config: { enabled: true, days: [] } }) as never)).status).toBe(400);
     expect(h.save).not.toHaveBeenCalled();
     h.config.mockResolvedValue(config);
     const response = await PUT(request({ config, action: "enable" }) as never);
     expect(response.status).toBe(200);
-    expect(h.save).toHaveBeenCalledWith("admin-1", config, "enable");
+    expect(h.save).toHaveBeenCalledWith("admin-1", { ...config, enabled: true }, "enable");
+  });
+  it("applies disable server-side even when a stale client submits enabled=true", async () => {
+    const config = { ...DEFAULT_ADVENT_2026_CONFIG, enabled: true };
+    h.config.mockResolvedValue(config);
+    const response = await PUT(request({ config, action: "disable" }) as never);
+    expect(response.status).toBe(200);
+    expect(h.save).toHaveBeenCalledWith("admin-1", { ...config, enabled: false }, "disable");
+  });
+  it("publishes only titled schedule entries in one audited admin save", async () => {
+    const config = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
+    config.days[0] = { ...config.days[0], title: "RERAISE WRAPPED 2026" };
+    config.days[1] = { ...config.days[1], title: "Клубный день", description: "День клуба" };
+    h.config.mockResolvedValue(config);
+    const response = await PUT(request({ config, action: "publish_ready_days" }) as never);
+    expect(response.status).toBe(200);
+    const saved = h.save.mock.calls[0][1] as Advent2026Config;
+    expect(saved.days.filter((day) => day.published).map((day) => day.day)).toEqual([22, 23]);
+    expect(h.save).toHaveBeenCalledWith("admin-1", saved, "publish_ready_days");
   });
 });

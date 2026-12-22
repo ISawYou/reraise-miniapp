@@ -18,11 +18,9 @@ const days = Array.from({ length: 9 }, (_, i) => {
 });
 try {
   await sql`UPDATE players SET role='admin' WHERE id=${adminId}`;
+  await sql`DELETE FROM advent_2026_claims WHERE player_id=${adminId} AND day=22`;
   await sql`INSERT INTO app_settings (key,value) VALUES ('reraise_advent_2026',${sql.json({ enabled: true, days })})
     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`;
-  await sql`INSERT INTO advent_2026_claims (player_id,day,reward_snapshot,reward_granted,memorial_award_granted,redemption_code,status,estimated_cost,opened_at)
-    VALUES (${adminId},22,${sql.json({ day: 22, title: "RERAISE WRAPPED 2026", description: "Ваш год за игровыми столами — в персональном Wrapped.", imageUrl: "", contentType: "wrapped", targetUrl: "/wrapped/2026", granted: true })},true,false,null,'available',0,'2026-12-22 12:00:00+03')
-    ON CONFLICT (player_id,day) DO UPDATE SET reward_snapshot=EXCLUDED.reward_snapshot,reward_granted=true,opened_at=EXCLUDED.opened_at`;
   await sql`INSERT INTO advent_2026_claims (player_id,day,reward_snapshot,reward_granted,memorial_award_granted,redemption_code,status,estimated_cost,opened_at)
     VALUES (${adminId},30,${sql.json({ day: 30, title: "Чай клуба · synthetic", description: gift.description, imageUrl: "", contentType: "free_tea", giftType: "free_tea", giftId: gift.id, redemptionCode: "RR26-LOCAL804", validUntil: "2027-01-29T09:00:00.000Z", granted: true })},true,true,'RR26-LOCAL804','available',80,'2026-12-30 12:00:00+03')
     ON CONFLICT (player_id,day) DO UPDATE SET reward_snapshot=EXCLUDED.reward_snapshot,reward_granted=true,memorial_award_granted=true,redemption_code=EXCLUDED.redemption_code,status='available',estimated_cost=80,opened_at=EXCLUDED.opened_at`;

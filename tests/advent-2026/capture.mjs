@@ -16,9 +16,10 @@ for (const width of [360, 390, 430, 1440]) {
   await context.addCookies([{ name: "reraise_session", value: token, url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
-  for (const [name, route] of [["calendar", "/advent/2026?previewAt=2026-12-24T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
+  for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026?previewAt=2026-12-24T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
+    else if (name === "home") await page.getByRole("dialog", { name: "Твой новогодний календарь уже здесь" }).waitFor({ timeout: 45000 });
     else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "RERAISE ADVENT 2026" }).waitFor({ timeout: 45000 });
     if (name === "profile") await page.getByTestId("profile-memorial-awards").waitFor({ timeout: 45000 });
     const metrics = await page.evaluate(() => ({
@@ -30,6 +31,7 @@ for (const width of [360, 390, 430, 1440]) {
     if (metrics.scrollWidth > width) errors.push(`${name}/${width}px horizontal overflow (${metrics.scrollWidth}px)`);
     const text = metrics.bodyText.toLocaleUpperCase("ru-RU");
     if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
+    if (name === "home" && !text.includes("RERAISE ADVENT 2026")) errors.push(`Home calendar card did not render at ${width}px`);
     if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
     if (name === "issue") {
       await page.waitForLoadState("networkidle", { timeout: 15000 });
@@ -45,6 +47,14 @@ for (const width of [360, 390, 430, 1440]) {
       await page.getByText("Чай клуба · synthetic").waitFor({ timeout: 15000 });
     }
     if (name === "profile" && !text.includes("ПАМЯТНЫЕ НАГРАДЫ")) errors.push(`Profile memorial award did not render at ${width}px`);
+    if (name === "home") {
+      await page.screenshot({ path: `${out}/home-first-entry-${width}.png`, fullPage: true, animations: "disabled" });
+      await page.getByRole("button", { name: "Позже сегодня" }).click();
+      await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 5000 });
+      await page.reload();
+      await page.getByTestId("home-advent-promo").waitFor({ timeout: 15000 });
+      if (await page.getByRole("dialog").count()) errors.push(`Home Advent prompt repeated after dismissal at ${width}px`);
+    }
     if (name === "calendar") {
       const state = await page.evaluate(async () => {
         const response = await fetch(`/api/advent/2026${location.search}`, { credentials: "include", cache: "no-store" });

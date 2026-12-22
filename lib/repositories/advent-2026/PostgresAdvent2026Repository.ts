@@ -139,7 +139,33 @@ export class PostgresAdvent2026Repository {
       const candidates = door.gifts.filter((gift) => gift.active && gift.weight > 0 && (gift.maxIssues === null || (issuedByGift.get(gift.id) ?? 0) < gift.maxIssues)
         && (door.dailyBudget === null || issuedCost + gift.estimatedCost <= door.dailyBudget));
       const totalWeight = candidates.reduce((sum, gift) => sum + gift.weight, 0);
-      if (!candidates.length || totalWeight <= 0) throw new Advent2026UnavailableError("Подарки на сегодня закончились");
+      if (!candidates.length || totalWeight <= 0) {
+        // Depleted physical gifts and exhausted budgets must not block a door.
+        // This free digital receipt is durable and idempotent by player/day.
+        let memorialAwardGranted = false;
+        if (day === 30) {
+          const bounds = advent2026CalendarYearBoundsUtc();
+          const [eligible] = await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
+            .where(and(eq(results.playerId, playerId), eq(players.isBlocked, false), isNull(players.mergedIntoPlayerId), eq(tournaments.status, "completed"), gte(tournaments.startAt, bounds.start), lt(tournaments.startAt, bounds.end), or(eq(results.arrived, true), and(isNull(results.arrived), gt(results.ratingPoints, 0)))))
+            .limit(1);
+          memorialAwardGranted = Boolean(eligible);
+        }
+        const [inserted] = await tx.insert(advent2026Claims).values({
+          playerId, day,
+          rewardSnapshot: {
+            day, title: "Сюрприз RERAISE",
+            description: "Спасибо, что был с клубом в этом году. Твой новогодний сюрприз — тёплое пожелание от команды RERAISE.",
+            message: "Пусть новый год принесёт хорошие решения, сильные финальные столы и побольше поводов возвращаться в клуб.",
+            contentType: "digital_surprise", giftType: "digital_surprise", giftId: `digital_surprise_${day}`,
+            granted: true, validUntil: null, ...(day === 30 ? { memorialAwardGranted } : {}),
+          },
+          rewardGranted: true, memorialAwardGranted, estimatedCost: 0, openedAt: now,
+        }).onConflictDoNothing().returning();
+        if (inserted) return inserted;
+        const [raced] = await tx.select().from(advent2026Claims).where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, day))).limit(1);
+        if (!raced) throw new Error("Advent digital claim disappeared after conflict");
+        return raced;
+      }
       let choice = randomInt(totalWeight);
       let selected: Advent2026Gift = candidates[candidates.length - 1];
       for (const candidate of candidates) { choice -= candidate.weight; if (choice < 0) { selected = candidate; break; } }

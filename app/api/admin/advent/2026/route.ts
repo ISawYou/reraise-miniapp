@@ -19,9 +19,19 @@ export async function PUT(request: NextRequest) {
   try {
     const actor = await assertServerActorRole(["admin"]);
     const body = await request.json() as { config?: unknown; action?: unknown };
-    const config = parseAdvent2026Config(body.config);
-    if (!config) return NextResponse.json({ error: "Проверьте заполнение дней календаря" }, { status: 400 });
-    const action = body.action === "enable" || body.action === "disable" ? body.action : "save_campaign";
+    const action = body.action === "enable" || body.action === "disable" || body.action === "publish_ready_days" ? body.action : "save_campaign";
+    const submittedConfig = parseAdvent2026Config(body.config);
+    if (!submittedConfig) return NextResponse.json({ error: "Проверьте заполнение дней календаря" }, { status: 400 });
+    // The enable/disable buttons are explicit admin actions. Apply them at the
+    // server boundary so a stale client flag cannot silently save the old
+    // enabled value while reporting success to the operator.
+    const config = action === "enable"
+      ? { ...submittedConfig, enabled: true }
+      : action === "disable"
+        ? { ...submittedConfig, enabled: false }
+        : action === "publish_ready_days"
+          ? { ...submittedConfig, days: submittedConfig.days.map((day) => day.title.trim() && (day.day === 22 || day.description.trim() || day.gifts.some((gift) => gift.active && gift.weight > 0)) ? { ...day, published: true } : day) }
+        : submittedConfig;
     await advent2026Repository.saveConfig(actor.id, config, action);
     return NextResponse.json({ config: await advent2026Repository.getConfig() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
