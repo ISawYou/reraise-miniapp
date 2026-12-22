@@ -65,7 +65,7 @@ function formatArt(type: string) {
 function resultLabel(place: number) { return place === 1 ? "Победа" : `${place}-е место`; }
 function tournamentHref(result: AnnualTournamentHighlight) { return `/tournaments/${encodeURIComponent(result.tournamentId)}`; }
 function readableComparisonDetail(detail: string) {
-  const match = detail.match(/^перцентиль (\\d+)% среди игроков с 5\\+ турнирами \\(группа: (\\d+); равные делят место\\)$/i);
+  const match = detail.match(/^перцентиль (\d+)% среди игроков с 5\+ турнирами \(группа: (\d+); равные делят место\)$/i);
   if (!match) return "Сравнение рассчитано по итоговым данным игроков с достаточной историей.";
   return `Твой результат — ${match[1]}-й перцентиль среди ${match[2]} игроков с 5+ турнирами. Равные результаты делят место.`;
 }
