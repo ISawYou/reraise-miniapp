@@ -126,7 +126,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p2))).toHaveLength(1);
   });
 
-  it("serializes gift issue caps and daily budgets across different players", async () => {
+  it("serializes physical gift caps and gives a digital fallback to the next player", async () => {
     const limited = campaign();
     const day = limited.days.find((item) => item.day === 23)!;
     day.dailyBudget = 100;
@@ -134,11 +134,34 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     const now = new Date("2026-12-22T21:05:00Z");
     const outcomes = await Promise.allSettled([repo.claim(p1, 23, now), repo.claim(p2, 23, now)]);
-    expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(outcomes.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(2);
+    expect(outcomes.filter((result) => result.status === "rejected")).toHaveLength(0);
     const rows = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.day, 23));
-    expect(rows).toHaveLength(1);
-    expect(rows[0].estimatedCost).toBe(100);
+    const giftTypes = rows.map((row) => (row.rewardSnapshot as Record<string, unknown>).giftType);
+    expect(rows).toHaveLength(2);
+    expect(giftTypes.filter((type) => type === "free_tea")).toHaveLength(1);
+    expect(giftTypes.filter((type) => type === "digital_surprise")).toHaveLength(1);
+    expect(rows.reduce((sum, row) => sum + row.estimatedCost, 0)).toBe(100);
+  });
+
+  it("keeps a door open with a zero-cost digital surprise when its gift budget is exhausted", async () => {
+    const limited = campaign();
+    limited.days.find((item) => item.day === 23)!.dailyBudget = 0;
+    await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const now = new Date("2026-12-22T21:05:00Z");
+    const [first, repeated] = await Promise.all([repo.claim(p1, 23, now), repo.claim(p1, 23, now)]);
+    expect(first.id).toBe(repeated.id);
+    expect(first).toMatchObject({ rewardGranted: true, estimatedCost: 0, rewardSnapshot: { giftType: "digital_surprise", title: "Сюрприз RERAISE" } });
+    expect(first.redemptionCode).toBeNull();
+    expect(await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.playerId, p1))).toHaveLength(1);
+  });
+
+  it("preserves the day 30 memorial eligibility when the physical-gift pool is exhausted", async () => {
+    const limited = campaign();
+    limited.days.find((item) => item.day === 30)!.dailyBudget = 0;
+    await h.db.update(schema.appSettings).set({ value: limited }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const claim = await repo.claim(p1, 30, new Date("2026-12-29T21:05:00Z"));
+    expect(claim).toMatchObject({ rewardGranted: true, memorialAwardGranted: true, estimatedCost: 0, rewardSnapshot: { giftType: "digital_surprise", memorialAwardGranted: true } });
   });
 
   it("tracks expiry and atomically audits one staff redemption", async () => {

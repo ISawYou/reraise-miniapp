@@ -34,7 +34,7 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     expect(validateAdvent2026Config({ enabled: true, days: [] })).toBeNull();
   });
 
-  it("keeps incomplete drafts valid but refuses to publish empty gifts", () => {
+  it("keeps incomplete drafts valid but requires a weighted gift before publishing non-Wrapped days", () => {
     const emptyMessage = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     emptyMessage.days[1] = { ...emptyMessage.days[1], published: true, title: "Подарок" };
     expect(validateAdvent2026Config(emptyMessage)).toBeNull();
