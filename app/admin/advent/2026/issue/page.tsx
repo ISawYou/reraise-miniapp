@@ -1,0 +1,42 @@
+"use client";
+
+import { useState } from "react";
+import { getTelegramInitData } from "@/lib/telegram";
+
+type Claim = { id: string; playerName: string; day: number; rewardSnapshot: Record<string, unknown>; redemptionCode: string | null; status: string; usedAt: string | null };
+
+async function call(method: string, url: string, body?: unknown) {
+  const initData = await getTelegramInitData();
+  const response = await fetch(url, { method, credentials: "include", cache: "no-store", headers: { "Content-Type": "application/json", ...(initData ? { "x-telegram-init-data": initData } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Запрос не выполнен");
+  return data;
+}
+
+export default function AdventGiftIssuePage() {
+  const [query, setQuery] = useState("");
+  const [claims, setClaims] = useState<Claim[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const search = async () => {
+    setBusy(true); setError("");
+    try { setClaims((await call("GET", `/api/admin/advent/2026/issue?q=${encodeURIComponent(query)}`)).claims ?? []); }
+    catch (e) { setError(e instanceof Error ? e.message : "Не удалось найти подарок"); }
+    finally { setBusy(false); }
+  };
+  const redeem = async (id: string) => {
+    setBusy(true); setError("");
+    try { await call("POST", "/api/admin/advent/2026/issue", { claimId: id }); await search(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Не удалось подтвердить выдачу"); }
+    finally { setBusy(false); }
+  };
+  return <main className="min-h-screen bg-[#07120d] px-4 pb-10 pt-[calc(1.5rem+env(safe-area-inset-top))] text-white"><div className="mx-auto max-w-2xl">
+    <a href="/admin/advent/2026" className="text-sm text-[#ddc67c]">← Кампания</a>
+    <p className="mt-5 text-[10px] tracking-[.28em] text-[#cbb46f]">RERAISE ADVENT 2026</p><h1 className="mt-2 text-2xl font-semibold">Выдача подарков</h1>
+    <p className="mt-2 text-sm text-white/60">Найди игрока по нику или укажи уникальный код подарка. Подтверждение фиксируется в журнале.</p>
+    <form className="mt-5 flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}><input value={query} onChange={(e) => setQuery(e.target.value)} className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/30 px-3" placeholder="Ник игрока или код" /><button disabled={busy || !query.trim()} className="rounded-xl bg-[#d8bd70] px-4 font-semibold text-[#11170f] disabled:opacity-50">Найти</button></form>
+    {error ? <p role="alert" className="mt-4 rounded-xl border border-red-300/25 bg-red-950/30 p-3 text-sm">{error}</p> : null}
+    <div className="mt-4 space-y-3">{claims.map((claim) => <article key={claim.id} className="rounded-2xl border border-white/10 bg-white/[.04] p-4"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{claim.playerName} · день {claim.day}</h2><span className="text-xs text-white/55">{claim.status === "used" ? "Использован" : claim.status === "expired" ? "Истёк" : "Доступен"}</span></div><p className="mt-2 text-sm text-[#e2cf91]">{String(claim.rewardSnapshot.title ?? "Подарок")}</p><p className="mt-1 text-xs text-white/50">Код: {claim.redemptionCode ?? "не предусмотрен"} · действует до {typeof claim.rewardSnapshot.validUntil === "string" ? new Date(claim.rewardSnapshot.validUntil).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) : "—"}</p>{typeof claim.rewardSnapshot.maxDiscount === "number" ? <p className="mt-1 text-xs text-white/50">Максимальная сумма скидки: {claim.rewardSnapshot.maxDiscount} ₽ · однократное применение</p> : null}{claim.usedAt ? <p className="mt-2 text-xs text-white/45">Подтверждён: {new Date(claim.usedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}</p> : null}<button disabled={busy || claim.status !== "available" || !claim.redemptionCode} onClick={() => void redeem(claim.id)} className="mt-3 min-h-11 rounded-xl border border-[#d8bd70]/45 px-4 text-sm text-[#ead58a] disabled:opacity-40">Подтвердить фактическую выдачу</button></article>)}</div>
+    {claims.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-white/10 p-4 text-sm text-white/50">Результаты появятся после поиска.</p> : null}
+  </div></main>;
+}

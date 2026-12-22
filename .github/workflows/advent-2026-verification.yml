@@ -1,0 +1,179 @@
+name: RERAISE Advent 2026 Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/admin/advent/**"
+      - "app/advent/**"
+      - "app/api/admin/advent/**"
+      - "app/api/advent/**"
+      - "app/api/players/[id]/trophies/route.ts"
+      - "app/players/[id]/page.tsx"
+      - "app/admin/settings/page.tsx"
+      - "app/page.tsx"
+      - "app/globals.css"
+      - "components/advent/**"
+      - "config/advent-2026.ts"
+      - "features/advent-2026.ts"
+      - "features/advent-wrapped-navigation.ts"
+      - "features/__tests__/advent-wrapped-navigation.test.ts"
+      - "lib/advent-2026-time.ts"
+      - "lib/db/migrations/0053_advent_2026.sql"
+      - "lib/db/migrations/meta/0053_snapshot.json"
+      - "lib/db/migrations/meta/_journal.json"
+      - "lib/db/schema/advent2026.ts"
+      - "lib/db/schema/index.ts"
+      - "lib/admin-permissions.ts"
+      - "lib/__tests__/admin-permissions.test.ts"
+      - "app/api/admin/advent/2026/issue/**"
+      - "app/admin/advent/2026/issue/**"
+      - "lib/repositories/advent-2026/**"
+      - "lib/__tests__/advent-2026.test.ts"
+      - "tests/advent-2026/**"
+      - "docs/RERAISE_ADVENT_2026.md"
+      - ".github/workflows/advent-2026-verification.yml"
+  push:
+    branches: [feat/reraise-advent-2026]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reraise
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: reraise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U reraise -d reraise"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_PROVIDER: postgres
+      DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      RERAISE_ADVENT_TEST_DATABASE_URL: postgres://reraise:test-only-password@localhost:5432/reraise
+      ADVENT_DISPOSABLE_DATABASE: "true"
+      NEXT_PUBLIC_APP_URL: https://preview.invalid
+      NEXT_PUBLIC_TELEGRAM_BOT_ID: "123456"
+      SESSION_SECRET: synthetic-advent-2026-ci-session-secret
+      RERAISE_WINTER_EDITION: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations to disposable PostgreSQL
+        run: npm run db:migrate
+      - name: Reapply migrations and verify Advent schema objects
+        run: |
+          npm run db:migrate
+          node --input-type=module <<'NODE'
+          import postgres from "postgres";
+          const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+          try {
+            const [tables] = await sql`
+              SELECT
+                to_regclass('public.advent_2026_admin_audit')::text AS audit,
+                to_regclass('public.advent_2026_claims')::text AS claims
+            `;
+            if (tables.audit !== "advent_2026_admin_audit" || tables.claims !== "advent_2026_claims") throw new Error("Advent tables are missing after the repeated migration run");
+            const constraints = await sql`
+              SELECT conname FROM pg_constraint
+              WHERE conrelid IN ('public.advent_2026_admin_audit'::regclass, 'public.advent_2026_claims'::regclass)
+              ORDER BY conname
+            `;
+            const expectedConstraints = [
+              "advent_2026_admin_audit_actor_id_players_id_fk",
+              "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_day_check",
+              "advent_2026_claims_estimated_cost_check",
+              "advent_2026_claims_pkey",
+              "advent_2026_claims_player_id_players_id_fk",
+              "advent_2026_claims_status_check",
+              "advent_2026_claims_used_by_players_id_fk",
+            ];
+            const actualConstraints = constraints.map(row => row.conname);
+            if (JSON.stringify(actualConstraints) !== JSON.stringify(expectedConstraints)) throw new Error(`Unexpected Advent constraints: ${actualConstraints.join(", ")}`);
+            const indexes = await sql`
+              SELECT indexname, indexdef FROM pg_indexes
+              WHERE schemaname = 'public' AND tablename IN ('advent_2026_admin_audit', 'advent_2026_claims')
+              ORDER BY indexname
+            `;
+            const actualIndexes = indexes.map(row => row.indexname);
+            const expectedIndexes = [
+              "advent_2026_admin_audit_created_idx",
+              "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_pkey",
+              "advent_2026_claims_player_day_key",
+              "advent_2026_claims_player_opened_idx",
+              "advent_2026_claims_redemption_code_key",
+            ];
+            if (JSON.stringify(actualIndexes) !== JSON.stringify(expectedIndexes)) throw new Error(`Unexpected Advent indexes: ${actualIndexes.join(", ")}`);
+            for (const name of ["advent_2026_claims_player_day_key", "advent_2026_claims_redemption_code_key"]) {
+              const index = indexes.find(row => row.indexname === name);
+              if (!index?.indexdef.includes("UNIQUE")) throw new Error(`Advent unique index missing: ${name}`);
+            }
+            console.log("PASS: repeat migration is a no-op; both Advent tables, all constraints and indexes are present");
+          } finally {
+            await sql.end();
+          }
+          NODE
+      - name: Focused campaign, authorization, and transaction tests
+        run: >-
+          npx vitest run
+          lib/__tests__/advent-2026.test.ts
+          app/api/admin/advent/2026/route.test.ts
+          app/api/admin/advent/2026/issue/route.test.ts
+          lib/__tests__/admin-permissions.test.ts
+          'app/api/advent/2026/doors/[day]/open/route.test.ts'
+          features/__tests__/advent-wrapped-navigation.test.ts
+          lib/repositories/advent-2026/__tests__/advent-2026.postgres.test.ts
+      - name: TypeScript, scoped lint, and production build
+        run: |
+          npx tsc --noEmit
+          npx eslint \
+            app/page.tsx app/admin/settings/page.tsx \
+            app/advent/2026 app/admin/advent/2026 \
+            app/admin/advent/2026/issue app/api/admin/advent/2026/issue \
+            app/api/advent/2026 app/api/admin/advent/2026 \
+            'app/api/advent/2026/doors/[day]/open/route.test.ts' \
+            'app/api/players/[id]/trophies/route.ts' 'app/players/[id]/page.tsx' \
+            components/advent config/advent-2026.ts features/advent-2026.ts \
+            features/advent-wrapped-navigation.ts features/__tests__/advent-wrapped-navigation.test.ts \
+            lib/advent-2026-time.ts lib/db/schema/advent2026.ts \
+            lib/repositories/advent-2026 lib/__tests__/advent-2026.test.ts \
+            lib/admin-permissions.ts lib/__tests__/admin-permissions.test.ts
+          npm run build
+      - name: Install Chromium for authenticated screenshots
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Seed synthetic preview accounts and campaign
+        run: |
+          node tools/player-experience-v3-preview/seed.mjs
+          node tests/advent-2026/prepare-preview.mjs
+      - name: Capture authenticated mobile and desktop routes
+        run: |
+          npm run dev -- --hostname 127.0.0.1 --port 4179 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4179/advent/2026 >/dev/null; then break; fi
+            sleep 1
+          done
+          node tests/advent-2026/capture.mjs
+      - name: Upload synthetic route screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: advent-2026-authenticated-preview
+          path: artifacts/advent-2026/*.png
+          if-no-files-found: warn

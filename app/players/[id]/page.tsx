@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { BackButton } from "@/components/ui/back-button";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -189,7 +190,7 @@ export default function PlayerProfilePage() {
   const [tournamentVisuals, setTournamentVisuals] = useState<Record<string, TournamentVisualConfig>>({});
   const [featuredKeys, setFeaturedKeys] = useState<string[]>([]);
   const [featuredDraft, setFeaturedDraft] = useState<string[]>([]);
-  const [trophySummary, setTrophySummary] = useState<{ totalVictories: number; trophies: Array<{ slug: string; image: string; name: string; type: string; count: number; earned: boolean }> } | null>(null);
+  const [trophySummary, setTrophySummary] = useState<{ totalVictories: number; trophies: Array<{ slug: string; image: string; name: string; type: string; count: number; earned: boolean }>; memorialAwards: Array<{ itemCode: string; title: string; description: string; imageUrl: string; receivedAt: string }> } | null>(null);
   const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
   const [featuredSaving, setFeaturedSaving] = useState(false);
   const [dealerCard, setDealerCard] = useState<PersonalDealerCardSummary | null>(null);
@@ -326,6 +327,7 @@ export default function PlayerProfilePage() {
   useEffect(() => {
     if (!playerId) return;
     let cancelled = false;
+    setTrophySummary(null);
     fetch(`/api/players/${playerId}/trophies`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Не удалось загрузить трофеи");
@@ -469,6 +471,7 @@ export default function PlayerProfilePage() {
   // explicit persisted showcase preference exists, expose the top three
   // earned formats as a read-only preview.
   const featuredTrophies = trophySummary?.trophies?.filter((trophy) => trophy.earned).slice(0, 3) ?? [];
+  const memorialAwards = trophySummary?.memorialAwards ?? [];
 
   async function saveFeaturedAchievements() {
     if (!player) return;
@@ -628,7 +631,7 @@ export default function PlayerProfilePage() {
             </div>
           ) : null}
 
-          {featuredAchievements.length > 0 || featuredTrophies.length > 0 ? (
+          {featuredAchievements.length > 0 || featuredTrophies.length > 0 || memorialAwards.length > 0 ? (
             <div data-testid="profile-featured-showcase" className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[.09] pt-3">
               {featuredAchievements.length > 0 ? (
                 <div role="group" aria-label="Избранные достижения" className={`min-w-0 ${featuredTrophies.length === 0 ? "col-span-2" : ""}`}>
@@ -643,6 +646,19 @@ export default function PlayerProfilePage() {
                   <p className={`${PROFILE_SURFACE.sectionEyebrow} mb-1.5`}>Трофеи</p>
                   <div className="flex items-center gap-1">
                     {featuredTrophies.slice(0, 3).map((trophy) => <TrophyMedal key={trophy.slug} image={trophy.image} name={trophy.name} earned size="compact" />)}
+                  </div>
+                </div>
+              ) : null}
+              {memorialAwards.length > 0 ? (
+                <div role="group" aria-label="Памятные награды клуба" data-testid="profile-memorial-awards" className="col-span-2 border-t border-white/[.09] pt-3">
+                  <p className={PROFILE_SURFACE.sectionEyebrow}>Памятные награды</p>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {memorialAwards.map((award) => (
+                      <div key={award.itemCode} className="flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[#d6bc70]/30 bg-[#d6bc70]/[.06] px-2.5 py-1.5">
+                        {award.imageUrl ? <Image src={award.imageUrl} alt="" width={28} height={28} unoptimized className="h-7 w-7 shrink-0 object-contain" /> : <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#d6bc70]/45 text-sm text-[#e2ca83]">✦</span>}
+                        <span className="min-w-0"><span className="block truncate text-xs font-medium text-[#eee2bc]">{award.title}</span><span className="block text-[10px] text-white/45">RERAISE 2026 · {new Date(award.receivedAt).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" })}</span></span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : null}

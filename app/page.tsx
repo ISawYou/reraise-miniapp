@@ -12,6 +12,7 @@ import { getHomeTournamentSnapshot } from "@/features/home";
 import { PromotionToast } from "@/components/promotion-toast";
 import { HomeQualification } from "@/components/qualifications/home-qualification";
 import { ClubActivityCard } from "@/components/club-activity-card";
+import { AdventHomePromo } from "@/components/advent/advent-calendar";
 import { CLUB_ADDRESS, CLUB_MAP_URL } from "@/config/club";
 import { AchievementVisual } from "@/components/achievements/achievement-visual";
 import { RatingIcon } from "@/components/icons/rating-icon";
@@ -1652,6 +1653,7 @@ export default function HomePage() {
 
         {checkedTelegram && !!player && !playerLoading && !playerError ? (
           <>
+            <AdventHomePromo />
             <section className="space-y-2.5">
               {homeDataLoading ? (
                 <div className="rounded-[24px] border border-white/10 bg-white/[0.05] p-4 text-sm text-white/40 animate-pulse">
