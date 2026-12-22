@@ -15,6 +15,8 @@ on:
       - "app/globals.css"
       - "components/advent/**"
       - "config/advent-2026.ts"
+      - "config/advent-2026-preset.ts"
+      - "public/advent/gifts/**"
       - "features/advent-2026.ts"
       - "features/advent-wrapped-navigation.ts"
       - "features/__tests__/advent-wrapped-navigation.test.ts"
@@ -32,6 +34,7 @@ on:
       - "lib/__tests__/advent-2026.test.ts"
       - "tests/advent-2026/**"
       - "docs/RERAISE_ADVENT_2026.md"
+      - "docs/ADVENT_2026_CAMPAIGN_PRESET.md"
       - ".github/workflows/advent-2026-verification.yml"
   push:
     branches: [feat/reraise-advent-2026]

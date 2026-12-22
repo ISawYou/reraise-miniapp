@@ -19,6 +19,10 @@ export async function PUT(request: NextRequest) {
   try {
     const actor = await assertServerActorRole(["admin"]);
     const body = await request.json() as { config?: unknown; action?: unknown };
+    if (body.action === "apply_preset") {
+      const config = await advent2026Repository.applyPreset(actor.id);
+      return NextResponse.json({ config }, { headers: { "Cache-Control": "no-store" } });
+    }
     const action = body.action === "enable" || body.action === "disable" || body.action === "publish_ready_days" ? body.action : "save_campaign";
     const submittedConfig = parseAdvent2026Config(body.config);
     if (!submittedConfig) return NextResponse.json({ error: "Проверьте заполнение дней календаря" }, { status: 400 });

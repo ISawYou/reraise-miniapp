@@ -201,4 +201,29 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(overview.audit[0]).toMatchObject({ actorId: admin, action: "disable", afterState: next });
     expect(overview.claims).toHaveLength(0);
   });
+
+  it("applies the ready preset without replacing published days or immutable claims", async () => {
+    const before = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
+    before.days[0] = { ...before.days[0], published: true, title: "Already published Wrapped" };
+    before.days[1] = { ...before.days[1], published: false, title: "Existing claimed door" };
+    await h.db.update(schema.appSettings).set({ value: before }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const [existingClaim] = await h.db.insert(schema.advent2026Claims).values({
+      playerId: p1,
+      day: 23,
+      rewardSnapshot: { day: 23, giftType: "free_tea", title: "Already issued tea", validUntil: "2027-01-21T00:00:00.000Z" },
+      redemptionCode: "RR26-IMMUTABLE1",
+      openedAt: new Date("2026-12-22T21:05:00Z"),
+    }).returning();
+
+    const applied = await repo.applyPreset(admin);
+    expect(applied.enabled).toBe(true);
+    expect(applied.days.find((day) => day.day === 22)).toEqual(before.days[0]);
+    expect(applied.days.find((day) => day.day === 23)).toEqual(before.days[1]);
+    expect(applied.days.find((day) => day.day === 24)).toMatchObject({ published: true, title: "Тёплый Pineapple Eve" });
+    const [claimAfter] = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, existingClaim.id));
+    expect(claimAfter).toEqual(existingClaim);
+    const audit = await h.db.select().from(schema.advent2026AdminAudit);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actorId: admin, action: "apply_campaign_preset", afterState: applied });
+  });
 });

@@ -5,6 +5,7 @@ import { and, desc, eq, gt, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { advent2026AdminAudit, advent2026Claims, appSettings, players, results, tournaments } from "@/lib/db/schema";
 import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
+import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026CalendarYearBoundsUtc, advent2026DoorStartUtc } from "@/lib/advent-2026-time";
 
 export class Advent2026UnavailableError extends Error {}
@@ -27,6 +28,33 @@ export class PostgresAdvent2026Repository {
       const before = safeConfig(row?.value);
       await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
       await tx.insert(advent2026AdminAudit).values({ actorId, action, beforeState: before, afterState: next });
+    }, { isolationLevel: "read committed" });
+  }
+
+  /**
+   * Apply the campaign atomically while preserving every day already
+   * published or referenced by an immutable player claim. Claims are never
+   * updated. claim() takes the same app_settings row lock, so it cannot race
+   * with this preserve check.
+   */
+  async applyPreset(actorId: string): Promise<Advent2026Config> {
+    return db.transaction(async (tx) => {
+      await tx.insert(appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: DEFAULT_ADVENT_2026_CONFIG }).onConflictDoNothing({ target: appSettings.key });
+      const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).for("update");
+      const before = safeConfig(row?.value);
+      const claimedDays = await tx.select({ day: advent2026Claims.day }).from(advent2026Claims).groupBy(advent2026Claims.day);
+      const claimed = new Set(claimedDays.map((item) => item.day));
+      const currentDays = new Map(before.days.map((day) => [day.day, day]));
+      const next: Advent2026Config = {
+        enabled: true,
+        days: ADVENT_2026_CAMPAIGN_PRESET.days.map((day) => {
+          const current = currentDays.get(day.day);
+          return current && (current.published || claimed.has(day.day)) ? current : day;
+        }),
+      };
+      await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
+      await tx.insert(advent2026AdminAudit).values({ actorId, action: "apply_campaign_preset", beforeState: before, afterState: next });
+      return next;
     }, { isolationLevel: "read committed" });
   }
 
@@ -89,7 +117,7 @@ export class PostgresAdvent2026Repository {
         itemCode: "reraise-2026-memorial",
         title: "Памятная награда RERAISE 2026",
         description: "Ваш год в клубе.",
-        imageUrl: "",
+        imageUrl: "/advent/gifts/memorial-trophy.svg",
         receivedAt: current.openedAt.toISOString(),
       }];
     }, { isolationLevel: "read committed" });
@@ -153,7 +181,7 @@ export class PostgresAdvent2026Repository {
         const [inserted] = await tx.insert(advent2026Claims).values({
           playerId, day,
           rewardSnapshot: {
-            day, title: "Сюрприз RERAISE",
+            day, title: "Тёплый сюрприз RERAISE", imageUrl: "/advent/gifts/digital-surprise.svg",
             description: "Спасибо, что был с клубом в этом году. Твой новогодний сюрприз — тёплое пожелание от команды RERAISE.",
             message: "Пусть новый год принесёт хорошие решения, сильные финальные столы и побольше поводов возвращаться в клуб.",
             contentType: "digital_surprise", giftType: "digital_surprise", giftId: `digital_surprise_${day}`,

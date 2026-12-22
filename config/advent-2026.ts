@@ -5,6 +5,7 @@ export type Advent2026DayNumber = (typeof ADVENT_2026_DAYS)[number];
 export const ADVENT_2026_GIFT_TYPES = [
   "free_tea", "free_coffee", "free_soft_drink", "bar_discount_10", "bar_discount_20", "bar_discount_30",
   "free_entry", "free_reentry", "free_addon", "stack_5000", "stack_10000",
+  "digital_surprise",
 ] as const;
 export type Advent2026GiftType = (typeof ADVENT_2026_GIFT_TYPES)[number];
 

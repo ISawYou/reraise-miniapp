@@ -7,13 +7,14 @@ import { BackButton } from "@/components/ui/back-button";
 import { getTelegramInitData } from "@/lib/telegram";
 import { resolveCurrentPlayer } from "@/lib/current-player";
 import { ADVENT_2026_DAYS, ADVENT_2026_GIFT_TYPES, DEFAULT_ADVENT_2026_CONFIG, type Advent2026Config, type Advent2026Day, type Advent2026DayNumber, type Advent2026Gift, type Advent2026GiftType } from "@/config/advent-2026";
+import { ADVENT_2026_CAMPAIGN_BUDGET_CAP, ADVENT_2026_DAILY_BUDGET_CAP, ADVENT_2026_PRESET_CATALOG } from "@/config/advent-2026-preset";
 import type { Player } from "@/types/domain";
 
 type ClaimRow = { id: string; playerId: string; playerName: string; day: number; rewardSnapshot: Record<string, unknown>; rewardGranted: boolean; redemptionCode: string | null; status: string; estimatedCost: number; usedAt: string | null; openedAt: string };
 type AuditRow = { action: string; actorId: string; createdAt: string; afterState: Advent2026Config };
 type OpenCount = { day: number; count: number };
 type CostRow = { day: number; status: string; giftType: string; count: number; estimatedCost: number };
-const giftLabels: Record<Advent2026GiftType, string> = { free_tea: "Бесплатный чай", free_coffee: "Бесплатный кофе", free_soft_drink: "Безалкогольный напиток", bar_discount_10: "Скидка 10% на бар", bar_discount_20: "Скидка 20% на бар", bar_discount_30: "Скидка 30% на бар", free_entry: "Бесплатный первоначальный вход", free_reentry: "Бесплатный re-entry", free_addon: "Бесплатный add-on", stack_5000: "+5 000 фишек к стеку", stack_10000: "+10 000 фишек к стеку" };
+const giftLabels: Record<Advent2026GiftType, string> = { free_tea: "Бесплатный чай", free_coffee: "Бесплатный кофе", free_soft_drink: "Безалкогольный напиток", bar_discount_10: "Скидка 10% на бар", bar_discount_20: "Скидка 20% на бар", bar_discount_30: "Скидка 30% на бар", free_entry: "Бесплатный первоначальный вход", free_reentry: "Бесплатный re-entry", free_addon: "Бесплатный add-on", stack_5000: "+5 000 фишек к стеку", stack_10000: "+10 000 фишек к стеку", digital_surprise: "Цифровой праздничный сюрприз" };
 
 async function adminRequest(method = "GET", body?: unknown) {
   const initData = await getTelegramInitData();
@@ -88,6 +89,24 @@ export default function AdminAdvent2026Page() {
     const gift: Advent2026Gift = { id: `gift_${crypto.randomUUID().slice(0, 8)}`, type, title: giftLabels[type], description: "", imageUrl: "", active: false, weight: 0, maxIssues: null, estimatedCost: 0, maxDiscount: null, validDays: 30, eventCode: "" };
     updateDay({ gifts: [...currentDay.gifts, gift] });
   };
+  const applyPreset = async () => {
+    if (!loaded || saving) return;
+    const accepted = window.confirm(`Применить подготовленный календарь на 22–30 декабря и включить кампанию?\n\nМаксимальный расчётный бюджет: ${ADVENT_2026_CAMPAIGN_BUDGET_CAP} ₽ (оценочные, пока не подтверждённые владельцем цены). Турнирные бонусы останутся выключенными. Уже опубликованные дни и все claims сохранятся.`);
+    if (!accepted) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const data = await adminRequest("PUT", { action: "apply_preset" });
+      setConfig(data.config);
+      const overview = await adminRequest();
+      setClaims(overview.claims ?? []);
+      setAudit(overview.audit ?? []);
+      setOpensByDay(overview.opensByDay ?? []);
+      setCosts(overview.costs ?? []);
+      setNotice("Готовый preset применён. Опубликованные дни и ранее выданные подарки сохранены; двери откроются по московскому расписанию.");
+      setLoaded(true);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось применить preset"); }
+    finally { setSaving(false); }
+  };
 
   if (loading) return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><p>Загружаем настройки адвента…</p></main>;
   if (!player || player.role !== "admin") return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/5 p-5"><h1 className="text-xl font-semibold">Нет доступа</h1><p className="mt-2 text-sm text-white/65">{error || "Управление календарём доступно администратору клуба."}</p><button className="mt-4 underline" onClick={() => void load()}>Повторить</button></div></main>;
@@ -111,6 +130,39 @@ export default function AdminAdvent2026Page() {
           <button disabled={!loaded || saving || config.enabled} onClick={() => void save("enable")} className="rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Включить кампанию</button>
           <button disabled={!loaded || saving || !config.enabled} onClick={() => void save("disable")} className="rounded-xl border border-white/15 px-4 py-2 text-sm disabled:opacity-40">Выключить кампанию</button>
           <button disabled={!loaded || saving || !config.days.some((day) => !day.published && day.title.trim() && (day.day === 22 || day.gifts.some((gift) => gift.active && gift.weight > 0)))} onClick={() => void save("publish_ready_days")} className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84] disabled:opacity-40">Опубликовать подготовленные дни по расписанию</button>
+        </div>
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-[#d6bc70]/30 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.12),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <p className="text-[10px] tracking-[.24em] text-[#d8c47e]">ГОТОВЫЙ PRESET • 22–30 ДЕКАБРЯ</p>
+            <h2 className="mt-2 text-lg font-semibold">Календарь заполнен заранее</h2>
+            <p className="mt-1 text-sm leading-6 text-white/65">Все девять дверей, описания и локальные изображения подготовлены. Подарок разыгрывается сервером один раз на игрока в день; повторное открытие возвращает тот же claim. При исчерпании лимитов автоматически выдаётся бесплатный цифровой сюрприз.</p>
+          </div>
+          <button type="button" disabled={!loaded || saving} onClick={() => void applyPreset()} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Утвердить и применить готовую кампанию</button>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Предел расходов</p><p className="mt-1 text-sm">до {ADVENT_2026_DAILY_BUDGET_CAP} ₽ в день</p><p className="mt-1 text-[11px] leading-5 text-white/50">8 дней подарков • максимум {ADVENT_2026_CAMPAIGN_BUDGET_CAP} ₽. Это расчётная себестоимость, не подтверждённые цены клуба. Перед нажатием владелец утверждает эти пределы.</p></div>
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Турнирные бонусы</p><p className="mt-1 text-sm">Сохранены выключенными</p><p className="mt-1 text-[11px] leading-5 text-white/50">Расписание подтверждено, но стартовые стеки, re-entry и add-on правила отсутствуют. ID и условия бонусов не привязаны; кампания не меняет турниры, рейтинг или Ledger.</p></div>
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Публикации и история</p><p className="mt-1 text-sm">Сохраняются существующие</p><p className="mt-1 text-[11px] leading-5 text-white/50">Одно подтверждённое действие включает preset. Уже опубликованные двери не заменяются; claims и выданные коды остаются неизменными. Изменение попадёт в аудит.</p></div>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {ADVENT_2026_PRESET_CATALOG.map((item) => <article key={item.type} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[.08] bg-black/20 p-3">
+            <Image src={item.imageUrl} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0 rounded-lg object-contain" />
+            <div className="min-w-0"><p className="text-xs font-semibold">{item.title}</p><p className="mt-1 line-clamp-3 text-[10px] leading-4 text-white/55">{item.conditions}</p><p className="mt-1 text-[9px] uppercase tracking-wider text-white/35">{item.weight > 0 ? `вес ${item.weight}` : "выключено / только после согласования"}</p></div>
+          </article>)}
+        </div>
+        <div className="mt-4 rounded-xl border border-white/[.08] bg-black/20 p-3">
+          <h3 className="text-xs font-semibold text-[#e1cc84]">Подтверждённое расписание клуба</h3>
+          <div className="mt-2 grid gap-x-4 gap-y-1 text-[10px] text-white/55 sm:grid-cols-2 lg:grid-cols-3">
+            <p>23 · 19:00 · CLASSIC · <code>63639482-f75a-4686-8d3d-d2edaf073ca6</code></p>
+            <p>24 · 19:00 · CRAZY PINEAPPLE · <code>e3aaa515-8fad-4cf8-8df6-3594ef878746</code></p>
+            <p>25 · 19:00 · CHRISTMAS BOSS BOUNTY · <code>d8b74b99-99b3-4b35-9b74-18ae7e4793cb</code></p>
+            <p>26 · 18:00 · RERAISE MAIN EVENT · <code>dea56456-e898-4d8e-9cfe-3abed72448f3</code></p>
+            <p>27 · 17:00 · WIN THE BUTTON · <code>4580fb07-685c-4289-89fb-a13ba0b96b0b</code></p>
+            <p>28–30 · отдельных турниров в опубликованном расписании нет</p>
+          </div>
         </div>
       </section>
 
