@@ -93,6 +93,16 @@ describe("isAdminRouteAllowedForOperator -- Poker Clock finish retry", () => {
   });
 });
 
+describe("isAdminRouteAllowedForOperator -- Advent gift handoff only", () => {
+  it("allows read and confirm for issued gifts, while denying campaign editing and other verbs", () => {
+    expect(isAdminRouteAllowedForOperator("GET", "/api/admin/advent/2026/issue")).toBe(true);
+    expect(isAdminRouteAllowedForOperator("POST", "/api/admin/advent/2026/issue")).toBe(true);
+    expect(isAdminRouteAllowedForOperator("PUT", "/api/admin/advent/2026")).toBe(false);
+    expect(isAdminRouteAllowedForOperator("GET", "/api/admin/advent/2026")).toBe(false);
+    expect(isAdminRouteAllowedForOperator("DELETE", "/api/admin/advent/2026/issue")).toBe(false);
+  });
+});
+
 // RELEASE A -- Admin Operations. Referral simplification: operator may
 // view the player list and edit ONLY referral_count via the narrow
 // count-only route; the generic bundled-action route (free-reentry

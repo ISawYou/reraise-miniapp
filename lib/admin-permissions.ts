@@ -40,6 +40,10 @@ function route(method: OperatorRoute["method"], path: string): OperatorRoute {
 }
 
 const OPERATOR_ALLOWED_ROUTES: OperatorRoute[] = [
+  // Advent: staff can only find and confirm an already-issued physical gift.
+  // Campaign editing and reporting remain Super-Admin-only.
+  route("GET", "/api/admin/advent/2026/issue"),
+  route("POST", "/api/admin/advent/2026/issue"),
   route("GET", "/api/admin/floor-control/shadow/staff/sessions"),
   route("GET", "/api/admin/floor-control/shadow/staff/sessions/:sessionId"),
   route("POST", "/api/admin/floor-control/shadow/staff/sessions/:sessionId/commands"),

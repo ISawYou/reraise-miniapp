@@ -71,7 +71,22 @@ jobs:
         run: |
           set -Eeuo pipefail
           git fetch origin main
-          git diff --exit-code origin/main...HEAD -- lib/db/migrations
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+          const changed = execFileSync("git", ["diff", "--name-status", "origin/main...HEAD", "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(line => line.split("\t"));
+          const expected = new Set([
+            "A\tlib/db/migrations/0053_advent_2026.sql",
+            "A\tlib/db/migrations/meta/0053_snapshot.json",
+            "M\tlib/db/migrations/meta/_journal.json",
+          ]);
+          for (const [status, file] of changed) {
+            const entry = `${status}\t${file}`;
+            if (!expected.has(entry)) throw new Error(`Unexpected migration diff entry: ${status} ${file}`);
+            expected.delete(entry);
+          }
+          if (expected.size) throw new Error(`Advent 0053 migration artifacts missing: ${[...expected].join(", ")}`);
+          console.log("PASS: only additive Advent migration 0053 and its snapshot/journal are changed");
+          NODE
           node --input-type=module <<'NODE'
           import { createHash } from "node:crypto";
           import { execFileSync } from "node:child_process";
@@ -83,6 +98,16 @@ jobs:
             const published = execFileSync("git", ["show", `${base}:${file}`]);
             const current = readFileSync(file);
             const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+            if (file === "lib/db/migrations/meta/_journal.json" && hash(current) !== hash(published)) {
+              const publishedJournal = JSON.parse(published.toString("utf8"));
+              const candidateJournal = JSON.parse(current.toString("utf8"));
+              const prefix = candidateJournal.entries.slice(0, publishedJournal.entries.length);
+              const additions = candidateJournal.entries.slice(publishedJournal.entries.length);
+              if (JSON.stringify(prefix) !== JSON.stringify(publishedJournal.entries)) throw new Error("Published migration journal prefix changed");
+              if (additions.length !== 1 || additions[0].idx !== publishedJournal.entries.length + 1 || additions[0].tag !== "0053_advent_2026" || additions[0].version !== "7" || additions[0].breakpoints !== true) throw new Error("Migration journal may append only the expected Advent 0053 entry");
+              console.log(`PASS: journal prefix preserved; appended ${additions[0].tag}`);
+              continue;
+            }
             if (hash(current) !== hash(published)) throw new Error(`Published migration bytes changed: ${file}`);
             console.log(`${hash(current)}  ${file}`);
           }

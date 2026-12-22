@@ -144,6 +144,18 @@ html[data-winter-concept="frost"] .winter-snowflake { color: rgba(203,238,240,.7
 html[data-winter-concept="frost"] .winter-divider span { background: linear-gradient(90deg,transparent,rgba(177,223,220,.58)); }
 html[data-winter-concept="frost"] .winter-divider svg { stroke: #c3e1d9; }
 
+.advent-page { isolation: isolate; }
+.advent-atmosphere { z-index: -1; background: radial-gradient(ellipse 75% 34% at 50% 0%,rgba(55,107,73,.24),transparent 75%),radial-gradient(ellipse 45% 28% at 100% 44%,rgba(176,143,65,.06),transparent 72%),linear-gradient(180deg,#07120d,#070908 80%); }
+.advent-door { background: radial-gradient(ellipse at 50% -12%,rgba(86,123,91,.18),transparent 62%),linear-gradient(145deg,#102219 0%,#09140e 55%,#080d0a 100%); box-shadow: inset 0 1px rgba(245,231,184,.07),0 12px 30px rgba(0,0,0,.24); }
+.advent-door-available.is-visible { animation: advent-door-glow 3.4s ease-in-out infinite alternate; }
+.advent-door-available::before { position:absolute; inset:0; border-radius:inherit; background:radial-gradient(ellipse at 50% 20%,rgba(221,195,112,.18),transparent 65%); content:""; pointer-events:none; }
+.advent-gift-overlay { animation: advent-overlay-in .22s ease-out both; }
+.advent-gift-card { animation: advent-gift-reveal .68s cubic-bezier(.16,.84,.25,1.08) both; }
+@keyframes advent-door-glow { from { box-shadow:inset 0 1px rgba(245,231,184,.08),0 10px 24px rgba(0,0,0,.22),0 0 8px rgba(210,186,101,.05); } to { box-shadow:inset 0 1px rgba(245,231,184,.16),0 14px 32px rgba(0,0,0,.32),0 0 26px rgba(210,186,101,.16); } }
+@keyframes advent-overlay-in { from { opacity:0; } to { opacity:1; } }
+@keyframes advent-gift-reveal { from { opacity:0; transform:translateY(22px) scale(.93); filter:blur(8px); } to { opacity:1; transform:translateY(0) scale(1); filter:blur(0); } }
+@media (prefers-reduced-motion: reduce) { .advent-door-available,.advent-gift-overlay,.advent-gift-card { animation:none !important; transition:none !important; } }
+
 @media (prefers-reduced-motion: reduce) {
   .winter-snowflake, .winter-bulb, .winter-bulb-halo { animation: none !important; transition: none !important; }
 }
