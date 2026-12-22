@@ -62,6 +62,7 @@ const { default: PlayerProfilePage } = await import("@/app/players/[id]/page");
 let container: HTMLDivElement;
 let root: Root;
 let teamBadgeResponse: { team: unknown };
+let wrappedCampaignAvailable = false;
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -69,6 +70,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   teamBadgeResponse = { team: null };
+  wrappedCampaignAvailable = false;
   mockFetchAdminJson.mockReset().mockResolvedValue(null);
   mocks.legacyPlayerRead.mockClear();
 
@@ -95,6 +97,9 @@ beforeEach(() => {
       }
       if (typeof url === "string" && url.includes("/featured-achievements")) {
         return { ok: true, json: async () => ({ keys: [] }) } as Response;
+      }
+      if (typeof url === "string" && url === "/api/settings") {
+        return { ok: true, json: async () => ({ wrapped_2026_available: wrappedCampaignAvailable }) } as Response;
       }
       if (typeof url === "string" && url === "/api/achievement-visuals") {
         return { ok: true, json: async () => ({ visuals: [] }) } as Response;
@@ -148,6 +153,8 @@ describe("Profile V2 composition", () => {
       ok: true,
       json: async () => url.endsWith("/profile-v2")
         ? { mode: own ? "own" : "public", profile }
+        : url === "/api/settings"
+          ? { wrapped_2026_available: wrappedCampaignAvailable }
         : url.endsWith("/trophies")
           ? { totalVictories: 0, trophies: [] }
           : { visuals: [] },
@@ -212,6 +219,29 @@ describe("Profile V2 composition", () => {
     });
   });
 
+  it("shows the Wrapped link only on the own profile while the campaign is available", async () => {
+    wrappedCampaignAvailable = true;
+    useReadModel(true);
+    await render();
+    expect(container.querySelector('[data-testid="profile-wrapped-2026-link"] a[href="/wrapped/2026"]')).not.toBeNull();
+
+    await act(async () => root.unmount());
+    container.innerHTML = "";
+    root = createRoot(container);
+    wrappedCampaignAvailable = false;
+    useReadModel(true);
+    await render();
+    expect(container.querySelector('[data-testid="profile-wrapped-2026-link"]')).toBeNull();
+
+    await act(async () => root.unmount());
+    container.innerHTML = "";
+    root = createRoot(container);
+    wrappedCampaignAvailable = true;
+    useReadModel(false);
+    await render();
+    expect(container.querySelector('[data-testid="profile-wrapped-2026-link"]')).toBeNull();
+  });
+
   it("hides a zero legacy balance", async () => {
     useReadModel(true, 0);
     await render();
@@ -224,7 +254,7 @@ describe("Profile V2 composition", () => {
     expect(container.textContent).toContain("Profile unavailable");
     expect(container.querySelector('[data-testid="profile-hero"]')).toBeNull();
     expect(mocks.legacyPlayerRead).not.toHaveBeenCalled();
-    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url).endsWith("/trophies") || String(url) === "/api/achievement-visuals")).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).endsWith("/profile-v2") || String(url).endsWith("/trophies") || String(url) === "/api/achievement-visuals" || String(url) === "/api/settings")).toBe(true);
   });
 
   it("keeps personal navigation, dealer work and upcoming registrations accessible", async () => {

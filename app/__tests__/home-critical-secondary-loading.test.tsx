@@ -158,6 +158,7 @@ describe("Home critical vs secondary loading", () => {
       "/api/players/p1/featured-achievements": 1,
       "/api/players/p1/trophies": 1,
       "/api/achievement-visuals": 1,
+      "/api/advent/2026": 1,
     });
   });
 

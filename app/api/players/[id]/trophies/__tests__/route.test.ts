@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   countVictories: vi.fn(),
   findVictories: vi.fn(),
   formatCounts: vi.fn(),
+  memorialAwards: vi.fn(),
 }));
 
 vi.mock("@/lib/repositories", () => ({
@@ -17,6 +18,9 @@ vi.mock("@/lib/repositories", () => ({
   },
 }));
 vi.mock("@/lib/canonical-player", () => ({ resolveCanonicalPlayer: m.resolvePlayer }));
+vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({
+  advent2026Repository: { getGrantedMemorialAwards: m.memorialAwards },
+}));
 
 const { GET } = await import("../route");
 
@@ -27,6 +31,7 @@ beforeEach(() => {
   m.countVictories.mockResolvedValue([]);
   m.findVictories.mockResolvedValue([]);
   m.formatCounts.mockResolvedValue([]);
+  m.memorialAwards.mockResolvedValue([]);
 });
 
 it("serves all format counters without transferring event histories", async () => {
