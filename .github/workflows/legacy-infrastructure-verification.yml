@@ -79,13 +79,17 @@ jobs:
             "A\tlib/db/migrations/meta/0053_snapshot.json",
             "M\tlib/db/migrations/meta/_journal.json",
           ]);
-          for (const [status, file] of changed) {
-            const entry = `${status}\t${file}`;
-            if (!expected.has(entry)) throw new Error(`Unexpected migration diff entry: ${status} ${file}`);
-            expected.delete(entry);
+          if (changed.length === 0) {
+            console.log("PASS: no migration files changed in this PR; published migration bytes are checked below");
+          } else {
+            for (const [status, file] of changed) {
+              const entry = `${status}\t${file}`;
+              if (!expected.has(entry)) throw new Error(`Unexpected migration diff entry: ${status} ${file}`);
+              expected.delete(entry);
+            }
+            if (expected.size) throw new Error(`Advent 0053 migration artifacts missing: ${[...expected].join(", ")}`);
+            console.log("PASS: only additive Advent migration 0053 and its snapshot/journal are changed");
           }
-          if (expected.size) throw new Error(`Advent 0053 migration artifacts missing: ${[...expected].join(", ")}`);
-          console.log("PASS: only additive Advent migration 0053 and its snapshot/journal are changed");
           NODE
           node --input-type=module <<'NODE'
           import { createHash } from "node:crypto";
