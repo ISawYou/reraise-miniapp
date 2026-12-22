@@ -39,7 +39,11 @@ describe("adaptive Wrapped story catalogue", () => {
     expect(stories.map((story) => story.id)).toContain("club");
     expect(stories.map((story) => story.id)).toContain("achievements");
     expect(stories.length).toBeLessThanOrEqual(15);
-    expect(stories.find((story) => story.id === "club")?.body).not.toMatch(/перцентиль|группа:|равные делят/i);
+    expect(stories.find((story) => story.id === "club")).toMatchObject({
+      title: "По победам",
+      body: "Твой результат — 72-й перцентиль среди 11 игроков с 5+ турнирами. Равные результаты делят место.",
+    });
+    expect(stories.find((story) => story.id === "club")?.body).not.toContain("чаще большинства");
     expect(stories.find((story) => story.id === "formats")?.title).toBe("Ты попробовал 2 формата");
   });
 
