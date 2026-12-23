@@ -75,6 +75,16 @@ try {
     }));
     if (bottomBounds.some((box) => box.bottom > height - 4 || box.left < 0 || box.right > width)) throw new Error(`${width}px: final actions are not fully reachable at the end of the content: ${JSON.stringify(bottomBounds)}`);
     await page.screenshot({ path: `${out}/outro-${width}.png`, fullPage: false });
+    if (width === 320) {
+      await page.locator(".wrapped-final-main h2").evaluate((element) => { element.textContent = "Александр Константинопольский с очень длинным именем"; });
+      const nameBounds = await page.locator(".wrapped-final-main h2").evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const parent = element.parentElement.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, parentLeft: parent.left, parentRight: parent.right, pageWidth: document.documentElement.scrollWidth };
+      });
+      if (nameBounds.left < nameBounds.parentLeft || nameBounds.right > nameBounds.parentRight + 1 || nameBounds.pageWidth > width) throw new Error(`320px: long player name escapes the final card: ${JSON.stringify(nameBounds)}`);
+      await page.screenshot({ path: `${out}/outro-long-name-320.png`, fullPage: false });
+    }
 
     const storyCount = await progress.count();
     for (let slide = 0; slide < storyCount; slide += 1) {
@@ -112,6 +122,28 @@ try {
       }
       if ([320, 390, 1440].includes(width)) await page.screenshot({ path: `${out}/story-${width}-${slide + 1}.png`, fullPage: false });
     }
+    if (width === 320) {
+      await progress.nth(1).click();
+      await page.waitForFunction(() => document.querySelectorAll(".wrapped-progress button")[1]?.getAttribute("aria-current") === "step");
+      const longTournament = await page.evaluate(() => {
+        const title = document.querySelector(".wrapped-title");
+        const tournament = document.querySelector(".wrapped-first-copy strong");
+        if (title) title.textContent = "Первая глава за столом в длинном новогоднем турнире";
+        if (tournament) tournament.textContent = "Новогодний турнир с очень длинным названием для проверки карточки";
+        const content = document.querySelector(".wrapped-content");
+        const story = document.querySelector(".wrapped-story");
+        const titleRect = title?.getBoundingClientRect();
+        const cardRect = tournament?.getBoundingClientRect();
+        return {
+          pageWidth: document.documentElement.scrollWidth,
+          contentRight: content?.getBoundingClientRect().right ?? 0,
+          titleRight: titleRect?.right ?? 0,
+          cardRight: cardRect?.right ?? 0,
+        };
+      });
+      if (longTournament.pageWidth > width || longTournament.titleRight > longTournament.contentRight + 1 || longTournament.cardRight > width) throw new Error(`320px: long tournament title overflows its story/card: ${JSON.stringify(longTournament)}`);
+      await page.screenshot({ path: `${out}/long-tournament-title-320.png`, fullPage: false });
+    }
     await context.close();
   }
 
@@ -133,6 +165,23 @@ try {
     }
     if (await page.evaluate(() => document.documentElement.scrollWidth) > 360) throw new Error(`${profile}: horizontal overflow on mobile`);
     await page.screenshot({ path: `${out}/profile-${profile}.png`, fullPage: false });
+    if (profile === "demo-collector") {
+      const labels = await page.locator(".wrapped-progress button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
+      const achievementsSlide = labels.findIndex((label) => /ТВОИ ДОСТИЖЕНИЯ/i.test(label));
+      if (achievementsSlide < 0) throw new Error("demo-collector: achievements story is missing");
+      await page.locator(".wrapped-progress button").nth(achievementsSlide).click();
+      const expand = page.locator(".wrapped-expand");
+      await expand.first().waitFor();
+      await expand.first().click();
+      const expanded = await page.locator(".wrapped-achievement-card").evaluateAll((cards) => cards.map((card) => {
+        const rect = card.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width };
+      }));
+      if (expanded.length < 8 || expanded.some((box) => box.left < 0 || box.right > 360) || await page.evaluate(() => document.documentElement.scrollWidth > 360)) {
+        throw new Error(`expanded achievements overflow or lost cards: ${JSON.stringify(expanded)}`);
+      }
+      await page.screenshot({ path: `${out}/expanded-achievements-360.png`, fullPage: false });
+    }
     await context.close();
   }
 } finally {
