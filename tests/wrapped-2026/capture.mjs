@@ -13,6 +13,18 @@ try {
     page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
     await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=demo-ace`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.getByLabel("Синтетический профиль").waitFor({ timeout: 30000 });
+    const initialLayers = await page.evaluate(() => ({
+      lights: document.querySelectorAll(".wrapped-light").length,
+      brands: document.querySelectorAll(".wrapped-brand").length,
+      introArt: document.querySelectorAll(".wrapped-intro-art").length,
+      metricOrbits: document.querySelectorAll(".wrapped-metric-orbit").length,
+      welcomeArt: document.querySelectorAll(".wrapped-welcome-art").length,
+      afterContent: getComputedStyle(document.querySelector(".wrapped-story"), "::after").content,
+    }));
+    if (initialLayers.lights || initialLayers.brands || initialLayers.introArt || initialLayers.metricOrbits || initialLayers.welcomeArt || initialLayers.afterContent !== "none") {
+      throw new Error(`${width}px: overlapping shared decoration remains: ${JSON.stringify(initialLayers)}`);
+    }
+    await page.screenshot({ path: `${out}/intro-${width}.png`, fullPage: false });
     await page.getByRole("button", { name: /НОВЫЕ СТОЛЫ/ }).click();
     await page.getByRole("heading", { name: "Ты попробовал 7 форматов" }).waitFor();
     const geometry = await page.locator(".wrapped-format-tile").evaluateAll((cards) => cards.map((card) => {
@@ -38,6 +50,30 @@ try {
     });
     if (!awardBounds.inside) throw new Error(`${width}px: recognition card is clipped or too small: ${JSON.stringify(awardBounds)}`);
     await page.screenshot({ path: `${out}/recognition-${width}.png`, fullPage: false });
+
+    const progress = page.locator(".wrapped-progress button");
+    await progress.last().click();
+    const actions = page.locator(".wrapped-card-actions button");
+    await actions.first().waitFor();
+    if (await actions.count() !== 2 || await page.locator(".wrapped-hint").count() !== 0) throw new Error(`${width}px: final screen has missing actions or a duplicate bottom hint`);
+    const finalGeometry = await actions.evaluateAll((buttons) => {
+      const boxes = buttons.map((button) => {
+        const rect = button.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+      });
+      return { boxes, scrollHeight: document.querySelector(".wrapped-content")?.scrollHeight ?? 0, viewportHeight: innerHeight, viewportWidth: innerWidth };
+    });
+    if (finalGeometry.boxes.some((box) => box.width < 120 || box.height < 44 || box.left < 0 || box.right > width)) throw new Error(`${width}px: final action is clipped or too small: ${JSON.stringify(finalGeometry)}`);
+    const [share, replay] = finalGeometry.boxes;
+    if (share && replay && share.top < replay.bottom && replay.top < share.bottom) throw new Error(`${width}px: final actions overlap: ${JSON.stringify(finalGeometry)}`);
+    await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await page.waitForTimeout(80);
+    const bottomBounds = await actions.evaluateAll((buttons) => buttons.map((button) => {
+      const rect = button.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    }));
+    if (bottomBounds.some((box) => box.bottom > innerHeight - 4 || box.left < 0 || box.right > innerWidth)) throw new Error(`${width}px: final actions are not fully reachable at the end of the content: ${JSON.stringify(bottomBounds)}`);
+    await page.screenshot({ path: `${out}/outro-${width}.png`, fullPage: false });
     await context.close();
   }
 
