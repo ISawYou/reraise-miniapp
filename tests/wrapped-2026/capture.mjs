@@ -14,6 +14,11 @@ try {
     page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
     await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=demo-ace`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.getByLabel("Синтетический профиль").waitFor({ timeout: 30000 });
+    await page.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((portal) => portal.remove()));
+    await page.waitForFunction(() => {
+      const title = document.querySelector(".wrapped-title");
+      return title && Number(getComputedStyle(title).opacity) >= .99;
+    });
     const initialLayers = await page.evaluate(() => ({
       lights: document.querySelectorAll(".wrapped-light").length,
       brands: document.querySelectorAll(".wrapped-brand").length,
@@ -28,6 +33,7 @@ try {
     await page.screenshot({ path: `${out}/intro-${width}.png`, fullPage: false });
     await page.getByRole("button", { name: /НОВЫЕ СТОЛЫ/ }).click();
     await page.getByRole("heading", { name: "Ты попробовал 7 форматов" }).waitFor();
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-title")).opacity) >= .99);
     const geometry = await page.locator(".wrapped-format-tile").evaluateAll((cards) => cards.map((card) => {
       const tile = card.getBoundingClientRect();
       const artElement = card.querySelector(".wrapped-format-artwork");
@@ -43,6 +49,7 @@ try {
     await page.screenshot({ path: `${out}/formats-${width}.png`, fullPage: false });
     await page.getByRole("button", { name: /ТВОЁ ДОСТИЖЕНИЕ ГОДА/ }).click();
     await page.getByRole("heading", { name: "В числе лучших" }).waitFor();
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-title")).opacity) >= .99);
     const award = await page.locator(".wrapped-story").innerText();
     if (!award.includes("В числе лучших") || !award.includes("ТОП-5") || !award.includes("побед за год") || award.includes("перцентиль")) throw new Error(`${width}px: award story is missing clear source-backed recognition`);
     const awardBounds = await page.locator(".wrapped-recognition-card").evaluate((card) => {
@@ -56,6 +63,7 @@ try {
     await progress.last().click();
     const actions = page.locator(".wrapped-card-actions button");
     await actions.first().waitFor();
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-card-actions")).opacity) >= .99);
     if (await actions.count() !== 2 || await page.locator(".wrapped-hint").count() !== 0) throw new Error(`${width}px: final screen has missing actions or a duplicate bottom hint`);
     const finalGeometry = await actions.evaluateAll((buttons) => {
       const boxes = buttons.map((button) => {
@@ -90,6 +98,7 @@ try {
     for (let slide = 0; slide < storyCount; slide += 1) {
       await progress.nth(slide).click();
       await page.waitForFunction((position) => document.querySelectorAll(".wrapped-progress button")[position]?.getAttribute("aria-current") === "step", slide);
+      await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-title")).opacity) >= .99);
       await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = 0; });
       const slideGeometry = await page.evaluate(() => {
         const story = document.querySelector(".wrapped-story");
@@ -158,6 +167,8 @@ try {
     page.on("pageerror", (error) => errors.push(`${profile}: ${error.message}`));
     await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=${profile}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.getByLabel("Синтетический профиль").waitFor({ timeout: 30000 });
+    await page.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((portal) => portal.remove()));
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-title")).opacity) >= .99);
     if (profile === "demo-tie" || profile === "demo-winner") {
       await page.getByRole("button", { name: /ТВОЁ ДОСТИЖЕНИЕ ГОДА/ }).click();
       const card = page.locator(".wrapped-recognition-card");
