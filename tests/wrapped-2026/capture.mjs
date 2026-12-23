@@ -75,6 +75,43 @@ try {
     }));
     if (bottomBounds.some((box) => box.bottom > height - 4 || box.left < 0 || box.right > width)) throw new Error(`${width}px: final actions are not fully reachable at the end of the content: ${JSON.stringify(bottomBounds)}`);
     await page.screenshot({ path: `${out}/outro-${width}.png`, fullPage: false });
+
+    const storyCount = await progress.count();
+    for (let slide = 0; slide < storyCount; slide += 1) {
+      await progress.nth(slide).click();
+      await page.waitForFunction((position) => document.querySelectorAll(".wrapped-progress button")[position]?.getAttribute("aria-current") === "step", slide);
+      await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = 0; });
+      const slideGeometry = await page.evaluate(() => {
+        const story = document.querySelector(".wrapped-story");
+        const content = document.querySelector(".wrapped-content");
+        const title = document.querySelector(".wrapped-title");
+        const hint = document.querySelector(".wrapped-hint");
+        const c = content?.getBoundingClientRect();
+        const t = title?.getBoundingClientRect();
+        const h = hint?.getBoundingClientRect();
+        return {
+          id: story?.className,
+          content: c && { left: c.left, right: c.right },
+          title: t && { left: t.left, right: t.right },
+          hint: h && { top: h.top, bottom: h.bottom },
+          width: innerWidth,
+          pageWidth: document.documentElement.scrollWidth,
+          contentWidth: content?.clientWidth ?? 0,
+          contentScrollWidth: content?.scrollWidth ?? 0,
+          decorations: document.querySelectorAll(".wrapped-light,.wrapped-brand,.wrapped-intro-art,.wrapped-metric-orbit,.wrapped-welcome-art").length,
+          afterContent: story ? getComputedStyle(story, "::after").content : "missing",
+        };
+      });
+      if (!slideGeometry.content || !slideGeometry.title || slideGeometry.pageWidth > width || slideGeometry.contentScrollWidth > slideGeometry.contentWidth + 1 ||
+          slideGeometry.title.left < slideGeometry.content.left - 1 || slideGeometry.title.right > slideGeometry.content.right + 1 ||
+          slideGeometry.decorations || slideGeometry.afterContent !== "none") {
+        throw new Error(`${width}px slide ${slide + 1}/${storyCount} has clipped content or decorative overlap: ${JSON.stringify(slideGeometry)}`);
+      }
+      if (slideGeometry.hint && slideGeometry.hint.top < slideGeometry.title.right && slideGeometry.hint.bottom > slideGeometry.title.top) {
+        throw new Error(`${width}px slide ${slide + 1}/${storyCount} overlaps its navigation hint`);
+      }
+      if ([320, 390, 1440].includes(width)) await page.screenshot({ path: `${out}/story-${width}-${slide + 1}.png`, fullPage: false });
+    }
     await context.close();
   }
 
