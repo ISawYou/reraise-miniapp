@@ -38,7 +38,7 @@ it("shows the daily first-entry prompt and keeps the home calendar card after di
   await act(async () => root.render(<AdventHomePromo playerId="synthetic-player" />));
   expect(element.querySelector('[role="dialog"]')?.textContent).toContain("Дверь 22 ждёт тебя");
   expect(element.querySelector('a[href="/advent/2026"]')?.textContent).toContain("1 доступно");
-  expect(element.querySelector('a[href="/wrapped/2026"]')?.textContent).toContain("Твой год за столами");
+  expect(element.querySelector('a[href="/wrapped/2026"]')).toBeNull();
   await act(async () => Array.from(element.querySelectorAll("button")).find((button) => button.textContent === "Позже сегодня")!.click());
   expect(element.querySelector('[role="dialog"]')).toBeNull();
   expect(window.localStorage.getItem("reraise.advent.prompt.synthetic-player.2026-12-22")).toBe("dismissed");

@@ -4,23 +4,24 @@ import { chromium } from "playwright";
 
 const baseUrl = process.env.PREVIEW_BASE_URL || "http://127.0.0.1:4179";
 const adminId = "00000000-0000-4000-8000-000000000804";
+const firstEntryPlayerId = "00000000-0000-4000-8000-000000000801";
 const secret = process.env.SESSION_SECRET;
 if (!secret) throw new Error("SESSION_SECRET is required");
-const token = `${adminId}.${createHmac("sha256", secret).update(adminId).digest("hex")}`;
+const sessionCookie = (playerId) => ({ name: "reraise_session", value: `${playerId}.${createHmac("sha256", secret).update(playerId).digest("hex")}`, url: baseUrl, httpOnly: true, sameSite: "Lax" });
 const out = process.env.SCREENSHOT_DIR || "artifacts/advent-2026";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const errors = [];
 for (const width of [360, 390, 430, 1440]) {
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
-  await context.addCookies([{ name: "reraise_session", value: token, url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
   for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026?previewAt=2026-12-24T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
+    await context.addCookies([sessionCookie(name === "home" ? firstEntryPlayerId : adminId)]);
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
     else if (name === "home") await page.getByRole("dialog", { name: "Твой новогодний календарь уже здесь" }).waitFor({ timeout: 45000 });
-    else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "RERAISE ADVENT 2026" }).waitFor({ timeout: 45000 });
+    else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "Адвент РЕРЕЙЗ · 2026" }).waitFor({ timeout: 45000 });
     if (name === "profile") await page.getByTestId("profile-memorial-awards").waitFor({ timeout: 45000 });
     const metrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -31,14 +32,22 @@ for (const width of [360, 390, 430, 1440]) {
     if (metrics.scrollWidth > width) errors.push(`${name}/${width}px horizontal overflow (${metrics.scrollWidth}px)`);
     const text = metrics.bodyText.toLocaleUpperCase("ru-RU");
     if (name === "calendar" && !text.includes("АДВЕНТ")) errors.push(`Calendar route did not render at ${width}px`);
-    if (name === "home" && !text.includes("RERAISE ADVENT 2026")) errors.push(`Home calendar card did not render at ${width}px`);
-    if (name === "admin" && !text.includes("RERAISE ADVENT")) errors.push(`Admin route did not render at ${width}px`);
+    if (name === "calendar" && (!text.includes("ИТОГИ ГОДА 2026") || text.includes("RERAISE WRAPPED 2026"))) errors.push(`Day 22 summary title was not localized at ${width}px`);
+    if (name === "calendar") {
+      await page.getByRole("button", { name: /22 декабря · Итоги года 2026/ }).click();
+      await page.getByRole("heading", { name: "Итоги года 2026" }).waitFor({ timeout: 15000 });
+      await page.getByRole("link", { name: "Посмотреть итоги года" }).waitFor({ timeout: 15000 });
+      await page.screenshot({ path: `${out}/day-22-${width}.png`, fullPage: false });
+      await page.getByRole("button", { name: "Закрыть подарок" }).click();
+    }
+    if (name === "home" && !text.includes("АДВЕНТ РЕРЕЙЗ · 2026")) errors.push(`Home calendar card did not render at ${width}px`);
+    if (name === "admin" && !text.includes("АДВЕНТ РЕРЕЙЗ")) errors.push(`Admin route did not render at ${width}px`);
     if (name === "admin") {
       await page.getByText("Календарь заполнен заранее").waitFor({ timeout: 15000 });
       if (width === 360) {
         page.once("dialog", (dialog) => dialog.accept());
         await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
-        await page.getByRole("status").filter({ hasText: "Готовый preset применён" }).waitFor({ timeout: 15000 });
+        await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
       }
     }
     if (name === "issue") {

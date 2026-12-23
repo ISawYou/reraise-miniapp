@@ -42,22 +42,40 @@ describe("annual statistics", () => {
     expect(stats.mostActiveMonth?.name).toBe("январе");
   });
 
-  it("uses midpoint ties against a named five-tournament group that excludes the player", () => {
+  it("recognizes a verified solo leader by actual wins", () => {
     const rows: AnnualResult[] = [];
     for (let player = 0; player < 12; player += 1) {
-      for (let tournament = 1; tournament <= 5; tournament += 1) rows.push(result(`p${player}`, tournament, player < 2 ? 1 : player === 2 ? 2 : 5));
+      for (let tournament = 1; tournament <= 5; tournament += 1) rows.push(result(`p${player}`, tournament, player === 0 && tournament <= 3 ? 1 : 5));
     }
     const stats = buildAnnualStatistics("p0", rows, [], undefined, identity);
-    const wins = stats.comparisons.find((item) => item.key === "wins");
-    expect(wins?.detail).toBe("перцентиль 95% среди игроков с 5+ турнирами (группа: 11; равные делят место)");
-    expect(stats.comparisons.some((item) => item.key === "ratingPoints")).toBe(false);
+    expect(stats.recognition).toMatchObject({ metric: "wins", title: "Настоящий чемпион", value: "№1", rank: 1, tiedPlayers: 1, count: 3 });
+    expect(stats.recognition?.body).toBe("Единоличное первое место: 3 победы за год.");
+    expect(stats.recognition?.body).not.toContain("перцентиль");
     expect(stats.finalTables).toBeNull();
     expect(stats.knockouts).toBeNull();
   });
 
-  it("does not show comparisons when the comparison pool is too small", () => {
-    const rows = Array.from({ length: 5 }, (_, i) => result("p", i + 1, 1));
-    expect(buildAnnualStatistics("p", rows, []).comparisons).toEqual([]);
+  it("explains equal results without calling a shared leader the sole champion", () => {
+    const rows: AnnualResult[] = [];
+    for (let player = 0; player < 12; player += 1) {
+      for (let tournament = 1; tournament <= 5; tournament += 1) rows.push(result(`p${player}`, tournament, player < 2 && tournament <= 4 ? 1 : 5));
+    }
+    const stats = buildAnnualStatistics("p0", rows, [], undefined, identity);
+    expect(stats.recognition).toMatchObject({ title: "В числе лидеров", value: "ТОП-5", rank: 1, tiedPlayers: 2, count: 4 });
+    expect(stats.recognition?.body).toBe("Делишь первое место: 4 победы за год. Вместе с тобой — ещё одним игроком.");
+  });
+
+  it("omits recognition for small history, small cohorts, and indistinct records", () => {
+    const smallPlayer = [result("p", 1, 1), result("p", 2, 1), result("p", 3, 1), result("p", 4, 1)];
+    expect(buildAnnualStatistics("p", smallPlayer, []).recognition).toBeNull();
+    const smallCohort = Array.from({ length: 5 }, (_, i) => result("p", i + 1, 1));
+    expect(buildAnnualStatistics("p", smallCohort, []).recognition).toBeNull();
+
+    const rows: AnnualResult[] = [];
+    for (let player = 0; player < 12; player += 1) {
+      for (let tournament = 1; tournament <= 15; tournament += 1) rows.push(result(`p${player}`, tournament, 4));
+    }
+    expect(buildAnnualStatistics("p0", rows, []).recognition).toBeNull();
   });
 
   it("keeps achievement completion timestamps as supplied", () => {

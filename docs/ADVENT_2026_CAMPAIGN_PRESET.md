@@ -1,4 +1,4 @@
-# RERAISE Advent 2026 campaign preset
+# Адвент РЕРЕЙЗ 2026: готовая конфигурация
 
 This document records the owner-reviewable campaign bundled into the Advent admin page. Deploying the code does not change the live campaign. An admin must deliberately approve and apply the preset in `/admin/advent/2026`.
 
@@ -8,7 +8,7 @@ The nine doors are scheduled for 22–30 December 2026 and use the existing Euro
 
 | Date | Prepared content | Confirmed club schedule |
 |---|---|---|
-| 22 | Personal Wrapped 2026 | 19:00 FREE-ROLL, `ad621c49-ee9a-4cae-ad96-0c48d14d9bf4` |
+| 22 | Итоги года 2026 | 19:00 FREE-ROLL, `ad621c49-ee9a-4cae-ad96-0c48d14d9bf4` |
 | 23 | Classic holiday gift | 19:00 CLASSIC, `63639482-f75a-4686-8d3d-d2edaf073ca6` |
 | 24 | Crazy Pineapple gift | 19:00 CRAZY PINEAPPLE, `e3aaa515-8fad-4cf8-8df6-3594ef878746` |
 | 25 | Christmas Boss Bounty gift | 19:00 CHRISTMAS BOSS BOUNTY, `d8b74b99-99b3-4b35-9b74-18ae7e4793cb` |
@@ -37,7 +37,7 @@ The weights sum to 100. At most six material rewards can be issued on a date bec
 
 ## Artwork catalog
 
-All illustrations are original local SVG artwork in the emerald-and-gold RERAISE theme and fit within square `object-contain` cards:
+All illustrations are original local SVG artwork in the emerald-and-gold РЕРЕЙЗ theme and fit within square `object-contain` cards:
 
 - 5,000 and 10,000 chip rewards;
 - first entry, re-entry and add-on;

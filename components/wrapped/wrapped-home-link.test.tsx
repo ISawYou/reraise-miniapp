@@ -22,7 +22,8 @@ afterEach(async () => {
 it("shows a Home Wrapped link when the public feature flag is available", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ wrapped_2026_available: true })));
   await act(async () => root.render(<WrappedHomeLink />));
-  expect(element.querySelector('a[href="/wrapped/2026"]')?.textContent).toContain("Твой год за столами");
+  expect(element.querySelector('a[href="/wrapped/2026"]')?.textContent).toContain("Твои итоги 2026");
+  expect(element.querySelector('a[href="/wrapped/2026"]')?.textContent).toContain("Посмотреть итоги года");
 });
 
 it("keeps the Wrapped link hidden when the public feature flag is off", async () => {

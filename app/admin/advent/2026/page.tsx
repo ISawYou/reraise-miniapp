@@ -65,6 +65,8 @@ export default function AdminAdvent2026Page() {
 
   useEffect(() => { void load(); }, [load]);
   const currentDay = useMemo(() => config.days.find((item) => item.day === selected) ?? config.days[0], [config.days, selected]);
+  const displayDayTitle = currentDay.day === 22 ? "Итоги года 2026" : currentDay.title;
+  const displayDayDescription = currentDay.day === 22 ? "Персональные итоги года: турниры, достижения и яркие моменты в РЕРЕЙЗ." : currentDay.description;
   const updateDay = (patch: Partial<Advent2026Day>) => setConfig((old) => ({ ...old, days: old.days.map((item) => item.day === selected ? { ...item, ...patch } : item) }));
   const save = async (action: "save" | "publish" | "unpublish" | "enable" | "disable" | "publish_ready_days") => {
     if (!loaded || saving) return;
@@ -102,9 +104,9 @@ export default function AdminAdvent2026Page() {
       setAudit(overview.audit ?? []);
       setOpensByDay(overview.opensByDay ?? []);
       setCosts(overview.costs ?? []);
-      setNotice("Готовый preset применён. Опубликованные дни и ранее выданные подарки сохранены; двери откроются по московскому расписанию.");
+      setNotice("Подготовленная кампания применена. Опубликованные дни и ранее выданные подарки сохранены; двери откроются по московскому расписанию.");
       setLoaded(true);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось применить preset"); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось применить подготовленную кампанию"); }
     finally { setSaving(false); }
   };
 
@@ -115,7 +117,7 @@ export default function AdminAdvent2026Page() {
     <div className="mx-auto max-w-5xl">
       <BackButton />
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-[10px] tracking-[.28em] text-[#cbb46f]">УПРАВЛЕНИЕ КАМПАНИЕЙ</p><h1 className="mt-2 text-2xl font-semibold">RERAISE ADVENT 2026</h1><p className="mt-1 text-sm text-white/55">22–30 декабря • Europe/Moscow</p></div>
+        <div><p className="text-[10px] tracking-[.28em] text-[#cbb46f]">УПРАВЛЕНИЕ КАМПАНИЕЙ</p><h1 className="mt-2 text-2xl font-semibold">Адвент РЕРЕЙЗ · 2026</h1><p className="mt-1 text-sm text-white/55">22–30 декабря • Europe/Moscow</p></div>
         <div className="flex flex-wrap gap-2"><Link href="/admin/advent/2026/issue" className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84]">Выдача подарков →</Link><Link href="/advent/2026" className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84]">Открыть preview →</Link></div>
       </header>
       {error ? <div role="alert" className="mt-4 rounded-xl border border-red-300/25 bg-red-950/25 p-3 text-sm text-red-100">{error}<button className="ml-3 underline" onClick={() => void load()}>Повторить</button></div> : null}
@@ -136,7 +138,7 @@ export default function AdminAdvent2026Page() {
       <section className="mt-4 rounded-2xl border border-[#d6bc70]/30 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.12),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <p className="text-[10px] tracking-[.24em] text-[#d8c47e]">ГОТОВЫЙ PRESET • 22–30 ДЕКАБРЯ</p>
+            <p className="text-[10px] tracking-[.24em] text-[#d8c47e]">ГОТОВАЯ КОНФИГУРАЦИЯ · 22–30 ДЕКАБРЯ</p>
             <h2 className="mt-2 text-lg font-semibold">Календарь заполнен заранее</h2>
             <p className="mt-1 text-sm leading-6 text-white/65">Все девять дверей, описания и локальные изображения подготовлены. Подарок разыгрывается сервером один раз на игрока в день; повторное открытие возвращает тот же claim. При исчерпании лимитов автоматически выдаётся бесплатный цифровой сюрприз.</p>
           </div>
@@ -145,7 +147,7 @@ export default function AdminAdvent2026Page() {
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Предел расходов</p><p className="mt-1 text-sm">до {ADVENT_2026_DAILY_BUDGET_CAP} ₽ в день</p><p className="mt-1 text-[11px] leading-5 text-white/50">8 дней подарков • максимум {ADVENT_2026_CAMPAIGN_BUDGET_CAP} ₽. Это расчётная себестоимость, не подтверждённые цены клуба. Перед нажатием владелец утверждает эти пределы.</p></div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Турнирные бонусы</p><p className="mt-1 text-sm">Сохранены выключенными</p><p className="mt-1 text-[11px] leading-5 text-white/50">Расписание подтверждено, но стартовые стеки, re-entry и add-on правила отсутствуют. ID и условия бонусов не привязаны; кампания не меняет турниры, рейтинг или Ledger.</p></div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Публикации и история</p><p className="mt-1 text-sm">Сохраняются существующие</p><p className="mt-1 text-[11px] leading-5 text-white/50">Одно подтверждённое действие включает preset. Уже опубликованные двери не заменяются; claims и выданные коды остаются неизменными. Изменение попадёт в аудит.</p></div>
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Публикации и история</p><p className="mt-1 text-sm">Сохраняются существующие</p><p className="mt-1 text-[11px] leading-5 text-white/50">Одно подтверждённое действие включает подготовленную кампанию. Уже опубликованные двери не заменяются; открытые двери и выданные коды остаются неизменными. Изменение попадёт в аудит.</p></div>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {ADVENT_2026_PRESET_CATALOG.map((item) => <article key={item.type} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[.08] bg-black/20 p-3">
@@ -177,9 +179,9 @@ export default function AdminAdvent2026Page() {
             })}
           </div>
           <fieldset disabled={!loaded || saving} className="mt-5 space-y-3 disabled:opacity-60">
-            <label className="block text-xs text-white/65">Название<input value={currentDay.title} maxLength={120} onChange={(event) => updateDay({ title: event.target.value })} className="mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white" /></label>
-            <label className="block text-xs text-white/65">Описание<input value={currentDay.description} maxLength={1200} onChange={(event) => updateDay({ description: event.target.value })} className="mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white" /></label>
-            {currentDay.day === 22 ? <p className="rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-sm text-white/70">22 декабря — переход в RERAISE Wrapped. Случайные подарки и настройки календаря на этот день не применяются.</p> : <>
+            <label className="block text-xs text-white/65">Название<input value={displayDayTitle} readOnly={currentDay.day === 22} maxLength={120} onChange={(event) => updateDay({ title: event.target.value })} className="mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white read-only:opacity-70" /></label>
+            <label className="block text-xs text-white/65">Описание<input value={displayDayDescription} readOnly={currentDay.day === 22} maxLength={1200} onChange={(event) => updateDay({ description: event.target.value })} className="mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white read-only:opacity-70" /></label>
+            {currentDay.day === 22 ? <p className="rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-sm text-white/70">22 декабря — переход в «Итоги года 2026». Случайные подарки и настройки календаря на этот день не применяются.</p> : <>
               <label className="block text-xs text-white/65">Дневной бюджет, ₽ (пусто — без лимита)<input type="number" min="0" value={currentDay.dailyBudget ?? ""} onChange={(event) => updateDay({ dailyBudget: event.target.value === "" ? null : Number(event.target.value) })} className="mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white" /></label>
               <div className="space-y-3"><div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Доступные подарки</h3><button type="button" onClick={addGift} className="rounded-lg border border-[#d6bc70]/35 px-3 py-2 text-xs text-[#e1cc84]">Добавить подарок</button></div>
                 {!currentDay.gifts.length ? <p className="rounded-xl border border-dashed border-white/10 p-3 text-xs text-white/50">Пока подарков нет. Турнирные бонусы сохраняются выключенными до отдельного согласования условий.</p> : null}
@@ -202,12 +204,12 @@ export default function AdminAdvent2026Page() {
 
         <div className="space-y-5">
           <section className="rounded-2xl border border-[#d4bf7b]/20 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.1),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] p-5">
-            <p className="text-[10px] tracking-[.24em] text-[#d8c47e]">PREVIEW • ДВЕРЬ {currentDay.day}</p>
+            <p className="text-[10px] tracking-[.24em] text-[#d8c47e]">ПРЕДПРОСМОТР · ДВЕРЬ {currentDay.day}</p>
             <div className="mt-4 flex min-h-36 items-center justify-center rounded-2xl border border-[#d6bc70]/30 bg-black/20">
               {currentDay.imageUrl ? <Image src={currentDay.imageUrl} alt="" width={112} height={112} unoptimized className="max-h-28 max-w-[65%] object-contain" /> : <span aria-hidden="true" className="text-5xl text-[#d8bd70]">{currentDay.day}</span>}
             </div>
-            <h3 className="mt-4 text-lg font-semibold">{currentDay.title || "Название дня"}</h3>
-            <p className="mt-1 text-sm text-white/65">{currentDay.description || "Здесь будет описание подарка."}</p>
+            <h3 className="mt-4 text-lg font-semibold">{displayDayTitle || "Название дня"}</h3>
+            <p className="mt-1 text-sm text-white/65">{displayDayDescription || "Здесь будет описание подарка."}</p>
             <p className="mt-3 text-[10px] uppercase tracking-[.18em] text-white/40">{currentDay.published ? "Опубликовано" : "Черновик • игрокам не виден"}</p>
           </section>
           <section className="rounded-2xl border border-white/10 bg-white/[.035] p-4 sm:p-5">
@@ -230,7 +232,7 @@ export default function AdminAdvent2026Page() {
           </section>
           <section className="rounded-2xl border border-white/10 bg-white/[.035] p-4 sm:p-5">
             <h2 className="font-semibold">Выдачи и открытия</h2><p className="mt-1 text-xs text-white/50">Показаны последние {claims.length} записей.</p>
-            <div className="mt-3 max-h-80 space-y-2 overflow-auto">{claims.length ? claims.map((claim) => <div key={`${claim.playerId}-${claim.day}`} className="rounded-xl border border-white/[.07] bg-black/20 px-3 py-2 text-xs"><div className="flex justify-between gap-2"><span className="truncate">{claim.playerName}</span><span>День {claim.day}</span></div><p className="mt-1 text-white/45">{claim.status === "used" ? "Использован" : claim.status === "expired" ? "Истёк" : claim.rewardGranted ? "Выдан, доступен" : "Открыт без трофея"} · {claim.redemptionCode ?? "Wrapped"} · {new Date(claim.openedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}</p></div>) : <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-white/45">Пока нет открытых дверей.</p>}</div>
+            <div className="mt-3 max-h-80 space-y-2 overflow-auto">{claims.length ? claims.map((claim) => <div key={`${claim.playerId}-${claim.day}`} className="rounded-xl border border-white/[.07] bg-black/20 px-3 py-2 text-xs"><div className="flex justify-between gap-2"><span className="truncate">{claim.playerName}</span><span>День {claim.day}</span></div><p className="mt-1 text-white/45">{claim.status === "used" ? "Использован" : claim.status === "expired" ? "Истёк" : claim.rewardGranted ? "Выдан, доступен" : "Открыт без трофея"} · {claim.redemptionCode ?? "Итоги года 2026"} · {new Date(claim.openedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}</p></div>) : <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-white/45">Пока нет открытых дверей.</p>}</div>
           </section>
           <section className="rounded-2xl border border-white/10 bg-white/[.035] p-4 sm:p-5">
             <h2 className="font-semibold">История изменений администратора</h2>

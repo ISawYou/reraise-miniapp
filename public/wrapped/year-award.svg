@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" fill="none">
+  <defs>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 178 -178 0 180 170)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E6C978" stop-opacity=".3"/><stop offset="1" stop-color="#E6C978" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="110" x2="250" y1="70" y2="280" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF0B4"/><stop offset=".46" stop-color="#D7B76C"/><stop offset="1" stop-color="#92703A"/>
+    </linearGradient>
+    <linearGradient id="emerald" x1="120" x2="240" y1="95" y2="260" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#264A35"/><stop offset="1" stop-color="#0A1710"/>
+    </linearGradient>
+  </defs>
+  <circle cx="180" cy="180" r="176" fill="url(#glow)"/>
+  <circle cx="180" cy="180" r="130" stroke="#E4CA7A" stroke-opacity=".2"/>
+  <circle cx="180" cy="180" r="113" stroke="#E4CA7A" stroke-opacity=".32" stroke-dasharray="2 8"/>
+  <path d="M104 260c-33-23-50-61-48-101 18 2 34 10 46 23m-24 13c-11-27-9-56 4-82 16 8 28 21 35 38m-9 17c-3-26 7-51 26-69 12 12 20 29 21 46m-2 17c8-23 27-40 51-47 7 17 7 35 0 52m10 17c15-19 38-29 62-27 2 19-4 38-17 53m-18 17c22-9 47-6 66 8-7 18-21 32-40 39" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M256 260c33-23 50-61 48-101-18 2-34 10-46 23m24 13c11-27 9-56-4-82-16 8-28 21-35 38m9 17c3-26-7-51-26-69-12 12-20 29-21 46m2 17c-8-23-27-40-51-47-7 17-7 35 0 52m-10 17c-15-19-38-29-62-27-2 19 4 38 17 53m18 17c-22-9-47-6-66 8 7 18 21 32 40 39" stroke="url(#gold)" stroke-width="5" stroke-linecap="round" transform="translate(360 0) scale(-1 1)"/>
+  <path d="M142 232 132 301l48-25 48 25-10-69" fill="url(#gold)"/>
+  <path d="M180 63c43 0 78 35 78 78v32c0 43-35 78-78 78s-78-35-78-78v-32c0-43 35-78 78-78Z" fill="url(#emerald)" stroke="url(#gold)" stroke-width="5"/>
+  <circle cx="180" cy="157" r="55" stroke="url(#gold)" stroke-width="3"/>
+  <path d="m180 115 12 24 27 4-19 19 5 27-25-13-25 13 5-27-19-19 27-4 12-24Z" fill="url(#gold)"/>
+  <path d="m145 211 35 12 35-12" stroke="#E6CA78" stroke-opacity=".68" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="180" cy="157" r="67" stroke="#E6CA78" stroke-opacity=".14" stroke-dasharray="2 9"/>
+</svg>

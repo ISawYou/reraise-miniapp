@@ -677,8 +677,8 @@ export default function PlayerProfilePage() {
             <ProfileNavigationRow
               href="/wrapped/2026"
               icon={<span aria-hidden="true">✦</span>}
-              title="Твой 2026 в РЕРЕЙЗ"
-              subtitle="Открыть личную историю года"
+              title="Мои итоги года"
+              subtitle="Посмотреть итоги года"
               testId="profile-wrapped-2026-link"
             />
           ) : null}

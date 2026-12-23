@@ -32,7 +32,7 @@ export default function AdventGiftIssuePage() {
   };
   return <main className="min-h-screen bg-[#07120d] px-4 pb-10 pt-[calc(1.5rem+env(safe-area-inset-top))] text-white"><div className="mx-auto max-w-2xl">
     <a href="/admin/advent/2026" className="text-sm text-[#ddc67c]">← Кампания</a>
-    <p className="mt-5 text-[10px] tracking-[.28em] text-[#cbb46f]">RERAISE ADVENT 2026</p><h1 className="mt-2 text-2xl font-semibold">Выдача подарков</h1>
+    <p className="mt-5 text-[10px] tracking-[.28em] text-[#cbb46f]">АДВЕНТ РЕРЕЙЗ · 2026</p><h1 className="mt-2 text-2xl font-semibold">Выдача подарков</h1>
     <p className="mt-2 text-sm text-white/60">Найди игрока по нику или укажи уникальный код подарка. Подтверждение фиксируется в журнале.</p>
     <form className="mt-5 flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}><input value={query} onChange={(e) => setQuery(e.target.value)} className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/30 px-3" placeholder="Ник игрока или код" /><button disabled={busy || !query.trim()} className="rounded-xl bg-[#d8bd70] px-4 font-semibold text-[#11170f] disabled:opacity-50">Найти</button></form>
     {error ? <p role="alert" className="mt-4 rounded-xl border border-red-300/25 bg-red-950/30 p-3 text-sm">{error}</p> : null}

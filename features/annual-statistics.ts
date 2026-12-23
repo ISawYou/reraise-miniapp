@@ -8,8 +8,8 @@ export const WRAPPED_YEAR = 2026;
 export const WRAPPED_TIME_ZONE = "Europe/Moscow";
 const START = new Date("2025-12-31T21:00:00.000Z");
 const END = new Date("2026-12-31T21:00:00.000Z");
-const MIN_COMPARISON_SAMPLE = 5;
-const MIN_COMPARISON_POOL = 10;
+const MIN_RECOGNITION_SAMPLE = 5;
+const MIN_RECOGNITION_COHORT = 11;
 export const WRAPPED_YEAR_START = START;
 export const WRAPPED_YEAR_END = END;
 
@@ -52,9 +52,19 @@ export type AnnualPlayerStatistics = {
   formatActivity: Array<{ type: string; slug: string | null; name: string; played: number; wins: number }>;
   activityByMonth: Array<{ name: string; count: number }>;
   achievements: Array<{ code: string; name: string; description: string; visualKey: AchievementVisualKey | null; tier: AchievementTierLevel | null; completedAt: string }>;
-  comparisons: Array<{ key: string; title: string; detail: string }>;
+  recognition: AnnualRecognition | null;
   catalog: string[];
   methodology: string[];
+};
+
+export type AnnualRecognition = {
+  metric: "wins" | "deep-stack-wins" | "podiums" | "formats-won" | "tournaments";
+  title: string;
+  value: string;
+  body: string;
+  rank: number;
+  tiedPlayers: number;
+  count: number;
 };
 
 export type AnnualTournamentHighlight = {
@@ -115,25 +125,38 @@ export function buildAnnualStatistics(
   const wins = own.filter((row) => row.place === 1).length;
   const players = new Map<string, AnnualResult[]>();
   for (const row of rows) players.set(row.playerId, [...(players.get(row.playerId) ?? []), row]);
-  const cohort = [...players.entries()].filter(([id, items]) => id !== playerId && items.length >= MIN_COMPARISON_SAMPLE).map(([, items]) => items);
-  const metric = (key: string, title: string, val: (items: AnnualResult[]) => number, higherIsBetter = true) => {
-    if (own.length < MIN_COMPARISON_SAMPLE || cohort.length < MIN_COMPARISON_POOL) return null;
-    const ownValue = val(own);
-    const comparison = cohort.map(val);
-    const better = comparison.filter((value) => higherIsBetter ? value < ownValue : value > ownValue).length;
-    const tied = comparison.filter((value) => value === ownValue).length;
-    const share = Math.round(((better + tied / 2) / comparison.length) * 100);
-    if (share < 65 || better === 0) return null;
-    return { key, title, detail: comparisonDetail(share, comparison.length) };
+  const eligible = [...players.entries()]
+    .filter(([, items]) => items.length >= MIN_RECOGNITION_SAMPLE)
+    .map(([id, items]) => ({ id, items }));
+  const rankMetric = (metric: AnnualRecognition["metric"], count: number, title: string, maximumRank: number, score: (items: AnnualResult[]) => number, minimumCount = 1, peers = eligible) => {
+    if (own.length < MIN_RECOGNITION_SAMPLE || peers.length < MIN_RECOGNITION_COHORT || count < minimumCount) return null;
+    const values = peers.map(({ id, items }) => ({ id, value: score(items) }));
+    const ownValue = values.find((item) => item.id === playerId)?.value;
+    if (ownValue === undefined) return null;
+    const better = values.filter((item) => item.value > ownValue).length;
+    const tiedPlayers = values.filter((item) => item.value === ownValue).length;
+    const rank = better + 1;
+    if (rank + tiedPlayers - 1 > maximumRank) return null;
+    const value = rank === 1 && tiedPlayers === 1 ? "№1" : `ТОП-${maximumRank}`;
+    const metricCount = recognitionMetricCount(metric, count);
+    const distinction = tiedPlayers > 1
+      ? `Делишь ${rank === 1 ? "первое" : `${rank}-е`} место: ${metricCount}. Вместе с тобой — ${playerCountPhrase(tiedPlayers - 1)}.`
+      : `Единоличное ${rank === 1 ? "первое" : `${rank}-е`} место: ${metricCount}.`;
+    const recognitionTitle = tiedPlayers > 1 ? "В числе лидеров" : metric === "wins" && maximumRank === 1 ? "Настоящий чемпион" : title;
+    return { metric, title: recognitionTitle, value, body: distinction, rank, tiedPlayers, count } satisfies AnnualRecognition;
   };
-  const winComparisons = [
-    metric("wins", "По победам", (items) => items.filter((row) => row.place === 1).length),
-    metric("tournaments", "По турнирам", (items) => items.length),
-    metric("top3", "По топ-3", (items) => items.filter((row) => row.place <= 3).length),
-    metric("winRate", "По проценту побед", (items) => items.filter((row) => row.place === 1).length / items.length),
-    metric("formatsWon", "По выигранным форматам", (items) => new Set(items.filter((row) => row.place === 1).map((row) => row.format)).size),
-  ].filter((item): item is NonNullable<typeof item> => item !== null);
-  const catalog = ["intro", "first-tournament", "scale", "wins", "best-results", "top-three", "favorite-format", "strongest-format", "format-range", "active-month", "club-comparison", "trophies", "final-card"];
+  const candidates = [
+    rankMetric("wins", wins, "Настоящий чемпион", 1, (items) => items.filter((row) => row.place === 1).length, 3),
+    own.filter((row) => row.format === "deep_stack").length >= 5
+      ? rankMetric("deep-stack-wins", own.filter((row) => row.format === "deep_stack" && row.place === 1).length, "Король глубокого стека", 3, (items) => items.filter((row) => row.format === "deep_stack" && row.place === 1).length, 2, eligible.filter(({ items }) => items.filter((row) => row.format === "deep_stack").length >= 5))
+      : null,
+    rankMetric("podiums", own.filter((row) => row.place <= 3).length, "Мастер финалов", 3, (items) => items.filter((row) => row.place <= 3).length, 5),
+    rankMetric("formats-won", new Set(own.filter((row) => row.place === 1).map((row) => row.format)).size, "Универсальный игрок", 5, (items) => new Set(items.filter((row) => row.place === 1).map((row) => row.format)).size, 3),
+    rankMetric("wins", wins, "В числе лучших", 5, (items) => items.filter((row) => row.place === 1).length, 3),
+    rankMetric("tournaments", own.length, "Всегда в игре", 10, (items) => items.length, 15),
+  ].filter((item): item is AnnualRecognition => item !== null);
+  const recognition = candidates[0] ?? null;
+  const catalog = ["intro", "first-tournament", "scale", "wins", "best-results", "top-three", "favorite-format", "strongest-format", "format-range", "active-month", ...(recognition ? ["recognition"] : []), "trophies", "final-card"];
   const ratingPoints = own.reduce((sum, row) => sum + row.ratingPoints, 0);
   return {
     year: 2026,
@@ -164,7 +187,7 @@ export function buildAnnualStatistics(
       const familyVisual = definition?.family ? ACHIEVEMENT_FAMILIES[definition.family].visualKey : null;
       return definition ? [{ code: item.code, name: definition.name, description: definition.description, visualKey: definition.visualKey ?? familyVisual, tier: definition.tier ?? null, completedAt: item.completedAt.toISOString() }] : [];
     }),
-    comparisons: winComparisons,
+    recognition,
     catalog,
     methodology: [
       "Период: 1 января 2026 — 1 января 2027, Europe/Moscow; дата окончания не включена.",
@@ -172,13 +195,28 @@ export function buildAnnualStatistics(
       "Включены только завершённые турниры и сохранённые результаты. Исправленные результаты учитываются при новом открытии.",
       "Финальный стол в модели не хранится, поэтому показатель не показываем. KO в старых строках неотличим от технического нуля и тоже скрыт.",
       "Рейтинговые очки суммируются как личный итог из замороженных значений, но не используются для сравнения игроков: формулы менялись.",
-      `Сравнения: другие игроки с минимум ${MIN_COMPARISON_SAMPLE} турнирами; нужно не менее ${MIN_COMPARISON_POOL} игроков в группе. Равные результаты учитываются как половина места; показываем позитивный перцентиль от 65%.`,
+      "Персональное признание показывается только при достаточной годовой выборке: не менее пяти турниров у игрока и минимум одиннадцать игроков в группе. Место считается по фактическому числу побед, призовых мест, выигранных форматов или турниров; равные показатели делят место.",
     ],
   };
 }
 
-function comparisonDetail(share: number, size: number): string {
-  return `перцентиль ${share}% среди игроков с 5+ турнирами (группа: ${size}; равные делят место)`;
+function playerCountPhrase(count: number): string {
+  const last = count % 10; const lastTwo = count % 100;
+  if (lastTwo >= 11 && lastTwo <= 14) return `${count} другими игроками`;
+  if (last === 1) return "ещё одним игроком";
+  return `${count} другими игроками`;
+}
+
+function recognitionMetricCount(metric: AnnualRecognition["metric"], count: number): string {
+  const plural = (one: string, few: string, many: string) => {
+    const last = count % 10; const lastTwo = count % 100;
+    return `${count} ${lastTwo >= 11 && lastTwo <= 14 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many}`;
+  };
+  if (metric === "wins") return plural("победа за год", "победы за год", "побед за год");
+  if (metric === "deep-stack-wins") return `${plural("победа", "победы", "побед")} в Deep Stack`;
+  if (metric === "podiums") return plural("попадание в тройку", "попадания в тройку", "попаданий в тройку");
+  if (metric === "formats-won") return plural("выигранный формат", "выигранных формата", "выигранных форматов");
+  return plural("турнир за год", "турнира за год", "турниров за год");
 }
 
 export async function getAnnualStatistics(playerId: string, asOf = new Date()) {
