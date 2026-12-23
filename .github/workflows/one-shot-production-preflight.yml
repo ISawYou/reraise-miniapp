@@ -136,7 +136,7 @@ jobs:
           classic_record="$(psql_read_only <<'SQL'
           BEGIN TRANSACTION READ ONLY;
           SET LOCAL statement_timeout = '5000ms';
-          SELECT t.id::text || '|' || replace(t.name, '|', '/') || '|' ||
+          SELECT t.id::text || '|' || replace(t.title, '|', '/') || '|' ||
             to_char(t.start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD HH24:MI') || '|' ||
             t.status || '|' ||
             (SELECT count(*)::text FROM public.tournament_live_entries e WHERE e.tournament_id = t.id) || '|' ||
