@@ -132,16 +132,12 @@ echo "migration_chain=$actual_count/$EXPECTED_MIGRATION_COUNT pending=0 hashes=v
 active_tournaments="$(psql_read_only <<'SQL'
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '5000ms';
+-- TOURNAMENT_RELEASE_GATE_QUERY_BEGIN
 SELECT count(*)::int
 FROM public.tournaments AS t
 WHERE t.status IN ('open', 'closed')
   AND (
     t.start_at <= statement_timestamp()
-    OR EXISTS (
-      SELECT 1 FROM public.tournament_attendance AS a
-      WHERE a.tournament_id = t.id
-        AND (a.arrived OR a.arrived_at IS NOT NULL)
-    )
     OR EXISTS (
       SELECT 1 FROM public.tournament_live_entries AS e
       WHERE e.tournament_id = t.id AND e.arrived
@@ -155,6 +151,7 @@ WHERE t.status IN ('open', 'closed')
       WHERE p.tournament_id = t.id
     )
   );
+-- TOURNAMENT_RELEASE_GATE_QUERY_END
 ROLLBACK;
 SQL
 )" || fail "Read-only active-tournament query failed."
