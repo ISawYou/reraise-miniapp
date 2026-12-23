@@ -45,4 +45,11 @@ describe("Advent staff gift redemption", () => {
     expect(response.status).toBe(400);
     expect(h.redeem).not.toHaveBeenCalled();
   });
+
+  it("passes the exact target tournament for staff confirmation of a tournament gift", async () => {
+    const tournamentId = "63639482-f75a-4686-8d3d-d2edaf073ca6";
+    const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", tournamentId }) }));
+    expect(response.status).toBe(200);
+    expect(h.redeem).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", expect.any(Date), tournamentId);
+  });
 });

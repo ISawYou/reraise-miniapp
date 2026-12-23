@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import * as schema from "@/lib/db/schema";
 import type { db as Database } from "@/lib/db";
 import { DEFAULT_ADVENT_2026_CONFIG, ADVENT_2026_SETTING_KEY, type Advent2026Config } from "@/config/advent-2026";
+import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 
 const url = process.env.RERAISE_ADVENT_TEST_DATABASE_URL;
 if (url) {
@@ -27,7 +28,7 @@ function campaign(enabled = true): Advent2026Config {
     days: DEFAULT_ADVENT_2026_CONFIG.days.map((day) => day.day === 22
       ? { ...day, published: true, title: "Wrapped sample", description: "Personal story" }
       : day.day >= 23
-        ? { ...day, published: true, title: day.day === 30 ? "RERAISE 2026" : "Клубный подарок", gifts: [{ id: `gift_${day.day}`, type: "free_tea", title: "Чай клуба", description: "Предъявить сотруднику", imageUrl: "", active: true, weight: 1, maxIssues: null, estimatedCost: 100, maxDiscount: null, validDays: 30, eventCode: "" }] }
+      ? { ...day, published: true, title: day.day === 30 ? "RERAISE 2026" : "Клубный подарок", contentType: day.day === 30 ? "memorial_trophy" as const : "message" as const, gifts: [{ id: `gift_${day.day}`, type: "free_tea", title: "Чай клуба", description: "Предъявить сотруднику", imageUrl: "", active: true, weight: 1, maxIssues: null, estimatedCost: 100, maxDiscount: null, validDays: 30, eventCode: "" }] }
         : day),
   };
 }
@@ -144,6 +145,27 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(rows.reduce((sum, row) => sum + row.estimatedCost, 0)).toBe(100);
   });
 
+  it("v2 always draws a real gift and filters an ineligible tournament bonus", async () => {
+    const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
+    const day = config.days.find((item) => item.day === 23)!;
+    day.gifts = day.gifts.filter((gift) => gift.type === "free_tea" || gift.type === "stack_5000");
+    day.gifts[0] = { ...day.gifts[0], active: true, weight: 8, maxIssues: null };
+    day.gifts[1] = { ...day.gifts[1], active: true, weight: 40, eventCode: tournament };
+    await h.db.update(schema.appSettings).set({ value: config }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+
+    const now = new Date("2026-12-22T21:05:00Z");
+    const [left, repeated] = await Promise.all([repo.claim(p1, 23, now), repo.claim(p1, 23, now)]);
+    const right = await repo.claim(p2, 23, now);
+    expect(repeated.id).toBe(left.id);
+    expect(left.rewardSnapshot).toMatchObject({ giftType: "free_tea", granted: true, redemptionCode: expect.stringMatching(/^RR26-/) });
+    expect(right.rewardSnapshot).toMatchObject({ giftType: "free_tea", granted: true, redemptionCode: expect.stringMatching(/^RR26-/) });
+    const rows = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.day, 23));
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => row.playerId === p1)).toHaveLength(1);
+    expect(rows.some((row) => (row.rewardSnapshot as Record<string, unknown>).giftType === "digital_surprise")).toBe(false);
+    expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0].status).toBe("completed");
+  });
+
   it("keeps a door open with a zero-cost digital surprise when its gift budget is exhausted", async () => {
     const limited = campaign();
     limited.days.find((item) => item.day === 23)!.dailyBudget = 0;
@@ -182,6 +204,23 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(overview.audit.some((row) => row.action === "redeem_gift")).toBe(true);
   });
 
+  it("redeems a tournament bonus only against its exact compatible tournament once", async () => {
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "paid", tournamentType: "classic", maxReEntries: 1, reentryFeeRub: 1500, startAt: new Date("2026-12-24T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const [claim] = await h.db.insert(schema.advent2026Claims).values({
+      playerId: p1,
+      day: 23,
+      rewardSnapshot: { day: 23, giftType: "free_reentry", tournamentId: tournament, eventCode: tournament, title: "Бесплатный re-entry", validUntil: "2027-01-21T00:00:00.000Z" },
+      redemptionCode: "RR26-BOUND00001",
+      openedAt: new Date("2026-12-23T09:00:00Z"),
+    }).returning();
+    const before = (await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0];
+    await expect(repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-23T12:00:00Z"), p2)).rejects.toThrow("только для указанного турнира");
+    const redeemed = await repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-23T12:00:00Z"), tournament);
+    expect(redeemed.status).toBe("used");
+    await expect(repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-23T12:01:00Z"), tournament)).rejects.toThrow("уже был использован");
+    expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0]).toEqual(before);
+  });
+
   it("expires available gift snapshots when the player calendar is read", async () => {
     const limited = campaign();
     limited.days.find((item) => item.day === 23)!.gifts[0].validDays = 1;
@@ -200,9 +239,11 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(overview.audit).toHaveLength(1);
     expect(overview.audit[0]).toMatchObject({ actorId: admin, action: "disable", afterState: next });
     expect(overview.claims).toHaveLength(0);
+    expect(overview.giftCounts).toEqual({});
+    expect(overview.eligibleTournaments).toEqual([]);
   });
 
-  it("applies the ready preset without replacing published days or immutable claims", async () => {
+  it("applies the v2 preset while preserving Wrapped and every immutable claim snapshot", async () => {
     const before = structuredClone(DEFAULT_ADVENT_2026_CONFIG);
     before.days[0] = { ...before.days[0], published: true, title: "Already published Wrapped" };
     before.days[1] = { ...before.days[1], published: false, title: "Existing claimed door" };
@@ -219,9 +260,10 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const applied = await repo.applyPreset(admin);
     expect(applied.enabled).toBe(true);
     expect(applied.days.find((day) => day.day === 22)).toEqual(before.days[0]);
-    expect(applied.days.find((day) => day.day === 23)).toEqual(before.days[1]);
-    expect(applied.days.find((day) => day.day === 24)).toMatchObject({ published: true, title: "Тёплый Pineapple Eve" });
-    expect(applied.days.find((day) => day.day === 25)).toEqual(before.days[3]);
+    expect(applied.distributionVersion).toBe(2);
+    expect(applied.days.find((day) => day.day === 23)).toMatchObject({ published: true, title: "Праздничный подарок · 23 декабря", dailyBudget: null });
+    expect(applied.days.find((day) => day.day === 24)).toMatchObject({ published: true, title: "Праздничный подарок · 24 декабря" });
+    expect(applied.days.find((day) => day.day === 25)).toMatchObject({ published: true, title: "Праздничный подарок · 25 декабря" });
     const [claimAfter] = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, existingClaim.id));
     expect(claimAfter).toEqual(existingClaim);
     const audit = await h.db.select().from(schema.advent2026AdminAudit);
