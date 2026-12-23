@@ -46,8 +46,14 @@ for (const width of [360, 390, 430, 1440]) {
       await page.getByText("Календарь заполнен заранее").waitFor({ timeout: 15000 });
       if (width === 360) {
         page.once("dialog", (dialog) => dialog.accept());
-        await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
-        await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
+        const refreshButton = page.getByRole("button", { name: "Обновить привязки турнирных подарков" });
+        if (await refreshButton.count()) {
+          await refreshButton.click();
+          await page.getByRole("status").filter({ hasText: "Привязки турнирных подарков обновлены" }).waitFor({ timeout: 15000 });
+        } else {
+          await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
+          await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
+        }
       }
     }
     if (name === "issue") {

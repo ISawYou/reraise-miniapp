@@ -37,7 +37,8 @@ afterEach(async () => {
 it("shows the daily first-entry prompt and keeps the home calendar card after dismissal", async () => {
   await act(async () => root.render(<AdventHomePromo playerId="synthetic-player" />));
   expect(element.querySelector('[role="dialog"]')?.textContent).toContain("Дверь 22 ждёт тебя");
-  expect(element.querySelector('a[href="/advent/2026"]')?.textContent).toContain("1 доступно");
+  expect(element.querySelector('a[href="/advent/2026"]')?.textContent).toContain("Новогодний адвент РЕРЕЙЗ");
+  expect(element.querySelector('a[href="/advent/2026"]')?.textContent).toContain("Открой подарок дня");
   expect(element.querySelector('a[href="/wrapped/2026"]')).toBeNull();
   await act(async () => Array.from(element.querySelectorAll("button")).find((button) => button.textContent === "Позже сегодня")!.click());
   expect(element.querySelector('[role="dialog"]')).toBeNull();
@@ -54,4 +55,18 @@ it("does not leak a dismissed prompt to another account", async () => {
   window.localStorage.setItem("reraise.advent.prompt.synthetic-player.2026-12-22", "dismissed");
   await act(async () => root.render(<AdventHomePromo playerId="another-player" />));
   expect(element.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+it("keeps the home Advent card but changes its action after today's door is already opened", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    enabled: true,
+    started: true,
+    ended: false,
+    moscowDate: "2026-12-23",
+    doors: [{ day: 23, state: "opened" }, { day: 22, state: "available" }],
+  })));
+  await act(async () => root.render(<AdventHomePromo playerId="synthetic-player" />));
+  const card = element.querySelector('a[href="/advent/2026"]');
+  expect(card?.textContent).toContain("Смотреть календарь");
+  expect(card?.textContent).not.toContain("Открой подарок дня");
 });

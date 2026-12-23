@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "app/admin/advent/**"
+      - "app/admin/__tests__/page.test.ts"
       - "app/advent/**"
       - "app/api/admin/advent/**"
       - "app/api/advent/**"
@@ -14,10 +15,12 @@ on:
       - "app/page.tsx"
       - "app/globals.css"
       - "components/advent/**"
+      - "app/admin/sections.tsx"
       - "config/advent-2026.ts"
       - "config/advent-2026-preset.ts"
       - "public/advent/gifts/**"
       - "features/advent-2026.ts"
+      - "features/advent-2026-tournament-binding.ts"
       - "features/advent-wrapped-navigation.ts"
       - "features/__tests__/advent-wrapped-navigation.test.ts"
       - "lib/advent-2026-time.ts"
@@ -134,6 +137,8 @@ jobs:
           npx vitest run
           lib/__tests__/advent-2026.test.ts
           app/api/admin/advent/2026/route.test.ts
+          app/admin/__tests__/page.test.ts
+          components/advent/__tests__/advent-home-promo.test.tsx
           app/api/admin/advent/2026/issue/route.test.ts
           lib/__tests__/admin-permissions.test.ts
           'app/api/advent/2026/doors/[day]/open/route.test.ts'
@@ -147,9 +152,11 @@ jobs:
             app/advent/2026 app/admin/advent/2026 \
             app/admin/advent/2026/issue app/api/admin/advent/2026/issue \
             app/api/advent/2026 app/api/admin/advent/2026 \
+            app/admin/sections.tsx app/admin/__tests__/page.test.ts \
             'app/api/advent/2026/doors/[day]/open/route.test.ts' \
             'app/api/players/[id]/trophies/route.ts' 'app/players/[id]/page.tsx' \
-            components/advent config/advent-2026.ts features/advent-2026.ts \
+            components/advent config/advent-2026.ts config/advent-2026-preset.ts \
+            features/advent-2026-tournament-binding.ts features/advent-2026.ts \
             features/advent-wrapped-navigation.ts features/__tests__/advent-wrapped-navigation.test.ts \
             lib/advent-2026-time.ts lib/db/schema/advent2026.ts \
             lib/repositories/advent-2026 lib/__tests__/advent-2026.test.ts \

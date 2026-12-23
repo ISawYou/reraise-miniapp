@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ADVENT_2026_DAYS, DEFAULT_ADVENT_2026_CONFIG, validateAdvent2026Config, isAdventTournamentGiftCompatible } from "@/config/advent-2026";
 import { ADVENT_2026_CAMPAIGN_PRESET, ADVENT_2026_PRESET_CATALOG } from "@/config/advent-2026-preset";
+import { resolveAdventDayTournamentBindings, resolveAdventGiftTournament } from "@/features/advent-2026-tournament-binding";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026DoorStartUtc, moscowDateParts } from "@/lib/advent-2026-time";
 const h = vi.hoisted(() => ({ config: vi.fn(), claims: vi.fn() }));
 vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getClaims: h.claims } }));
@@ -54,27 +55,30 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     expect(calendar.doors.every((door) => door.state === "closed" && door.gift === null && door.published === false)).toBe(true);
   });
 
-  it("requires a linked real tournament ID for enabled tournament gifts and keeps an ordinary gift pool", () => {
+  it("permits auto-bound tournament gifts without a stored ID while keeping an ordinary guaranteed pool", () => {
     const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
     const day = config.days[1];
     const tournamentGift = day.gifts.find((gift) => gift.type === "stack_5000")!;
     tournamentGift.active = true;
-    expect(validateAdvent2026Config(config)).toBeNull();
+    expect(validateAdvent2026Config(config)).toEqual(config);
     tournamentGift.eventCode = "63639482-f75a-4686-8d3d-d2edaf073ca6";
     expect(validateAdvent2026Config(config)).toEqual(config);
     for (const gift of day.gifts) if (!["stack_5000", "stack_10000", "free_entry", "free_reentry", "free_addon"].includes(gift.type)) gift.active = false;
     expect(validateAdvent2026Config(config)).toBeNull();
   });
 
-  it("filters tournament bonus formats using explicit tournament facts", () => {
+  it("filters tournament bonus formats using canonical facts and explicitly approved Advent terms", () => {
     const base = { id: "63639482-f75a-4686-8d3d-d2edaf073ca6", startingStack: 50000, maxReEntries: 1, reentryFeeRub: 1500, isFinal: false };
     expect(isAdventTournamentGiftCompatible("stack_5000", { ...base, kind: "free", tournamentType: "classic" })).toBe(true);
+    expect(isAdventTournamentGiftCompatible("stack_5000", { ...base, startingStack: null, kind: "free", tournamentType: "classic" })).toBe(true);
+    expect(isAdventTournamentGiftCompatible("stack_5000", { ...base, startingStack: 0, kind: "free", tournamentType: "classic" })).toBe(false);
     expect(isAdventTournamentGiftCompatible("stack_10000", { ...base, kind: "cash", tournamentType: "classic" })).toBe(false);
     expect(isAdventTournamentGiftCompatible("free_entry", { ...base, kind: "paid", tournamentType: "classic" })).toBe(true);
     expect(isAdventTournamentGiftCompatible("free_reentry", { ...base, kind: "paid", tournamentType: "classic" })).toBe(true);
     expect(isAdventTournamentGiftCompatible("free_reentry", { ...base, kind: "paid", maxReEntries: 0, tournamentType: "classic" })).toBe(false);
     expect(isAdventTournamentGiftCompatible("free_reentry", { ...base, kind: "paid", reentryFeeRub: null, tournamentType: "classic" })).toBe(false);
-    expect(isAdventTournamentGiftCompatible("free_addon", { ...base, kind: "free", tournamentType: "phoenix" })).toBe(false);
+    expect(isAdventTournamentGiftCompatible("free_reentry", { ...base, kind: "free", maxReEntries: null, reentryFeeRub: null, supportsReEntries: true, tournamentType: "classic" })).toBe(true);
+    expect(isAdventTournamentGiftCompatible("free_addon", { ...base, kind: "free", tournamentType: "phoenix", supportsAddons: true })).toBe(true);
     expect(isAdventTournamentGiftCompatible("free_addon", { ...base, kind: "free", tournamentType: "classic" })).toBe(false);
     expect(isAdventTournamentGiftCompatible("free_addon", { ...base, kind: "free", tournamentType: "classic", supportsAddons: true })).toBe(true);
   });
@@ -82,6 +86,7 @@ describe("RERAISE Advent 2026 calendar rules", () => {
   it("provides the guaranteed-gift preset with exactly 100 weight, no caps, and no digital or memorial rewards", () => {
     expect(ADVENT_2026_CAMPAIGN_PRESET.enabled).toBe(true);
     expect(ADVENT_2026_CAMPAIGN_PRESET.distributionVersion).toBe(2);
+    expect(ADVENT_2026_CAMPAIGN_PRESET.tournamentBindingVersion).toBe(1);
     expect(ADVENT_2026_CAMPAIGN_PRESET.days).toHaveLength(9);
     expect(ADVENT_2026_CAMPAIGN_PRESET.days.map((day) => day.day)).toEqual([...ADVENT_2026_DAYS]);
     expect(ADVENT_2026_CAMPAIGN_PRESET.days[0]).toMatchObject({ day: 22, contentType: "wrapped", targetUrl: "/wrapped/2026" });
@@ -99,7 +104,24 @@ describe("RERAISE Advent 2026 calendar rules", () => {
     expect(gifts).toHaveLength(8 * 11);
     expect(gifts.every((gift) => gift.maxIssues === null && gift.validDays === 30)).toBe(true);
     expect(gifts.every((gift) => gift.type !== "digital_surprise")).toBe(true);
+    expect(gifts.filter((gift) => ["stack_5000", "stack_10000", "free_entry", "free_reentry", "free_addon"].includes(gift.type)).every((gift) => gift.active)).toBe(true);
     expect(ADVENT_2026_CAMPAIGN_PRESET.days.slice(1).every((day) => day.dailyBudget === null)).toBe(true);
     expect(validateAdvent2026Config(ADVENT_2026_CAMPAIGN_PRESET)).toEqual(ADVENT_2026_CAMPAIGN_PRESET);
+  });
+
+  it("binds gifts to a real future tournament on the exact Moscow door date, never a later date", () => {
+    const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
+    const day = config.days.find((item) => item.day === 23)!;
+    const event = { id: "63639482-f75a-4686-8d3d-d2edaf073ca6", title: "CLASSIC", startAt: new Date("2026-12-23T16:00:00Z"), status: "open", kind: "free", tournamentType: "classic", startingStack: null, maxReEntries: null, reentryFeeRub: null, isFinal: false };
+    const resolved = resolveAdventDayTournamentBindings(day, [event], new Date("2026-12-23T10:00:00Z"), true);
+    expect(resolved.gifts.find((gift) => gift.type === "stack_5000")).toMatchObject({ active: true, eventCode: event.id });
+    expect(resolved.gifts.find((gift) => gift.type === "free_reentry")).toMatchObject({ active: true, eventCode: event.id });
+    expect(resolved.gifts.find((gift) => gift.type === "free_addon")).toMatchObject({ active: true, eventCode: event.id });
+    const customDay = { ...day, gifts: day.gifts.map((gift) => gift.type === "free_addon" ? { ...gift, id: "custom-advent-addon", active: false } : gift) };
+    const customResolved = resolveAdventDayTournamentBindings(customDay, [event], new Date("2026-12-23T10:00:00Z"), true);
+    expect(customResolved.gifts.find((gift) => gift.id === "custom-advent-addon")).toMatchObject({ active: true, eventCode: event.id });
+    expect(resolveAdventGiftTournament(24, day.gifts.find((gift) => gift.type === "stack_5000")!, [event], new Date("2026-12-23T10:00:00Z"))).toBeUndefined();
+    expect(resolveAdventGiftTournament(23, day.gifts.find((gift) => gift.type === "stack_5000")!, [event], new Date("2026-12-23T16:00:00Z"))).toBeUndefined();
+    expect(resolveAdventGiftTournament(23, day.gifts.find((gift) => gift.type === "free_entry")!, [event], new Date("2026-12-23T10:00:00Z"))).toBeUndefined();
   });
 });

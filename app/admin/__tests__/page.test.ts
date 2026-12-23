@@ -44,6 +44,12 @@ describe("Admin landing navigation -- operator sections", () => {
     expect(item?.title).toBe("Неявки игроков");
   });
 
+  it("exposes staff gift issuance to operator without exposing campaign editing", () => {
+    const hrefs = OPERATOR_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
+    expect(hrefs).toContain("/admin/advent/2026/issue");
+    expect(hrefs).not.toContain("/admin/advent/2026");
+  });
+
   it("does not expose Super-Admin-only staff/system items (dealer stats, roles, settings, admin-shift management)", () => {
     const hrefs = OPERATOR_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
     expect(hrefs).not.toContain("/admin/dealers/stats");

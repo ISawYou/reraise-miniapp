@@ -25,7 +25,10 @@ function makeGift(day: number, template: GiftTemplate): Advent2026Gift {
     title: template.title,
     description: template.description,
     imageUrl: template.imageUrl,
-    active: !template.tournamentOnly,
+    // Tournament types stay enabled in the campaign pool even before a
+    // matching schedule row exists; the draw resolver excludes them until an
+    // exact-day compatible event is available.
+    active: true,
     weight: template.weight,
     maxIssues: null,
     estimatedCost: 0,
@@ -69,6 +72,7 @@ function preparedDay(day: number): Advent2026Day {
 export const ADVENT_2026_CAMPAIGN_PRESET: Advent2026Config = {
   enabled: true,
   distributionVersion: 2,
+  tournamentBindingVersion: 1,
   days: ADVENT_2026_DAYS.map(preparedDay),
 };
 

@@ -169,6 +169,40 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0].status).toBe("completed");
   });
 
+  it("binds a tournament gift by the same Moscow date and freezes its real target in the claim", async () => {
+    const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
+    const day = config.days.find((item) => item.day === 23)!;
+    day.gifts = day.gifts.map((gift) => ({ ...gift, active: gift.type === "free_reentry", weight: gift.type === "free_reentry" ? 2 : 0, eventCode: "" }));
+    await h.db.update(schema.appSettings).set({ value: config }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "free", tournamentType: "classic", maxReEntries: null, reentryFeeRub: null, startAt: new Date("2026-12-23T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const before = (await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0];
+
+    const claim = await repo.claim(p1, 23, new Date("2026-12-23T10:00:00Z"));
+
+    expect(claim.rewardSnapshot).toMatchObject({
+      giftType: "free_reentry",
+      tournamentId: tournament,
+      tournamentTitle: "Synthetic completed tournament",
+      tournamentStartAt: "2026-12-23T16:00:00.000Z",
+      redemptionCode: expect.stringMatching(/^RR26-/),
+    });
+    expect((claim.rewardSnapshot as Record<string, unknown>).description).toContain("23 декабря 2026 г. в 19:00 МСК");
+    expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0]).toEqual(before);
+  });
+
+  it("does not bind a door to another date and keeps a guaranteed ordinary gift", async () => {
+    const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
+    const day = config.days.find((item) => item.day === 23)!;
+    day.gifts = day.gifts.map((gift) => ({ ...gift, active: gift.type === "free_tea" || gift.type === "stack_5000", weight: gift.type === "free_tea" ? 8 : gift.type === "stack_5000" ? 40 : 0, eventCode: "" }));
+    await h.db.update(schema.appSettings).set({ value: config }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "free", tournamentType: "classic", startAt: new Date("2026-12-24T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+
+    const claim = await repo.claim(p1, 23, new Date("2026-12-23T10:00:00Z"));
+
+    expect(claim.rewardSnapshot).toMatchObject({ giftType: "free_tea", granted: true });
+    expect((claim.rewardSnapshot as Record<string, unknown>).tournamentId).toBeUndefined();
+  });
+
   it("keeps a door open with a zero-cost digital surprise when its gift budget is exhausted", async () => {
     const limited = campaign();
     limited.days.find((item) => item.day === 23)!.dailyBudget = 0;
@@ -272,5 +306,23 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const audit = await h.db.select().from(schema.advent2026AdminAudit);
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ actorId: admin, action: "apply_campaign_preset", afterState: applied });
+  });
+
+  it("refreshes only future tournament bindings and leaves every existing claim unchanged", async () => {
+    const current = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
+    current.days[0] = { ...current.days[0], published: true, title: "The existing Wrapped title" };
+    await h.db.update(schema.appSettings).set({ value: current }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "free", tournamentType: "classic", startAt: new Date("2026-12-23T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const [existingClaim] = await h.db.insert(schema.advent2026Claims).values({ playerId: p1, day: 23, rewardSnapshot: { day: 23, giftType: "free_tea", title: "Already issued", redemptionCode: "RR26-KEEP000001" }, redemptionCode: "RR26-KEEP000001", openedAt: new Date("2026-12-23T09:00:00Z") }).returning();
+
+    const refreshed = await repo.refreshTournamentBindings(admin, new Date("2026-12-23T10:00:00Z"));
+
+    expect(refreshed).toMatchObject({ enabled: true, distributionVersion: 2, tournamentBindingVersion: 1 });
+    expect(refreshed.days[0]).toEqual(current.days[0]);
+    expect(refreshed.days.find((day) => day.day === 23)?.gifts.find((gift) => gift.type === "stack_5000")).toMatchObject({ active: true, eventCode: tournament });
+    const [claimAfter] = await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, existingClaim.id));
+    expect(claimAfter).toEqual(existingClaim);
+    const audit = await h.db.select().from(schema.advent2026AdminAudit);
+    expect(audit.at(-1)).toMatchObject({ actorId: admin, action: "refresh_tournament_bindings", afterState: refreshed });
   });
 });

@@ -28,6 +28,7 @@ type Gift = {
   validUntil?: string;
   tournamentId?: string;
   tournamentTitle?: string;
+  tournamentStartAt?: string;
   status?: "available" | "used" | "expired";
   memorialAwardGranted?: boolean;
   maxDiscount?: number | null;
@@ -67,6 +68,7 @@ export function AdventCalendar() {
   const [started, setStarted] = useState(false);
   const [error, setError] = useState("");
   const [gift, setGift] = useState<Gift | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [wrappedMessage, setWrappedMessage] = useState("");
   const [openingDay, setOpeningDay] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,6 +110,7 @@ export function AdventCalendar() {
     if (door.state === "closed" || door.state === "expired") return;
     if (door.state === "opened" && door.gift) {
       setGift(door.gift as Gift);
+      setCopiedCode(null);
       return;
     }
     setOpeningDay(door.day);
@@ -118,6 +121,7 @@ export function AdventCalendar() {
       const claim = data.claim as { rewardSnapshot: Gift; rewardGranted: boolean; openedAt: string };
       const nextGift = { ...claim.rewardSnapshot, granted: claim.rewardGranted };
       setDoors((current) => current.map((item) => item.day === door.day ? { ...item, state: "opened", gift: nextGift, rewardGranted: claim.rewardGranted, openedAt: claim.openedAt } : item));
+      setCopiedCode(null);
       setGift(nextGift);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось открыть дверь");
@@ -192,9 +196,9 @@ export function AdventCalendar() {
           {gift.imageUrl ? <Image src={gift.imageUrl} alt="" width={160} height={160} unoptimized className="mx-auto mt-5 max-h-40 max-w-full object-contain" /> : <div aria-hidden="true" className="mx-auto mt-5 flex h-20 w-20 items-center justify-center rounded-full border border-[#d7bf72]/50 bg-[#10261a] text-3xl text-[#e0c779]">✦</div>}
           <h2 id="advent-gift-title" className="mt-5 text-2xl font-semibold text-[#f1e4bc]">{displayGiftTitle(gift)}</h2>
           {displayGiftDescription(gift) ? <p className="mt-3 text-sm leading-6 text-white/70">{displayGiftDescription(gift)}</p> : null}
-          {!isYearSummaryGift(gift) && gift.message ? <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-white/80">{gift.message}</p> : null}
-          {gift.redemptionCode ? <div className="mt-5 rounded-xl border border-[#d6bc70]/30 bg-black/25 p-3"><p className="text-[10px] tracking-[.18em] text-[#d8c47e]">КОД ПОДАРКА</p><p className="mt-1 font-mono text-lg font-semibold tracking-wider">{gift.redemptionCode}</p><p className="mt-2 text-xs text-white/55">Предъяви сотруднику клуба. Действует до {gift.validUntil ? new Date(gift.validUntil).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" }) : "указанной даты"}. Статус: {gift.status === "used" ? "использован" : gift.status === "expired" ? "истёк" : "доступен"}.</p></div> : null}
-          {gift.tournamentId ? <p className="mt-3 rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-xs text-[#e2cf91]">Только для турнира «{gift.tournamentTitle || "указанного турнира"}». Перед применением сотрудник сверит ID: <code>{gift.tournamentId}</code>.</p> : null}
+          {!isYearSummaryGift(gift) && gift.message?.trim() && gift.message.trim() !== gift.description?.trim() ? <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-white/80">{gift.message}</p> : null}
+          {gift.redemptionCode ? <div className="mt-5 rounded-xl border border-[#d6bc70]/30 bg-black/25 p-3"><p className="text-[10px] tracking-[.18em] text-[#d8c47e]">КОД ПОДАРКА</p><p className="mt-1 font-mono text-lg font-semibold tracking-wider">{gift.redemptionCode}</p><button type="button" className="mt-2 min-h-9 rounded-lg border border-[#d6bc70]/30 px-3 text-xs text-[#ead58a]" onClick={async () => { try { await navigator.clipboard.writeText(gift.redemptionCode!); setCopiedCode(gift.redemptionCode!); } catch { setCopiedCode(null); } }}>{copiedCode === gift.redemptionCode ? "Скопировано" : "Скопировать код"}</button><p className="mt-2 text-xs text-white/55">Покажи подарок администратору клуба. Действует до {gift.validUntil ? new Date(gift.validUntil).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" }) : "указанной даты"}. Статус: {gift.status === "used" ? "использован" : gift.status === "expired" ? "истёк" : "доступен"}.</p></div> : null}
+          {gift.tournamentId ? <p className="mt-3 rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-left text-xs leading-5 text-[#e2cf91]">Турнир «{gift.tournamentTitle || "указанный турнир"}»{gift.tournamentStartAt ? ` · ${new Date(gift.tournamentStartAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })} МСК` : ""}<br />Код действует только для этого события и его разрешённого этапа. Сотрудник клуба подтвердит применение; подарок сам не меняет стек, цену, рейтинг или результаты.</p> : null}
           {gift.day === 30 && gift.memorialAwardGranted ? <p className="mt-4 rounded-xl border border-[#d6bc70]/25 bg-[#d6bc70]/[.07] p-3 text-sm text-[#ead58a]">Памятная награда РЕРЕЙЗ 2026 также добавлена в твой профиль.</p> : null}
           {gift.granted === false ? <p className="mt-4 rounded-xl border border-[#d8bd78]/20 bg-black/20 p-3 text-sm text-[#e3d4a9]">{gift.unavailableReason || "Подарок пока недоступен"}</p> : null}
           {isYearSummaryGift(gift) && gift.targetUrl ? <div className="mt-5">
@@ -233,8 +237,9 @@ export function AdventHomePromo({ playerId }: { playerId: string }) {
         const data = await request("/api/advent/2026");
         if (!active || data.enabled !== true || data.started !== true || data.ended === true) return;
         const availableDoors = (data.doors as Door[]).filter((door) => door.state === "available");
-        const available = availableDoors.length;
-        setLabel(available > 0 ? `Открой подарок • ${available} доступно` : "Смотреть календарь");
+        const moscowDay = typeof data.moscowDate === "string" ? Number(data.moscowDate.slice(-2)) : 0;
+        const todayAvailable = availableDoors.some((door) => door.day === moscowDay);
+        setLabel(todayAvailable ? "Открой подарок дня" : "Смотреть календарь");
         setVisible(true);
         if (availableDoors.length && typeof data.moscowDate === "string") {
           const key = `reraise.advent.prompt.${playerId}.${data.moscowDate}`;
@@ -254,14 +259,21 @@ export function AdventHomePromo({ playerId }: { playerId: string }) {
   };
   if (!visible) return null;
   return <>
-    <Link href="/advent/2026" data-testid="home-advent-promo" className="advent-home-promo mb-3 flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#cdb66c]/35 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.13),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] px-4 py-3 shadow-[0_10px_35px_rgba(0,0,0,.28)]">
-      <span><span className="block text-[10px] font-semibold tracking-[.2em] text-[#d8c47e]">АДВЕНТ РЕРЕЙЗ · 2026</span><span className="mt-1 block text-sm font-medium text-white">{label}</span></span>
-      <span aria-hidden="true" className="ml-3 text-xl text-[#e3cc79]">→</span>
+    <Link href="/advent/2026" data-testid="home-advent-promo" className="advent-home-promo group relative mb-3 flex min-h-[68px] items-center justify-between overflow-hidden rounded-2xl border border-[#d7bf72]/45 bg-[radial-gradient(ellipse_at_72%_10%,rgba(229,199,105,.18),transparent_46%),linear-gradient(115deg,#12311f,#08130d)] px-3 py-2.5 shadow-[0_10px_35px_rgba(0,0,0,.32)]">
+      <span aria-hidden="true" className="pointer-events-none absolute -right-4 -top-5 h-20 w-20 rounded-full bg-[#d7bd64]/10 blur-xl" />
+      <span className="relative flex min-w-0 items-center gap-3">
+        <svg aria-hidden="true" viewBox="0 0 64 64" className="h-12 w-12 shrink-0 drop-shadow-[0_4px_7px_rgba(0,0,0,.5)]">
+          <defs><linearGradient id="advent-box" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#2c7650"/><stop offset="1" stopColor="#0b2a1b"/></linearGradient><linearGradient id="advent-ribbon" x1="0" x2="1"><stop stopColor="#fff0ad"/><stop offset=".48" stopColor="#d4b356"/><stop offset="1" stopColor="#f2dc8f"/></linearGradient></defs>
+          <path d="M11 26 32 17l21 9v27H11z" fill="url(#advent-box)" stroke="#d7bf72" strokeWidth="1.5"/><path d="m11 26 21 9 21-9M32 35v18" fill="none" stroke="#e9d27f" strokeOpacity=".7" strokeWidth="1.2"/><path d="M28 20c-10-1-11-8-6-9 5-1 9 7 10 9 1-3 5-10 10-9 5 1 4 8-6 9" fill="none" stroke="url(#advent-ribbon)" strokeWidth="3" strokeLinecap="round"/><path d="M29 20h6v33h-6zM9 24h46v6H9z" fill="url(#advent-ribbon)"/><path d="M19 18l1-2m24 3 2-3M8 16l1-2" stroke="#f7edc8" strokeLinecap="round"/>
+        </svg>
+        <span className="min-w-0"><span className="block truncate text-[10px] font-semibold tracking-[.16em] text-[#e4d28f]">Новогодний адвент РЕРЕЙЗ</span><span className="mt-1 block text-sm font-semibold text-white">{label}</span></span>
+      </span>
+      <span aria-hidden="true" className="relative ml-2 shrink-0 text-xl text-[#f0d47a] transition-transform group-hover:translate-x-1">→</span>
     </Link>
     {promptDoor ? <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) dismissPrompt(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="advent-welcome-title" className="advent-welcome-card w-full max-w-md rounded-[28px] border border-[#d9c477]/55 bg-[radial-gradient(ellipse_at_top,#193b29,#07120d_68%)] p-6 text-center shadow-[0_24px_100px_rgba(0,0,0,.7)]">
         <p className="text-[10px] tracking-[.3em] text-[#d3bd77]">РЕРЕЙЗ · {promptDoor} ДЕКАБРЯ</p><h2 id="advent-welcome-title" className="mt-3 text-2xl font-semibold text-[#f1e4bc]">Твой новогодний календарь уже здесь</h2><p className="mt-3 text-sm leading-6 text-white/70">Дверь {promptDoor} ждёт тебя. Открой календарь и посмотри, что приготовил клуб.</p>
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center"><Link href="/advent/2026" onClick={dismissPrompt} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#d9bd68] px-5 font-semibold text-[#11170f]">Открыть Advent</Link><button type="button" onClick={dismissPrompt} className="min-h-12 rounded-xl border border-white/15 px-5 text-sm text-white/75">Позже сегодня</button></div>
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center"><Link href="/advent/2026" onClick={dismissPrompt} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#d9bd68] px-5 font-semibold text-[#11170f]">Открыть календарь</Link><button type="button" onClick={dismissPrompt} className="min-h-12 rounded-xl border border-white/15 px-5 text-sm text-white/75">Позже сегодня</button></div>
       </section>
     </div> : null}
   </>;
