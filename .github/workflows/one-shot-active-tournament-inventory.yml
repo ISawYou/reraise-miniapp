@@ -1,0 +1,143 @@
+name: One-shot Active Tournament Blocker Inventory
+
+on:
+  push:
+    branches:
+      - diagnostics/active-tournament-records-20261223
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$VPS_SSH_KEY" ] && [ -n "$VPS_SSH_HOST" ] && [ -n "$VPS_SSH_USER" ]
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          timeout --signal=TERM --kill-after=2s 15s ssh-keyscan -p "$VPS_SSH_PORT" -H "$VPS_SSH_HOST" >> "$HOME/.ssh/known_hosts"
+
+      - name: Read current blocking tournament records
+        env:
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          timeout --signal=TERM --kill-after=5s 90s ssh \
+            -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+            "$VPS_SSH_USER@$VPS_SSH_HOST" bash -s <<'REMOTE_SCRIPT'
+          set -Eeuo pipefail
+          LOCK_PATH=/var/lock/poker-production.lock
+          DB_CONTAINER=poker-clock-db
+          APP_CONTAINER=re-raise
+          CLOCK_CONTAINER=poker-clock
+          exec 9>"$LOCK_PATH"
+          flock -w 30 -x 9 || { echo "STOP: shared production lock unavailable" >&2; exit 1; }
+          timeout --signal=TERM --kill-after=2s 8s docker info >/dev/null
+          for container in "$APP_CONTAINER" "$DB_CONTAINER" "$CLOCK_CONTAINER"; do
+            state="$(timeout --signal=TERM --kill-after=2s 8s docker inspect "$container" --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}')"
+            printf 'container_%s=%s\n' "$container" "$state"
+          done
+
+          rows="$(timeout --signal=TERM --kill-after=3s 20s docker exec -i "$DB_CONTAINER" \
+            psql -X -q -v ON_ERROR_STOP=1 -U reraise -d reraise -At <<'SQL'
+          BEGIN TRANSACTION READ ONLY;
+          SET LOCAL statement_timeout = '5000ms';
+          WITH facts AS (
+            SELECT
+              t.id,
+              t.title,
+              t.start_at,
+              t.status,
+              t.start_at <= statement_timestamp() AS start_time_elapsed,
+              EXISTS (
+                SELECT 1 FROM public.tournament_attendance AS a
+                WHERE a.tournament_id = t.id AND (a.arrived OR a.arrived_at IS NOT NULL)
+              ) AS attendance_recorded,
+              EXISTS (
+                SELECT 1 FROM public.tournament_live_entries AS e
+                WHERE e.tournament_id = t.id AND e.arrived
+              ) AS live_entry_arrived,
+              EXISTS (
+                SELECT 1 FROM public.tournament_player_eliminations AS e
+                WHERE e.tournament_id = t.id AND e.eliminated
+              ) AS elimination_recorded,
+              EXISTS (
+                SELECT 1 FROM public.tournament_pko_events AS p
+                WHERE p.tournament_id = t.id
+              ) AS pko_event_recorded
+            FROM public.tournaments AS t
+            WHERE t.status IN ('open', 'closed')
+          )
+          SELECT json_build_object(
+            'id', id::text,
+            'title', title,
+            'start_at_msk', to_char(start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD HH24:MI:SS'),
+            'status', status,
+            'gate_reasons', jsonb_strip_nulls(jsonb_build_object(
+              'start_time_elapsed', CASE WHEN start_time_elapsed THEN true END,
+              'attendance_recorded', CASE WHEN attendance_recorded THEN true END,
+              'live_entry_arrived', CASE WHEN live_entry_arrived THEN true END,
+              'elimination_recorded', CASE WHEN elimination_recorded THEN true END,
+              'pko_event_recorded', CASE WHEN pko_event_recorded THEN true END
+            ))
+          )::text
+          FROM facts
+          WHERE start_time_elapsed OR attendance_recorded OR live_entry_arrived OR elimination_recorded OR pko_event_recorded
+          ORDER BY start_at, id;
+          ROLLBACK;
+          SQL
+          )"
+          printf '%s\n' "$rows" | python3 -c '
+          import json, sys, urllib.parse, urllib.request
+          records = [json.loads(line) for line in sys.stdin if line.strip()]
+          print("blocking_record_count=" + str(len(records)))
+          if not records:
+              print("blocking_records=[]")
+              raise SystemExit(0)
+          ids = ",".join(r["id"] for r in records)
+          url = "https://re-raise.ru/api/tournaments/live-state?ids=" + urllib.parse.quote(ids, safe=",")
+          clock_by_id = {}
+          try:
+              with urllib.request.urlopen(url, timeout=8) as response:
+                  data = json.loads(response.read())
+              for tournament_id, summary in (data.get("results") or {}).items():
+                  clock = summary.get("clock") if isinstance(summary, dict) else None
+                  clock_by_id[tournament_id] = clock if isinstance(clock, dict) else None
+          except Exception:
+              pass
+          for record in records:
+              clock = clock_by_id.get(record["id"])
+              status = clock.get("status") if clock else "unavailable_or_not_linked"
+              record["poker_clock_status"] = status
+              record["poker_clock_started_at"] = clock.get("startedAt") if clock else None
+              if status in ("running", "paused"):
+                  record["actual_state"] = "clock_active"
+              elif status == "finished":
+                  record["actual_state"] = "clock_finished_but_reraise_not_completed"
+              elif status == "draft":
+                  record["actual_state"] = "clock_not_started_or_draft"
+              else:
+                  record["actual_state"] = "clock_state_unavailable_or_unlinked"
+          print("blocking_records=" + json.dumps(records, ensure_ascii=False, separators=(",", ":")))
+          '
+          REMOTE_SCRIPT
