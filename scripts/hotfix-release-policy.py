@@ -6,6 +6,7 @@ caller must obtain each evidence field from trusted GitHub/VPS checks; unknown
 or caller-asserted request-drain state is not sufficient for a live release.
 """
 import json
+import re
 import sys
 
 PROTECTED_PATHS = (
@@ -24,6 +25,9 @@ PROTECTED_PATHS = (
     "features/tournament",
     "lib/repositories/tournament",
     "app/api/tournaments/",
+    "app/api/admin/tournaments/",
+    "app/api/admin/registrations/",
+    "app/api/admin/pko/",
 )
 APP_CHANGE_ROOTS = ("app/", "components/", "features/", "lib/", "public/")
 # There is currently no implemented, trusted Nginx drain/status integration.
@@ -39,9 +43,9 @@ def evaluate(evidence: dict) -> list[str]:
         blocked.append("approval must be initiated by repository owner ISawYou")
     if approval.get("pr") != target.get("pr") or approval.get("sha") != target.get("sha"):
         blocked.append("owner approval must name the exact target PR and SHA")
-    if not isinstance(target.get("pr"), int) or target.get("pr", 0) <= 0:
+    if type(target.get("pr")) is not int or target.get("pr", 0) <= 0:
         blocked.append("target PR number is missing")
-    if not isinstance(target.get("sha"), str) or len(target.get("sha", "")) != 40:
+    if not isinstance(target.get("sha"), str) or not re.fullmatch(r"[0-9a-fA-F]{40}", target.get("sha", "")):
         blocked.append("target SHA is missing or malformed")
     if evidence.get("exact_head_ci") is not True:
         blocked.append("exact-head CI is not confirmed")
