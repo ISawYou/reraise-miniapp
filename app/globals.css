@@ -397,3 +397,30 @@ html[data-winter-concept="frost"] .winter-divider svg { stroke: #c3e1d9; }
 @media (max-width: 430px) {
   .wrapped-card-actions { grid-template-columns: minmax(0, 1fr); margin-inline: auto; }
 }
+
+/* Keep the format illustration in its own column instead of under story copy. */
+.wrapped-format-hero {
+  display: grid;
+  min-height: 210px;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 10px;
+}
+.wrapped-format-hero-art {
+  position: relative;
+  top: auto;
+  right: auto;
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  height: clamp(150px, 32vw, 260px);
+  min-width: 0;
+}
+.wrapped-format-hero-stat {
+  grid-column: 1;
+  grid-row: 1;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 0;
+}
+.wrapped-format-hero-stat span { overflow-wrap: anywhere; }
