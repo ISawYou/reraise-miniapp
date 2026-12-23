@@ -82,6 +82,38 @@
 @media(max-width:430px){.wrapped-recognition-card{grid-template-columns:1fr;grid-template-areas:"art" "value" "title" "copy" "signature";gap:6px;padding:20px 19px}.wrapped-recognition-medal{width:min(47vw,160px)}.wrapped-recognition-value{min-height:56px;font-size:clamp(48px,16vw,72px)}.wrapped-recognition-card::after{width:48%;justify-self:center}.wrapped-recognition-card>p{text-align:center}}
 @media(min-width:700px){.wrapped-recognition-card{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-areas:"art title" "art value" "art copy" "signature signature";min-height:310px;text-align:left}.wrapped-recognition-medal{width:min(24vw,200px);grid-area:art}.wrapped-recognition-value{justify-self:start}.wrapped-recognition-card::after{grid-area:title;justify-self:start;width:75%}.wrapped-recognition-card>p{text-align:left}.wrapped-recognition-signature{justify-self:center}}
 
+/* Wrapped safe area: Telegram's system and content insets are separate layers.
+   Use their sum once, then take the larger of that and browser env() values. */
+.wrapped-shell {
+  --wrapped-safe-top: max(env(safe-area-inset-top, 0px), var(--app-top-offset, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --wrapped-safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --wrapped-safe-left: max(env(safe-area-inset-left, 0px), calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)));
+  --wrapped-safe-right: max(env(safe-area-inset-right, 0px), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)));
+  min-height: 100svh;
+  min-height: 100dvh;
+}
+.wrapped-progress { top: max(13px, calc(var(--wrapped-safe-top) + 10px)); left: max(14px, calc(var(--wrapped-safe-left) + 14px)); right: max(62px, calc(var(--wrapped-safe-right) + 62px)); }
+.wrapped-close { top: max(19px, calc(var(--wrapped-safe-top) + 16px)); right: max(17px, calc(var(--wrapped-safe-right) + 17px)); width: 44px; height: 44px; }
+.wrapped-story { padding-top: calc(var(--wrapped-safe-top) + 72px); padding-bottom: calc(var(--wrapped-safe-bottom) + 74px); }
+.wrapped-intro { padding-bottom: calc(var(--wrapped-safe-bottom) + 112px); }
+.wrapped-format { padding-bottom: calc(var(--wrapped-safe-bottom) + 128px); }
+.wrapped-brand { bottom: calc(var(--wrapped-safe-bottom) + 27px); left: max(29px, calc(var(--wrapped-safe-left) + 29px)); }
+.wrapped-hint { bottom: calc(var(--wrapped-safe-bottom) + 27px); right: max(29px, calc(var(--wrapped-safe-right) + 29px)); }
+.wrapped-tap { top: calc(var(--wrapped-safe-top) + 42px); bottom: calc(var(--wrapped-safe-bottom) + 45px); }
+.wrapped-preview-label { top: calc(var(--wrapped-safe-top) + 31px); left: max(17px, calc(var(--wrapped-safe-left) + 17px)); }
+.wrapped-content { max-height: calc(100svh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 142px); max-height: calc(100dvh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 142px); }
+.wrapped-intro .wrapped-content { min-height: calc(100svh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 175px); min-height: calc(100dvh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 175px); }
+.wrapped-dialog { max-height: calc(100svh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 40px); max-height: calc(100dvh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 40px); }
+@media (min-width: 700px) {
+  .wrapped-progress { left: max(12vw, calc((100vw - 760px) / 2), calc(var(--wrapped-safe-left) + 14px)); right: max(12vw, calc((100vw - 760px) / 2), calc(var(--wrapped-safe-right) + 62px)); }
+  .wrapped-close { right: max(12vw, calc((100vw - 760px) / 2), calc(var(--wrapped-safe-right) + 17px)); }
+  .wrapped-hint { right: max(12vw, calc((100vw - 760px) / 2), calc(var(--wrapped-safe-right) + 29px)); }
+  .wrapped-brand { left: max(12vw, calc((100vw - 760px) / 2), calc(var(--wrapped-safe-left) + 29px)); }
+}
+@media (max-width: 380px) {
+  .wrapped-content { max-height: calc(100svh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 130px); max-height: calc(100dvh - var(--wrapped-safe-top) - var(--wrapped-safe-bottom) - 130px); }
+}
+
 :root {
   --font-ui: Arial, Helvetica, sans-serif;
   --terms-surface: rgba(255, 255, 255, 0.06);
