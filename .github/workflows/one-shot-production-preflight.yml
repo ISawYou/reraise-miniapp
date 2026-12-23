@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          node <<'NODE'
+          runtime_sha="$(node <<'NODE'
           const headers = {
             Accept: "application/vnd.github+json",
             Authorization: "Bearer " + process.env.GH_TOKEN,
@@ -99,7 +99,9 @@ jobs:
             })
             .catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
-          echo "expected_sha=$(sed -n 's/^runtime_sha=//p' "$GITHUB_OUTPUT" | tail -n 1)" >> "$GITHUB_OUTPUT"
+          )"
+          [[ "$runtime_sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "expected_sha=$runtime_sha" >> "$GITHUB_OUTPUT"
           node <<'NODE'
           const crypto = require("node:crypto");
           const fs = require("node:fs");
