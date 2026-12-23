@@ -137,6 +137,11 @@ if args[0] == "compose":
         state["Health"]["Status"] = "healthy"
         state_file.write_text(json.dumps(state))
         sys.exit(0)
+if args[0] == "exec":
+    # The deploy-side tournament gate must receive a numeric result from the
+    # same disposable-PostgreSQL-tested query used by Production Diagnostics.
+    print("1" if os.environ["DEPLOY_TEST_MODE"] == "active_tournament" else "0")
+    sys.exit(0)
 sys.exit(99)
 '''
 
@@ -237,6 +242,15 @@ def run_case(mode):
             assert (base / "docker-compose.rollback.yml").read_text() == "old compose\n", output
             assert canonical.read_text() == "old compose\n", output
             assert (base / "recovery_tag").read_text() == OLD, output
+        elif mode == "active_tournament":
+            assert process.returncode != 0, output
+            assert "Active-tournament gate blocked deploy" in output, output
+            assert json.loads(state.read_text())["Image"] == OLD, output
+            assert canonical.read_text() == "old compose\n", output
+            assert not (base / "compose_up_calls").exists(), output
+            assert not (base / ".deploy-recovery-state").exists(), output
+            assert not list(base.glob("docker-compose.rollback.yml*")), output
+            assert "Pulled" not in output, output
         elif mode in ("checksum_mismatch", "candidate_tampered_after_pull", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch", "source_ref_mismatch", "ambiguous_source"):
             assert process.returncode != 0, output
             assert json.loads(state.read_text())["Image"] == OLD, output
@@ -294,7 +308,7 @@ def run_case(mode):
         print(f"PASS {mode}")
 
 
-for scenario in ("success", "success_manual_rollback", "failure", "timeout", "interrupted", "stale_marker", "runtime_unavailable", "checksum_mismatch", "candidate_tampered_after_pull", "restore_interrupted", "rotation", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch", "source_ref_mismatch", "ambiguous_source"):
+for scenario in ("success", "success_manual_rollback", "failure", "timeout", "interrupted", "stale_marker", "runtime_unavailable", "active_tournament", "checksum_mismatch", "candidate_tampered_after_pull", "restore_interrupted", "rotation", "missing_pair_image", "pair_tag_mismatch", "pair_checksum_mismatch", "source_ref_mismatch", "ambiguous_source"):
     run_case(scenario)
 
 
