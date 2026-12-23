@@ -39,7 +39,7 @@ export type Advent2026Day = {
 };
 
 /** v2 removes inventory/budget caps and requires a real-gift pool for every door. */
-export type Advent2026Config = { enabled: boolean; distributionVersion?: 2; days: Advent2026Day[] };
+export type Advent2026Config = { enabled: boolean; distributionVersion?: 2; tournamentBindingVersion?: 1; days: Advent2026Day[] };
 
 export type AdventTournamentTarget = {
   id: string;
@@ -53,6 +53,8 @@ export type AdventTournamentTarget = {
   isFinal: boolean;
   /** Must come from an explicit tournament rule; the current schema has none. */
   supportsAddons?: boolean;
+  /** Approved for this Advent door by the owner where the schedule row has no field. */
+  supportsReEntries?: boolean;
 };
 
 const ADVENT_TOURNAMENT_GIFT_TYPES = new Set<Advent2026GiftType>([
@@ -65,13 +67,15 @@ export function isAdventTournamentGiftType(type: Advent2026GiftType): boolean {
 
 export function isAdventTournamentGiftCompatible(type: Advent2026GiftType, target: AdventTournamentTarget): boolean {
   if (type === "stack_5000" || type === "stack_10000") {
-    return target.kind !== "cash" && target.startingStack !== null && target.startingStack > 0;
+    // Staff applies the chip bonus at the initial seating; legacy schedule
+    // rows may not store the otherwise standard tournament starting stack.
+    return target.kind !== "cash" && (target.startingStack === null || target.startingStack > 0);
   }
   if (type === "free_entry") return target.kind === "paid";
-  if (type === "free_reentry") return target.kind === "paid" && target.maxReEntries !== null && target.maxReEntries > 0 && target.reentryFeeRub !== null && target.reentryFeeRub !== undefined && target.reentryFeeRub > 0;
-  // The canonical tournament row has no addon-enabled setting. Do not infer
-  // an approved add-on rule from the format name alone.
-  if (type === "free_addon") return target.supportsAddons === true && !target.isFinal && !["qualification_final", "phoenix"].includes(target.tournamentType);
+  if (type === "free_reentry") return target.kind !== "cash" && (target.supportsReEntries === true || (target.kind === "paid" && target.maxReEntries !== null && target.maxReEntries > 0 && target.reentryFeeRub !== null && target.reentryFeeRub !== undefined && target.reentryFeeRub > 0));
+  // Advent supplies this flag only for an exact campaign date, based on the
+  // owner's explicit confirmation. No global tournament rule is inferred.
+  if (type === "free_addon") return target.supportsAddons === true;
   return false;
 }
 
@@ -98,7 +102,7 @@ export const DEFAULT_ADVENT_2026_CONFIG: Advent2026Config = { enabled: false, da
 export function validateAdvent2026Config(value: unknown): Advent2026Config | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
-  if (typeof raw.enabled !== "boolean" || (raw.distributionVersion !== undefined && raw.distributionVersion !== 2) || !Array.isArray(raw.days) || raw.days.length !== ADVENT_2026_DAYS.length) return null;
+  if (typeof raw.enabled !== "boolean" || (raw.distributionVersion !== undefined && raw.distributionVersion !== 2) || (raw.tournamentBindingVersion !== undefined && raw.tournamentBindingVersion !== 1) || !Array.isArray(raw.days) || raw.days.length !== ADVENT_2026_DAYS.length) return null;
   const days: Advent2026Day[] = [];
   for (const expected of ADVENT_2026_DAYS) {
     const item = raw.days.find((entry) => entry && typeof entry === "object" && (entry as Record<string, unknown>).day === expected) as Record<string, unknown> | undefined;
@@ -125,7 +129,8 @@ export function validateAdvent2026Config(value: unknown): Advent2026Config | nul
       if (!Number.isInteger(gift.validDays) || (gift.validDays as number) < 1 || (gift.validDays as number) > 365) return null;
       if (typeof gift.eventCode !== "string" || gift.eventCode.length > 100) return null;
       if (isAdventTournamentGiftType(gift.type as Advent2026GiftType)) {
-        if (gift.active && (gift.weight as number) > 0 && !isValidTournamentId(gift.eventCode as string)) return null;
+        if (gift.eventCode && !isValidTournamentId(gift.eventCode as string)) return null;
+        if (gift.active && (gift.weight as number) > 0 && !gift.eventCode && raw.tournamentBindingVersion !== 1) return null;
       }
       if (raw.distributionVersion === 2 && gift.type === "digital_surprise") return null;
       if (raw.distributionVersion === 2 && gift.maxIssues !== null) return null;
@@ -142,5 +147,5 @@ export function validateAdvent2026Config(value: unknown): Advent2026Config | nul
     if (item.published && expected !== 22 && gifts.filter((gift) => gift.active && gift.weight > 0 && !isAdventTournamentGiftType(gift.type) && gift.type !== "digital_surprise").length === 0) return null;
     days.push({ day: expected, published: item.published, title: item.title as string, description: item.description as string, imageUrl, contentType: contentType as Advent2026Day["contentType"], targetUrl, itemCode: item.itemCode as string, message: item.message as string, gifts, dailyBudget: item.dailyBudget as number | null });
   }
-  return { enabled: raw.enabled, ...(raw.distributionVersion === 2 ? { distributionVersion: 2 as const } : {}), days };
+  return { enabled: raw.enabled, ...(raw.distributionVersion === 2 ? { distributionVersion: 2 as const } : {}), ...(raw.tournamentBindingVersion === 1 ? { tournamentBindingVersion: 1 as const } : {}), days };
 }

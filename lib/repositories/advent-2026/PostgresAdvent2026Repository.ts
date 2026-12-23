@@ -1,49 +1,19 @@
 import "server-only";
 
 import { randomInt, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { advent2026AdminAudit, advent2026Claims, appSettings, players, results, tournaments } from "@/lib/db/schema";
 import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
 import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026CalendarYearBoundsUtc, advent2026DoorStartUtc } from "@/lib/advent-2026-time";
+import { resolveAdventDayTournamentBindings, resolveAdventGiftTournament, withOwnerApprovedAdventTerms, type AdventScheduledTournament } from "@/features/advent-2026-tournament-binding";
 
 export class Advent2026UnavailableError extends Error {}
 export class Advent2026DoorClosedError extends Error {}
 
-type TournamentTarget = {
-  id: string;
-  title: string;
-  startAt: Date;
-  status: string;
-  kind: string;
-  tournamentType: string;
-  startingStack: number | null;
-  maxReEntries: number | null;
-  isFinal: boolean;
-};
-
-function prepareDayTournamentTargets(day: Advent2026Config["days"][number], targets: TournamentTarget[], now: Date) {
-  if (day.day === 22) return day;
-  const doorStart = advent2026DoorStartUtc(day.day);
-  const eligibleAfter = doorStart > now ? doorStart : now;
-  const expiresAt = new Date(eligibleAfter.getTime() + 30 * 86400000);
-  return {
-    ...day,
-    gifts: day.gifts.map((gift) => {
-      if (!isAdventTournamentGiftType(gift.type)) return gift;
-      const target = targets.find((item) => item.status === "open" && item.startAt > eligibleAfter && item.startAt <= expiresAt && isAdventTournamentGiftCompatible(gift.type, item));
-      return target
-        ? { ...gift, active: true, eventCode: target.id, description: `${gift.description} Только для турнира «${target.title}» (${target.id}); применяет сотрудник клуба.` }
-        : { ...gift, active: false, eventCode: "" };
-    }),
-  };
-}
-
-function isValidV2DrawGift(gift: Advent2026Gift, target: TournamentTarget | undefined, now: Date): boolean {
-  if (gift.type === "digital_surprise") return false;
-  if (!isAdventTournamentGiftType(gift.type)) return true;
-  return Boolean(target && target.status === "open" && target.startAt > now && target.startAt.getTime() <= now.getTime() + gift.validDays * 86400000 && isAdventTournamentGiftCompatible(gift.type, target));
+function renderTournamentStartAt(value: Date): string {
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(value) + " МСК";
 }
 
 function safeConfig(value: unknown): Advent2026Config {
@@ -53,7 +23,12 @@ function safeConfig(value: unknown): Advent2026Config {
 export class PostgresAdvent2026Repository {
   async getConfig(): Promise<Advent2026Config> {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).limit(1);
-    return row ? safeConfig(row.value) : DEFAULT_ADVENT_2026_CONFIG;
+    const config = row ? safeConfig(row.value) : DEFAULT_ADVENT_2026_CONFIG;
+    if (config.tournamentBindingVersion !== 1) return config;
+    const now = new Date();
+    const targets = await db.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
+      .from(tournaments).where(and(eq(tournaments.status, "open"), gt(tournaments.startAt, now), lt(tournaments.startAt, ADVENT_2026_CLAIM_END_UTC))).orderBy(tournaments.startAt);
+    return { ...config, days: config.days.map((day) => resolveAdventDayTournamentBindings(day, targets, now)) };
   }
 
   async saveConfig(actorId: string, next: Advent2026Config, action: string): Promise<void> {
@@ -83,18 +58,42 @@ export class PostgresAdvent2026Repository {
       const next: Advent2026Config = {
         enabled: true,
         distributionVersion: 2,
+        tournamentBindingVersion: 1,
         days: ADVENT_2026_CAMPAIGN_PRESET.days.map((presetDay) => {
-          const day = prepareDayTournamentTargets(presetDay, targets, new Date());
-          const current = currentDays.get(day.day);
+          const current = currentDays.get(presetDay.day);
           // Keep the published Wrapped door intact. Gift claims are immutable
           // snapshots; this explicit campaign approval changes future draws.
-          return day.day === 22 && current?.published
-            ? { ...current, contentType: "wrapped", targetUrl: "/wrapped/2026", gifts: [], dailyBudget: null }
-            : day;
+          const preserved = presetDay.day === 22 && current?.published
+            ? { ...current, contentType: "wrapped" as const, targetUrl: "/wrapped/2026", gifts: [], dailyBudget: null }
+            : presetDay;
+          return resolveAdventDayTournamentBindings(preserved, targets, new Date(), true);
         }),
       };
       await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
       await tx.insert(advent2026AdminAudit).values({ actorId, action: "apply_campaign_preset", beforeState: before, afterState: next });
+      return next;
+    }, { isolationLevel: "read committed" });
+  }
+
+  /**
+   * Refresh only the tournament targets in the already active V2 campaign.
+   * No door, claim, status, ordinary gift or published content is replaced.
+   */
+  async refreshTournamentBindings(actorId: string, now = new Date()): Promise<Advent2026Config> {
+    return db.transaction(async (tx) => {
+      await tx.insert(appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: DEFAULT_ADVENT_2026_CONFIG }).onConflictDoNothing({ target: appSettings.key });
+      const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).for("update");
+      const before = safeConfig(row?.value);
+      if (!before.enabled || before.distributionVersion !== 2) throw new Advent2026UnavailableError("Обновление привязок доступно только для включённой кампании нового выпуска");
+      const targets = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
+        .from(tournaments).where(and(eq(tournaments.status, "open"), gt(tournaments.startAt, now), lt(tournaments.startAt, ADVENT_2026_CLAIM_END_UTC))).orderBy(tournaments.startAt);
+      const next: Advent2026Config = {
+        ...before,
+        tournamentBindingVersion: 1,
+        days: before.days.map((day) => resolveAdventDayTournamentBindings(day, targets, now, true)),
+      };
+      await tx.update(appSettings).set({ value: next, updatedAt: now }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
+      await tx.insert(advent2026AdminAudit).values({ actorId, action: "refresh_tournament_bindings", beforeState: before, afterState: next });
       return next;
     }, { isolationLevel: "read committed" });
   }
@@ -205,18 +204,27 @@ export class PostgresAdvent2026Repository {
         const id = (item.rewardSnapshot as Record<string, unknown>).giftId;
         if (typeof id === "string") issuedByGift.set(id, (issuedByGift.get(id) ?? 0) + 1);
       }
-      const targetIds = door.gifts.filter((gift) => gift.active && gift.weight > 0 && isAdventTournamentGiftType(gift.type)).map((gift) => gift.eventCode);
-      const v2Targets = config.distributionVersion === 2 && targetIds.length > 0
-        ? await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
-          .from(tournaments).where(and(eq(tournaments.status, "open"), inArray(tournaments.id, targetIds)))
-        : [];
-      const v2TargetsById = new Map(v2Targets.map((target) => [target.id, target]));
+      const tournamentByGiftId = new Map<string, AdventScheduledTournament>();
+      if (config.distributionVersion === 2) {
+        const targets = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
+          .from(tournaments).where(and(
+            eq(tournaments.status, "open"),
+            gte(tournaments.startAt, advent2026DoorStartUtc(day)),
+            lt(tournaments.startAt, advent2026DoorStartUtc(day + 1)),
+            gt(tournaments.startAt, now),
+          )).orderBy(tournaments.startAt);
+        for (const gift of door.gifts) {
+          if (!gift.active || gift.weight <= 0 || !isAdventTournamentGiftType(gift.type)) continue;
+          const target = resolveAdventGiftTournament(day, gift, targets, now);
+          if (target) tournamentByGiftId.set(gift.id, target);
+        }
+      }
       const candidates = door.gifts.filter((gift) => gift.active && gift.weight > 0 && (config.distributionVersion === 2
-        ? isValidV2DrawGift(gift, isAdventTournamentGiftType(gift.type) ? v2TargetsById.get(gift.eventCode) : undefined, now)
+        ? !isAdventTournamentGiftType(gift.type) || tournamentByGiftId.has(gift.id)
         : (gift.maxIssues === null || (issuedByGift.get(gift.id) ?? 0) < gift.maxIssues) && (door.dailyBudget === null || issuedCost + gift.estimatedCost <= door.dailyBudget)));
       const totalWeight = candidates.reduce((sum, gift) => sum + gift.weight, 0);
       if (!candidates.length || totalWeight <= 0) {
-        if (config.distributionVersion === 2) throw new Advent2026UnavailableError("Для этой двери нет доступных клубных подарков. Сообщите администратору.");
+        if (config.distributionVersion === 2) throw new Advent2026UnavailableError("Не удалось подтвердить доступный подарок. Обратитесь к сотруднику клуба.");
         // Depleted physical gifts and exhausted budgets must not block a door.
         // This free digital receipt is durable and idempotent by player/day.
         let memorialAwardGranted = false;
@@ -248,9 +256,9 @@ export class PostgresAdvent2026Repository {
       for (const candidate of candidates) { choice -= candidate.weight; if (choice < 0) { selected = candidate; break; } }
       const redemptionCode = `RR26-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
       const validUntil = new Date(now.getTime() + selected.validDays * 86400000).toISOString();
-      const selectedTournament = config.distributionVersion === 2 && isAdventTournamentGiftType(selected.type) ? v2TargetsById.get(selected.eventCode) : undefined;
+      const selectedTournament = config.distributionVersion === 2 && isAdventTournamentGiftType(selected.type) ? tournamentByGiftId.get(selected.id) : undefined;
       const selectedDescription = selectedTournament
-        ? `${selected.description} Применить можно только к турниру «${selectedTournament.title}» (${selectedTournament.id}); сотрудник подтвердит применение.`
+        ? `${selected.description} Турнир: «${selectedTournament.title}», ${renderTournamentStartAt(new Date(selectedTournament.startAt!))}. Подарок действует только для этого события и соответствующего этапа; фактическое применение подтверждает сотрудник клуба. Он не меняет стек, стоимость участия, рейтинг или турнирный Ledger автоматически.`
         : selected.description;
 
       let memorialAwardGranted = false;
@@ -265,8 +273,8 @@ export class PostgresAdvent2026Repository {
       const rewardSnapshot = {
         day, title: selected.title, description: selectedDescription, imageUrl: selected.imageUrl,
         contentType: selected.type, giftId: selected.id, giftType: selected.type, message: selectedDescription,
-        granted: true, redemptionCode, validUntil, eventCode: selected.eventCode || null,
-        ...(selectedTournament ? { tournamentId: selectedTournament.id, tournamentTitle: selectedTournament.title } : {}),
+        granted: true, redemptionCode, validUntil, eventCode: selectedTournament?.id ?? null,
+        ...(selectedTournament ? { tournamentId: selectedTournament.id, tournamentTitle: selectedTournament.title, tournamentStartAt: new Date(selectedTournament.startAt!).toISOString() } : {}),
         maxDiscount: selected.maxDiscount, estimatedCost: selected.estimatedCost,
         ...(day === 30 ? { memorialAwardGranted } : {}),
       };
@@ -298,9 +306,8 @@ export class PostgresAdvent2026Repository {
       giftCounts[row.giftType] = count;
     }
     const now = new Date();
-    const targetEnd = new Date(ADVENT_2026_CLAIM_END_UTC.getTime() + 30 * 86400000);
-    const eligibleTournaments = await db.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
-      .from(tournaments).where(and(eq(tournaments.status, "open"), gt(tournaments.startAt, now), lt(tournaments.startAt, targetEnd))).orderBy(tournaments.startAt);
+    const eligibleTournaments = await db.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
+      .from(tournaments).where(and(eq(tournaments.status, "open"), gt(tournaments.startAt, now), lt(tournaments.startAt, ADVENT_2026_CLAIM_END_UTC))).orderBy(tournaments.startAt);
     return { claims, audit, opensByDay, costs, giftCounts, eligibleTournaments };
   }
 
@@ -326,8 +333,15 @@ export class PostgresAdvent2026Repository {
       if (giftType && isAdventTournamentGiftType(giftType)) {
         const boundTournamentId = typeof snapshot.tournamentId === "string" ? snapshot.tournamentId : typeof snapshot.eventCode === "string" ? snapshot.eventCode : "";
         if (!boundTournamentId || targetTournamentId !== boundTournamentId) throw new Advent2026UnavailableError("Этот бонус можно погасить только для указанного турнира");
-        const [target] = await tx.select({ id: tournaments.id, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).limit(1);
-        if (!target || target.status === "completed" || !isAdventTournamentGiftCompatible(giftType, target)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
+        const [target] = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, lateRegistrationEndsAt: tournaments.lateRegistrationEndsAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).limit(1);
+        const approvedTarget = target ? withOwnerApprovedAdventTerms(claim.day, target) : undefined;
+        if (!target || target.status === "completed" || !approvedTarget || !isAdventTournamentGiftCompatible(giftType, approvedTarget)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
+        if ((giftType === "stack_5000" || giftType === "stack_10000" || giftType === "free_entry") && target.startAt <= now) {
+          throw new Advent2026UnavailableError("Подарок к первоначальному входу действует только до начала турнира");
+        }
+        if ((giftType === "free_reentry" || giftType === "free_addon") && target.lateRegistrationEndsAt && now > target.lateRegistrationEndsAt) {
+          throw new Advent2026UnavailableError("Период повторных входов и add-on для этого турнира завершён");
+        }
       }
       if (typeof snapshot.validUntil === "string" && new Date(snapshot.validUntil) <= now) {
         const [expired] = await tx.update(advent2026Claims).set({ status: "expired", expiredAt: now }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();

@@ -40,14 +40,20 @@ for (const width of [360, 390, 430, 1440]) {
       await page.screenshot({ path: `${out}/day-22-${width}.png`, fullPage: false });
       await page.getByRole("button", { name: "Закрыть подарок" }).click();
     }
-    if (name === "home" && !text.includes("АДВЕНТ РЕРЕЙЗ · 2026")) errors.push(`Home calendar card did not render at ${width}px`);
+    if (name === "home" && !text.includes("НОВОГОДНИЙ АДВЕНТ РЕРЕЙЗ")) errors.push(`Home calendar card did not render at ${width}px`);
     if (name === "admin" && !text.includes("АДВЕНТ РЕРЕЙЗ")) errors.push(`Admin route did not render at ${width}px`);
     if (name === "admin") {
       await page.getByText("Календарь заполнен заранее").waitFor({ timeout: 15000 });
       if (width === 360) {
         page.once("dialog", (dialog) => dialog.accept());
-        await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
-        await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
+        const refreshButton = page.getByRole("button", { name: "Обновить привязки турнирных подарков" });
+        if (await refreshButton.count()) {
+          await refreshButton.click();
+          await page.getByRole("status").filter({ hasText: "Привязки турнирных подарков обновлены" }).waitFor({ timeout: 15000 });
+        } else {
+          await page.getByRole("button", { name: "Утвердить и применить готовую кампанию" }).click();
+          await page.getByRole("status").filter({ hasText: "Подготовленная кампания применена" }).waitFor({ timeout: 15000 });
+        }
       }
     }
     if (name === "issue") {

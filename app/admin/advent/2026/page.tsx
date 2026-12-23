@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackButton } from "@/components/ui/back-button";
 import { getTelegramInitData } from "@/lib/telegram";
 import { resolveCurrentPlayer } from "@/lib/current-player";
-import { advent2026DoorStartUtc } from "@/lib/advent-2026-time";
-import { ADVENT_2026_DAYS, ADVENT_2026_GIFT_TYPES, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, type Advent2026Config, type Advent2026Day, type Advent2026DayNumber, type Advent2026Gift, type Advent2026GiftType, type AdventTournamentTarget } from "@/config/advent-2026";
+import { ADVENT_2026_DAYS, ADVENT_2026_GIFT_TYPES, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, type Advent2026Config, type Advent2026Day, type Advent2026DayNumber, type Advent2026Gift, type Advent2026GiftType } from "@/config/advent-2026";
+import { isTournamentScheduledForAdventDoor, withOwnerApprovedAdventTerms, type AdventScheduledTournament } from "@/features/advent-2026-tournament-binding";
 import { ADVENT_2026_PRESET_CATALOG } from "@/config/advent-2026-preset";
 import type { Player } from "@/types/domain";
 
@@ -41,7 +41,7 @@ export default function AdminAdvent2026Page() {
   const [opensByDay, setOpensByDay] = useState<OpenCount[]>([]);
   const [costs, setCosts] = useState<CostRow[]>([]);
   const [giftCounts, setGiftCounts] = useState<Record<string, GiftCount>>({});
-  const [eligibleTournaments, setEligibleTournaments] = useState<AdventTournamentTarget[]>([]);
+  const [eligibleTournaments, setEligibleTournaments] = useState<AdventScheduledTournament[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -71,16 +71,16 @@ export default function AdminAdvent2026Page() {
 
   useEffect(() => { void load(); }, [load]);
   const currentDay = useMemo(() => config.days.find((item) => item.day === selected) ?? config.days[0], [config.days, selected]);
-  const eligibleTournamentIds = useMemo(() => new Set(eligibleTournaments.map((item) => item.id)), [eligibleTournaments]);
-  const getGiftTargets = useCallback((gift: Advent2026Gift) => {
+  const getGiftTargets = useCallback((gift: Advent2026Gift, dayNumber = currentDay.day) => {
     if (!isAdventTournamentGiftType(gift.type)) return [];
-    const earliest = Math.max(Date.now(), advent2026DoorStartUtc(currentDay.day).getTime());
-    return eligibleTournaments.filter((target) => {
+    return eligibleTournaments.filter((rawTarget) => {
+      if (!isTournamentScheduledForAdventDoor(dayNumber, rawTarget.startAt)) return false;
+      const target = withOwnerApprovedAdventTerms(dayNumber, rawTarget);
       const startAt = new Date(target.startAt ?? "").getTime();
-      return isAdventTournamentGiftCompatible(gift.type, target) && startAt > earliest && startAt <= earliest + gift.validDays * 86400000;
+      return isAdventTournamentGiftCompatible(gift.type, target) && startAt > Date.now();
     });
   }, [currentDay.day, eligibleTournaments]);
-  const drawPool = useMemo(() => currentDay.gifts.filter((gift) => gift.active && gift.weight > 0 && gift.type !== "digital_surprise" && (!isAdventTournamentGiftType(gift.type) || (eligibleTournamentIds.has(gift.eventCode) && getGiftTargets(gift).some((target) => target.id === gift.eventCode)))), [currentDay.gifts, eligibleTournamentIds, getGiftTargets]);
+  const drawPool = useMemo(() => currentDay.gifts.filter((gift) => gift.active && gift.weight > 0 && gift.type !== "digital_surprise" && (!isAdventTournamentGiftType(gift.type) || getGiftTargets(gift).some((target) => target.id === gift.eventCode))), [currentDay.gifts, getGiftTargets]);
   const totalDrawWeight = drawPool.reduce((sum, gift) => sum + gift.weight, 0);
   const displayDayTitle = currentDay.day === 22 ? "Итоги года 2026" : currentDay.title;
   const displayDayDescription = currentDay.day === 22 ? "Персональные итоги года: турниры, достижения и яркие моменты в РЕРЕЙЗ." : currentDay.description;
@@ -130,6 +130,25 @@ export default function AdminAdvent2026Page() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось применить подготовленную кампанию"); }
     finally { setSaving(false); }
   };
+  const refreshTournamentBindings = async () => {
+    if (!loaded || saving) return;
+    if (!window.confirm("Обновить привязки турнирных подарков для будущих выдач по фактическому расписанию клуба? Уже выданные подарки, их коды, статусы, публикации дверей и claims останутся без изменений.")) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const data = await adminRequest("PUT", { action: "refresh_tournament_bindings" });
+      const overview = await adminRequest();
+      setConfig(data.config);
+      setClaims(overview.claims ?? []);
+      setAudit(overview.audit ?? []);
+      setOpensByDay(overview.opensByDay ?? []);
+      setCosts(overview.costs ?? []);
+      setGiftCounts(overview.giftCounts ?? {});
+      setEligibleTournaments(overview.eligibleTournaments ?? []);
+      setNotice("Привязки турнирных подарков обновлены по реальному расписанию. Ранее выданные подарки и их коды сохранены.");
+      setLoaded(true);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось обновить привязки турниров"); }
+    finally { setSaving(false); }
+  };
 
   if (loading) return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><p>Загружаем настройки адвента…</p></main>;
   if (!player || player.role !== "admin") return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/5 p-5"><h1 className="text-xl font-semibold">Нет доступа</h1><p className="mt-2 text-sm text-white/65">{error || "Управление календарём доступно администратору клуба."}</p><button className="mt-4 underline" onClick={() => void load()}>Повторить</button></div></main>;
@@ -163,11 +182,11 @@ export default function AdminAdvent2026Page() {
             <h2 className="mt-2 text-lg font-semibold">Календарь заполнен заранее</h2>
             <p className="mt-1 text-sm leading-6 text-white/65">Двери 23–30 доступны автоматически по московскому времени. При открытии сервер случайно выбирает один реальный подарок; повторный запрос возвращает тот же результат. Для каждой двери сохраняется ровно один claim на игрока.</p>
           </div>
-          <button type="button" disabled={!loaded || saving} onClick={() => void applyPreset()} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Утвердить и применить готовую кампанию</button>
+          {!config.enabled ? <button type="button" disabled={!loaded || saving} onClick={() => void applyPreset()} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Утвердить и применить готовую кампанию</button> : <button type="button" disabled={!loaded || saving} onClick={() => void refreshTournamentBindings()} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Обновить привязки турнирных подарков</button>}
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Случайный выбор</p><p className="mt-1 text-sm">Исходные веса — 100</p><p className="mt-1 text-[11px] leading-5 text-white/50">Недоступные турнирные бонусы исключаются до розыгрыша. Остальные активные веса автоматически нормализуются.</p></div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Реальные турниры</p><p className="mt-1 text-sm">Открытых будущих турниров: {eligibleTournaments.length}</p><p className="mt-1 text-[11px] leading-5 text-white/50">Турнирный подарок требует точного ID и совместимых подтверждённых условий. В текущей схеме нет отдельного разрешения add-on, поэтому этот бонус не участвует, пока клуб не добавит такую настройку.</p></div>
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">Реальные турниры</p><p className="mt-1 text-sm">Будущих открытых турниров: {eligibleTournaments.length}</p><p className="mt-1 text-[11px] leading-5 text-white/50">Подарки связываются с событием того же московского дня. Подтверждённые владельцем условия add-on и re-entry действуют только для Advent и не меняют правила турниров.</p></div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs font-semibold text-[#e1cc84]">История и изменения</p><p className="mt-1 text-sm">Claims неизменны</p><p className="mt-1 text-[11px] leading-5 text-white/50">Настройки применяются к будущим выдачам. Уже созданные подарки и статусы погашения сохраняются; изменение конфигурации записывается в аудит.</p></div>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -175,6 +194,25 @@ export default function AdminAdvent2026Page() {
             <Image src={item.imageUrl} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0 rounded-lg object-contain" />
             <div className="min-w-0"><p className="text-xs font-semibold">{item.title}</p><p className="mt-1 line-clamp-3 text-[10px] leading-4 text-white/55">{item.conditions}</p><p className="mt-1 text-[9px] uppercase tracking-wider text-white/50">Вес {item.weight}{item.tournamentOnly ? " · нужен совместимый турнир" : " · клубный подарок"}</p><p className="mt-1 text-[9px] text-white/35">{giftCounts[item.type]?.issued ?? 0} выдано · {giftCounts[item.type]?.used ?? 0} использовано · {giftCounts[item.type]?.available ?? 0} доступно</p></div>
           </article>)}
+        </div>
+        <div className="mt-4 rounded-xl border border-white/[.08] bg-black/20 p-3">
+          <h3 className="text-xs font-semibold text-[#e1cc84]">Расписание дверей и фактические веса</h3>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {config.days.filter((day) => day.day >= 23).map((day) => {
+              const eligible = day.gifts.filter((gift) => gift.active && gift.weight > 0 && gift.type !== "digital_surprise" && (!isAdventTournamentGiftType(gift.type) || getGiftTargets(gift, day.day).some((target) => target.id === gift.eventCode)));
+              const total = eligible.reduce((sum, gift) => sum + gift.weight, 0);
+              const targetRows = eligible.flatMap((gift) => isAdventTournamentGiftType(gift.type) ? getGiftTargets(gift, day.day).filter((target) => target.id === gift.eventCode) : []);
+              const uniqueTargets = Array.from(new Map(targetRows.map((target) => [target.id, target])).values());
+              const counts = costs.filter((row) => row.day === day.day);
+              const issued = counts.reduce((sum, row) => sum + row.count, 0);
+              const used = counts.filter((row) => row.status === "used").reduce((sum, row) => sum + row.count, 0);
+              return <article key={day.day} className="rounded-lg border border-white/[.07] p-3 text-[10px] leading-5">
+                <p className="font-semibold text-white">{day.day} декабря · {uniqueTargets.length ? uniqueTargets.map((target) => `${target.title} · ${new Date(target.startAt ?? "").toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} МСК`).join("; ") : "турнира нет — обычные подарки"}</p>
+                <p className="mt-1 text-white/55">{issued} выдано · {used} использовано · {issued - used} не использовано</p>
+                <p className="mt-1 text-white/70">{eligible.length ? eligible.map((gift) => `${gift.title}: ${(gift.weight / total * 100).toFixed(1)}%`).join(" · ") : "Нет доступного подарка; обновите привязки и проверьте активные веса."}</p>
+              </article>;
+            })}
+          </div>
         </div>
         <div className="mt-4 rounded-xl border border-white/[.08] bg-black/20 p-3">
           <h3 className="text-xs font-semibold text-[#e1cc84]">Открытые турниры из базы клуба</h3>
@@ -203,7 +241,7 @@ export default function AdminAdvent2026Page() {
                   <div className="flex items-center justify-between gap-2"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={gift.active} disabled={isAdventTournamentGiftType(gift.type) && !gift.eventCode} onChange={(e) => updateGift(gift.id, { active: e.target.checked })} />Активен</label><button type="button" className="text-xs text-red-200" onClick={() => updateDay({ gifts: currentDay.gifts.filter((item) => item.id !== gift.id) })}>Удалить</button></div>
                   <select value={gift.type} onChange={(e) => { const type = e.target.value as Advent2026GiftType; updateGift(gift.id, { type, title: giftLabels[type], active: !isAdventTournamentGiftType(type) && type !== "digital_surprise", eventCode: "", maxIssues: null, maxDiscount: null }); }} className="min-h-10 w-full rounded-lg border border-white/10 bg-[#101713] px-2 text-sm">{ADVENT_2026_GIFT_TYPES.filter((type) => type !== "digital_surprise").map((type) => <option key={type} value={type}>{giftLabels[type]}</option>)}</select>
                   {isAdventTournamentGiftType(gift.type) ? <label className="block text-[10px] text-white/55">Точный открытый турнир (ID из базы клуба)<select value={gift.eventCode} onChange={(event) => updateGift(gift.id, { eventCode: event.target.value, active: Boolean(event.target.value) })} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101713] px-2 text-xs"><option value="">Не привязан · исключён из розыгрыша</option>{getGiftTargets(gift).map((target) => <option key={target.id} value={target.id}>{target.title} · {new Date(target.startAt ?? "").toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} · {target.id}</option>)}</select></label> : null}
-                  {gift.type === "free_addon" && !getGiftTargets(gift).length ? <p className="rounded-lg border border-amber-300/15 bg-amber-950/15 p-2 text-[10px] leading-4 text-amber-100/75">В расписании не записано, разрешён ли add-on. Подарок останется вне розыгрыша до подтверждения правила для конкретного турнира.</p> : null}
+                  {isAdventTournamentGiftType(gift.type) && gift.active && gift.weight > 0 && !getGiftTargets(gift).length ? <p className="rounded-lg border border-amber-300/15 bg-amber-950/15 p-2 text-[10px] leading-4 text-amber-100/75">На эту дату нет будущего совместимого турнира. Подарок исключён из розыгрыша; привязка пересчитается по расписанию перед будущим открытием двери.</p> : null}
                   <div className="grid grid-cols-2 gap-2"><input value={gift.title} maxLength={120} placeholder="Название" onChange={(e) => updateGift(gift.id, { title: e.target.value })} className="min-h-10 min-w-0 rounded-lg border border-white/10 bg-black/30 px-2 text-xs" /><input value={gift.imageUrl} placeholder="/путь-к-изображению" onChange={(e) => updateGift(gift.id, { imageUrl: e.target.value })} className="min-h-10 min-w-0 rounded-lg border border-white/10 bg-black/30 px-2 text-xs" /></div>
                   <textarea value={gift.description} maxLength={1200} placeholder="Условия использования" onChange={(e) => updateGift(gift.id, { description: e.target.value })} className="min-h-16 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" />
                   <div className="grid grid-cols-2 gap-2"><label className="text-[10px] text-white/55">Вес<input type="number" min="0" max="100000" value={gift.weight} onChange={(e) => updateGift(gift.id, { weight: Number(e.target.value) })} className="mt-1 min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-2 text-xs" /></label><label className="text-[10px] text-white/55">Срок, дней<input type="number" min="1" max="365" value={gift.validDays} onChange={(e) => updateGift(gift.id, { validDays: Number(e.target.value) })} className="mt-1 min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-2 text-xs" /></label></div>
