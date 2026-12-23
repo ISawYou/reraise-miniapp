@@ -216,11 +216,9 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
     <button className="wrapped-close" onClick={(event) => { event.stopPropagation(); close(); }} aria-label="Закрыть историю"><span aria-hidden="true">×</span></button>
     {previewProfiles.length > 0 && <label className="wrapped-preview-label">СИНТЕТИЧЕСКИЙ ПРОФИЛЬ<select aria-label="Синтетический профиль" value={data.player.id} onClick={linkStop} onChange={(event) => { const selected = previewProfiles.find((item) => item.player.id === event.target.value); if (selected) setProfile(selected); }}>{previewProfiles.map((item) => <option key={item.player.id} value={item.player.id}>{item.player.displayName} · {item.tournaments} турн.</option>)}</select></label>}
     <section key={story.id} className={`wrapped-story wrapped-${story.id}`} aria-live="polite">
-      <div className="wrapped-light wrapped-light-one"/><div className="wrapped-light wrapped-light-two"/>
       <div className="wrapped-content">
         <p className="wrapped-eyebrow"><span className="wrapped-eyebrow-mark"/> {story.eyebrow}</p>
         <h1 className="wrapped-title">{story.title}</h1>
-        {story.id === "intro" && <div className="wrapped-intro-art" aria-hidden="true"><div className="wrapped-intro-ring wrapped-intro-ring-one"/><div className="wrapped-intro-ring wrapped-intro-ring-two"/><div className="wrapped-intro-spark">✦</div></div>}
         {story.id === "first" && data.firstTournamentDetails && <FirstTournamentCard result={data.firstTournamentDetails} visual={tournamentVisuals[data.firstTournamentDetails.formatType]?.assetUrl} onClick={linkStop}/>}
         {story.id === "scale" && <MetricHero value={story.value ?? ""} label={story.body ?? ""} variant="stack"/>}
         {story.id === "wins" && <WinsCollection wins={visibleWins} allCount={winningFormats.length} totalWins={data.wins} expanded={expanded} onExpand={(event) => { event.stopPropagation(); setExpanded(true); }} onLinkClick={linkStop} playerId={data.player.id}/ >}
@@ -232,15 +230,13 @@ export function WrappedStories({ initialPreview, previewProfiles = [], initialFi
         {story.id === "recognition" && story.recognition && <RecognitionCard recognition={story.recognition}/>}
         {story.id === "achievements" && <AchievementCollection achievements={visibleAchievements} total={data.achievements.length} expanded={expanded} configs={achievementVisuals} onExpand={(event) => { event.stopPropagation(); setExpanded(true); }} onSelect={(achievement, event) => { event.stopPropagation(); setSelectedAchievement(achievement); }} />}
         {story.id === "outro" && <FinalCard data={data} earnedTrophies={earnedTrophies} onShare={(event) => { event.stopPropagation(); void share(); }} onReplay={(event) => { event.stopPropagation(); goTo(0); }}/>}
-        {(story.id === "welcome" || story.id === "invite") && <div className="wrapped-welcome-art" aria-hidden="true"><div className="wrapped-welcome-chip">РЕРЕЙЗ · 2027</div><div className="wrapped-welcome-orbit"/><div className="wrapped-welcome-star">✦</div></div>}
         {story.body && !["first", "scale", "wins", "best", "top3", "favorite", "strongest", "formats", "month", "recognition", "achievements", "outro", "welcome", "invite"].includes(story.id) && <p className="wrapped-copy">{story.body}</p>}
         {story.value && ["welcome", "invite"].includes(story.id) && <p className="wrapped-value wrapped-value-words">{story.value}</p>}
         {story.body && ["welcome", "invite"].includes(story.id) && <p className="wrapped-copy">{story.body}</p>}
-        <p className="wrapped-brand">РЕРЕЙЗ <span>·</span> 2026</p>
       </div>
     </section>
     {selectedAchievement && <AchievementDialog achievement={selectedAchievement} configs={achievementVisuals} onClose={(event) => { event.stopPropagation(); setSelectedAchievement(null); }}/ >}
-    <div className="wrapped-hint" aria-hidden="true">{index + 1 < stories.length ? "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ" : "РЕРЕЙЗ · ИТОГИ ГОДА 2026"}</div>
+    {story.id !== "outro" && <div className="wrapped-hint" aria-hidden="true">НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ</div>}
   </main>;
 }
 
@@ -317,7 +313,7 @@ function RecognitionCard({ recognition }: { recognition: AnnualRecognition }) {
 }
 
 function MetricHero({ value, label, variant }: { value: string; label: string; variant: "stack" | "podium" }) {
-  return <div className={`wrapped-metric-hero wrapped-metric-${variant}`}><div className="wrapped-metric-orbit" aria-hidden="true"><i/><i/><i/></div><strong className="wrapped-count">{value}</strong><p>{label}</p></div>;
+  return <div className={`wrapped-metric-hero wrapped-metric-${variant}`}><strong className="wrapped-count">{value}</strong><p>{label}</p></div>;
 }
 
 function FinalCard({ data, earnedTrophies, onShare, onReplay }: { data: WrappedData; earnedTrophies: WrappedTrophy[]; onShare: (event: React.MouseEvent) => void; onReplay: (event: React.MouseEvent) => void }) {
