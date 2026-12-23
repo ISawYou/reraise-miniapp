@@ -52,4 +52,14 @@ describe("Advent staff gift redemption", () => {
     expect(response.status).toBe(200);
     expect(h.redeem).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", expect.any(Date), tournamentId);
   });
+
+  it("requires a boolean and passes the explicit already-applied attestation only when requested", async () => {
+    const tournamentId = "63639482-f75a-4686-8d3d-d2edaf073ca6";
+    const invalid = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", tournamentId, alreadyApplied: "yes" }) }));
+    expect(invalid.status).toBe(400);
+    expect(h.redeem).not.toHaveBeenCalled();
+    const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", tournamentId, alreadyApplied: true }) }));
+    expect(response.status).toBe(200);
+    expect(h.redeem).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", expect.any(Date), tournamentId, true);
+  });
 });

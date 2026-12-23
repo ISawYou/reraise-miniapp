@@ -44,8 +44,12 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   beforeEach(async () => {
     await h.db.delete(schema.advent2026AdminAudit);
     await h.db.delete(schema.advent2026Claims);
+    await h.db.delete(schema.tournamentLateRegistration).where(eq(schema.tournamentLateRegistration.tournamentId, tournament));
+    await h.db.delete(schema.tournamentAttendance).where(eq(schema.tournamentAttendance.tournamentId, tournament));
+    await h.db.delete(schema.tournamentRebuyState).where(eq(schema.tournamentRebuyState.tournamentId, tournament));
+    await h.db.delete(schema.registrations).where(eq(schema.registrations.tournamentId, tournament));
     await h.db.delete(schema.results).where(eq(schema.results.playerId, p2));
-    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
+    await h.db.update(schema.tournaments).set({ status: "completed", lateRegistrationEndsAt: null }).where(eq(schema.tournaments.id, tournament));
     await h.db.delete(schema.appSettings).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     await h.db.insert(schema.appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: campaign() });
   });
@@ -264,6 +268,93 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(redeemed.status).toBe("used");
     await expect(repo.redeemGiftClaim(claim.id, admin, new Date("2026-12-23T12:01:00Z"), tournament)).rejects.toThrow("уже был использован");
     expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0]).toEqual(before);
+  });
+
+  const redemptionNow = new Date("2026-12-23T12:00:00Z");
+  async function createLateTournamentGift(
+    giftType: "stack_5000" | "stack_10000" | "free_entry",
+    options: { arrived?: boolean; registrationStatus?: string; initialStackTaken?: boolean; kind?: "free" | "paid"; status?: string; deadline?: Date | null } = {},
+  ) {
+    const kind = options.kind ?? (giftType === "free_entry" ? "paid" : "free");
+    await h.db.update(schema.tournaments).set({
+      status: options.status ?? "open",
+      kind,
+      tournamentType: "classic",
+      startingStack: 50000,
+      maxReEntries: 1,
+      reentryFeeRub: 1500,
+      startAt: new Date("2026-12-23T09:00:00Z"),
+      lateRegistrationEndsAt: options.deadline === undefined ? new Date("2026-12-23T14:00:00Z") : options.deadline,
+    }).where(eq(schema.tournaments.id, tournament));
+    await h.db.insert(schema.registrations).values({ tournamentId: tournament, playerId: p1, status: options.registrationStatus ?? "registered" });
+    await h.db.insert(schema.tournamentAttendance).values({ tournamentId: tournament, playerId: p1, arrived: options.arrived ?? true, arrivedAt: options.arrived === false ? null : redemptionNow });
+    if (options.initialStackTaken !== undefined) {
+      await h.db.insert(schema.tournamentRebuyState).values({ tournamentId: tournament, playerId: p1, rebuys: options.initialStackTaken ? 1 : 0, addons: 0 });
+    }
+    const [claim] = await h.db.insert(schema.advent2026Claims).values({
+      playerId: p1,
+      day: 23,
+      rewardSnapshot: { day: 23, giftType, tournamentId: tournament, eventCode: tournament, tournamentTitle: "CLASSIC 23.12.2026", title: giftType, validUntil: "2027-01-21T00:00:00.000Z" },
+      redemptionCode: "RR26-STACK000001",
+      openedAt: new Date("2026-12-23T08:00:00Z"),
+    }).returning();
+    return claim;
+  }
+
+  it.each(["stack_5000", "stack_10000", "free_entry"] as const)("allows %s after start while Late Registration is open and the arrived player has not taken the initial stack", async (giftType) => {
+    const claim = await createLateTournamentGift(giftType, { initialStackTaken: false });
+    const redeemed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament);
+    expect(redeemed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used" });
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+  });
+
+  it("rejects after the late-registration deadline and after the canonical manual close snapshot", async () => {
+    const deadlineExpired = await createLateTournamentGift("stack_5000", { initialStackTaken: false, deadline: new Date("2026-12-23T11:59:59Z") });
+    await expect(repo.redeemGiftClaim(deadlineExpired.id, admin, redemptionNow, tournament)).rejects.toThrow("Поздняя регистрация");
+    expect((await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, deadlineExpired.id)))[0].status).toBe("available");
+
+    await h.db.delete(schema.advent2026Claims);
+    await h.db.update(schema.tournaments).set({ lateRegistrationEndsAt: new Date("2026-12-23T14:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const [claim] = await h.db.insert(schema.advent2026Claims).values({ playerId: p1, day: 23, rewardSnapshot: { giftType: "stack_5000", tournamentId: tournament, validUntil: "2027-01-21T00:00:00.000Z" }, redemptionCode: "RR26-STACK000002" }).returning();
+    await h.db.insert(schema.tournamentLateRegistration).values({ tournamentId: tournament, arrivedPlayersCount: 1, initialStacksCount: 0, totalEntriesCount: 1, rebuysCount: 0, addonsCount: 0, tournamentType: "classic", ratingFormulaVersion: "v2", ratingPlaces: [] });
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Поздняя регистрация");
+  });
+
+  it.each([
+    { arrived: false, registrationStatus: "registered", initialStackTaken: false, message: "фактическое прибытие" },
+    { arrived: true, registrationStatus: "waitlist", initialStackTaken: false, message: "не допущен" },
+    { arrived: true, registrationStatus: "registered", initialStackTaken: true, message: "Первоначальный стек" },
+  ])("fails closed when the player is not eligible for an initial entry ($message)", async (options) => {
+    const claim = await createLateTournamentGift("stack_5000", options);
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow(options.message);
+    expect((await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, claim.id)))[0].status).toBe("available");
+  });
+
+  it("allows explicit confirmation of the same physically applied stack claim after initial seating", async () => {
+    const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: true });
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Первоначальный стек");
+    const confirmed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament, true);
+    expect(confirmed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used" });
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+    expect(await h.db.select().from(schema.advent2026AdminAudit).where(eq(schema.advent2026AdminAudit.action, "confirm_previously_applied_stack_bonus"))).toHaveLength(1);
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament, true)).rejects.toThrow("уже был использован");
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+  });
+
+  it("serializes concurrent late stack-bonus confirmation and does not create another claim or code", async () => {
+    const claim = await createLateTournamentGift("stack_10000", { initialStackTaken: false });
+    const attempts = await Promise.allSettled([
+      repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament),
+      repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament),
+    ]);
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
+    expect((await h.db.select().from(schema.advent2026Claims)).map((row) => ({ id: row.id, code: row.redemptionCode, status: row.status }))).toEqual([{ id: claim.id, code: claim.redemptionCode, status: "used" }]);
+  });
+
+  it("rejects a tournament that is no longer open even if its late-registration deadline is in the future", async () => {
+    const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: false, status: "closed" });
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Условия целевого турнира");
   });
 
   it("expires available gift snapshots when the player calendar is read", async () => {

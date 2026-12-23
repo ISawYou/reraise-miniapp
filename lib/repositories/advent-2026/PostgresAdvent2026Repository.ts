@@ -3,11 +3,12 @@ import "server-only";
 import { randomInt, randomUUID } from "node:crypto";
 import { and, desc, eq, gt, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { advent2026AdminAudit, advent2026Claims, appSettings, players, results, tournaments } from "@/lib/db/schema";
+import { advent2026AdminAudit, advent2026Claims, appSettings, players, registrations, results, tournamentAttendance, tournamentLateRegistration, tournamentRebuyState, tournaments } from "@/lib/db/schema";
 import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
 import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026CalendarYearBoundsUtc, advent2026DoorStartUtc } from "@/lib/advent-2026-time";
 import { resolveAdventDayTournamentBindings, resolveAdventGiftTournament, withOwnerApprovedAdventTerms, type AdventScheduledTournament } from "@/features/advent-2026-tournament-binding";
+import { isRegistrationDeadlineElapsed } from "@/lib/registration-deadline-response";
 
 export class Advent2026UnavailableError extends Error {}
 export class Advent2026DoorClosedError extends Error {}
@@ -323,7 +324,7 @@ export class PostgresAdvent2026Repository {
       .orderBy(desc(advent2026Claims.openedAt)).limit(50);
   }
 
-  async redeemGiftClaim(claimId: string, actorId: string, now = new Date(), targetTournamentId?: string) {
+  async redeemGiftClaim(claimId: string, actorId: string, now = new Date(), targetTournamentId?: string, alreadyApplied = false) {
     const outcome = await db.transaction(async (tx) => {
       const [claim] = await tx.select().from(advent2026Claims).where(eq(advent2026Claims.id, claimId)).for("update").limit(1);
       if (!claim) throw new Advent2026UnavailableError("Подарок не найден");
@@ -333,14 +334,39 @@ export class PostgresAdvent2026Repository {
       if (giftType && isAdventTournamentGiftType(giftType)) {
         const boundTournamentId = typeof snapshot.tournamentId === "string" ? snapshot.tournamentId : typeof snapshot.eventCode === "string" ? snapshot.eventCode : "";
         if (!boundTournamentId || targetTournamentId !== boundTournamentId) throw new Advent2026UnavailableError("Этот бонус можно погасить только для указанного турнира");
+        // Serialize the confirmation with admission and Late Registration
+        // closure, which take this same tournament-row lock before reading
+        // the close snapshot or changing a player's live eligibility.
+        // Keep the exact parent-row serialization primitive used by
+        // admission/late-registration closure. Its exported helper is typed
+        // for the root db executor, while this transaction needs the same SQL
+        // lock on its own executor.
+        await tx.select({ id: tournaments.id }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).for("update");
         const [target] = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, lateRegistrationEndsAt: tournaments.lateRegistrationEndsAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).limit(1);
         const approvedTarget = target ? withOwnerApprovedAdventTerms(claim.day, target) : undefined;
-        if (!target || target.status === "completed" || !approvedTarget || !isAdventTournamentGiftCompatible(giftType, approvedTarget)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
-        if ((giftType === "stack_5000" || giftType === "stack_10000" || giftType === "free_entry") && target.startAt <= now) {
-          throw new Advent2026UnavailableError("Подарок к первоначальному входу действует только до начала турнира");
+        if (!target || target.status !== "open" || !approvedTarget || !isAdventTournamentGiftCompatible(giftType, approvedTarget)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
+        const [lateRegistration] = await tx.select({ tournamentId: tournamentLateRegistration.tournamentId }).from(tournamentLateRegistration).where(eq(tournamentLateRegistration.tournamentId, boundTournamentId)).limit(1);
+        if (lateRegistration || isRegistrationDeadlineElapsed(target.lateRegistrationEndsAt?.toISOString(), now.getTime())) {
+          throw new Advent2026UnavailableError("Поздняя регистрация и выдача турнирных бонусов для этого турнира закрыты");
         }
-        if ((giftType === "free_reentry" || giftType === "free_addon") && target.lateRegistrationEndsAt && now > target.lateRegistrationEndsAt) {
-          throw new Advent2026UnavailableError("Период повторных входов и add-on для этого турнира завершён");
+        if (giftType === "stack_5000" || giftType === "stack_10000" || giftType === "free_entry") {
+          const [registration] = await tx.select({ status: registrations.status, noShowAt: registrations.noShowAt }).from(registrations).where(and(eq(registrations.tournamentId, boundTournamentId), eq(registrations.playerId, claim.playerId))).limit(1);
+          if (!registration || registration.status !== "registered" || registration.noShowAt !== null) {
+            throw new Advent2026UnavailableError("Игрок не допущен к первоначальному входу в этот турнир");
+          }
+          const [attendance] = await tx.select({ arrived: tournamentAttendance.arrived }).from(tournamentAttendance).where(and(eq(tournamentAttendance.tournamentId, boundTournamentId), eq(tournamentAttendance.playerId, claim.playerId))).limit(1);
+          if (!attendance?.arrived) throw new Advent2026UnavailableError("Подтвердите фактическое прибытие игрока перед выдачей бонуса");
+          if (alreadyApplied && giftType !== "stack_5000" && giftType !== "stack_10000") {
+            throw new Advent2026UnavailableError("Повторное подтверждение предусмотрено только для уже выданного бонуса к стеку");
+          }
+          if (!alreadyApplied) {
+            const [entryState] = await tx.select({ rebuys: tournamentRebuyState.rebuys }).from(tournamentRebuyState).where(and(eq(tournamentRebuyState.tournamentId, boundTournamentId), eq(tournamentRebuyState.playerId, claim.playerId))).limit(1);
+            if ((entryState?.rebuys ?? 0) >= 1) {
+              throw new Advent2026UnavailableError("Первоначальный стек игрока уже подтверждён; если бонус уже выдали физически, подтвердите именно эту существующую claim отдельным действием");
+            }
+          }
+        } else if (alreadyApplied) {
+          throw new Advent2026UnavailableError("Повторное подтверждение предусмотрено только для уже выданного бонуса к стеку");
         }
       }
       if (typeof snapshot.validUntil === "string" && new Date(snapshot.validUntil) <= now) {
@@ -350,7 +376,7 @@ export class PostgresAdvent2026Repository {
       if (claim.status !== "available" || !claim.redemptionCode) throw new Advent2026UnavailableError("Этот подарок нельзя выдать сотрудником");
       const [used] = await tx.update(advent2026Claims).set({ status: "used", usedAt: now, usedBy: actorId }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();
       if (!used) throw new Advent2026UnavailableError("Подарок уже был использован");
-      await tx.insert(advent2026AdminAudit).values({ actorId, action: "redeem_gift", afterState: { claimId, redemptionCode: claim.redemptionCode, day: claim.day, status: "used", estimatedCost: claim.estimatedCost, ...(typeof snapshot.tournamentId === "string" ? { tournamentId: snapshot.tournamentId } : {}) } });
+      await tx.insert(advent2026AdminAudit).values({ actorId, action: alreadyApplied ? "confirm_previously_applied_stack_bonus" : "redeem_gift", afterState: { claimId, redemptionCode: claim.redemptionCode, day: claim.day, status: "used", estimatedCost: claim.estimatedCost, ...(alreadyApplied ? { alreadyApplied: true } : {}), ...(typeof snapshot.tournamentId === "string" ? { tournamentId: snapshot.tournamentId } : {}) } });
       return { expired: false, claim: used };
     }, { isolationLevel: "read committed" });
     if (outcome.expired) throw new Advent2026UnavailableError("Срок действия подарка истёк");
