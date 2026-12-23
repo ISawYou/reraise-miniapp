@@ -3,6 +3,11 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Diagnostics/deploy workflow-only commits do not change the app image.
+    paths-ignore:
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/production-diagnostics.yml'
+      - 'scripts/production-diagnostics-readonly.sh'
   pull_request:
     branches: [main]
   workflow_dispatch: {}
