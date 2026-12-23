@@ -148,9 +148,12 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   it("v2 always draws a real gift and filters an ineligible tournament bonus", async () => {
     const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
     const day = config.days.find((item) => item.day === 23)!;
-    day.gifts = day.gifts.filter((gift) => gift.type === "free_tea" || gift.type === "stack_5000");
-    day.gifts[0] = { ...day.gifts[0], active: true, weight: 8, maxIssues: null };
-    day.gifts[1] = { ...day.gifts[1], active: true, weight: 40, eventCode: tournament };
+    const tea = day.gifts.find((gift) => gift.type === "free_tea")!;
+    const stack = day.gifts.find((gift) => gift.type === "stack_5000")!;
+    day.gifts = [
+      { ...tea, active: true, weight: 8, maxIssues: null },
+      { ...stack, active: true, weight: 40, eventCode: tournament },
+    ];
     await h.db.update(schema.appSettings).set({ value: config }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
 
     const now = new Date("2026-12-22T21:05:00Z");
