@@ -92,7 +92,7 @@ try {
         return {
           id: story?.className,
           content: c && { left: c.left, right: c.right },
-          title: t && { left: t.left, right: t.right },
+          title: t && { left: t.left, right: t.right, top: t.top, bottom: t.bottom },
           hint: h && { top: h.top, bottom: h.bottom },
           width: innerWidth,
           pageWidth: document.documentElement.scrollWidth,
@@ -107,7 +107,7 @@ try {
           slideGeometry.decorations || slideGeometry.afterContent !== "none") {
         throw new Error(`${width}px slide ${slide + 1}/${storyCount} has clipped content or decorative overlap: ${JSON.stringify(slideGeometry)}`);
       }
-      if (slideGeometry.hint && slideGeometry.hint.top < slideGeometry.title.right && slideGeometry.hint.bottom > slideGeometry.title.top) {
+      if (slideGeometry.hint && slideGeometry.hint.top < slideGeometry.title.bottom && slideGeometry.hint.bottom > slideGeometry.title.top) {
         throw new Error(`${width}px slide ${slide + 1}/${storyCount} overlaps its navigation hint`);
       }
       if ([320, 390, 1440].includes(width)) await page.screenshot({ path: `${out}/story-${width}-${slide + 1}.png`, fullPage: false });
