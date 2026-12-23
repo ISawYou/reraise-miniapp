@@ -96,14 +96,19 @@ try {
         const content = document.querySelector(".wrapped-content");
         const title = document.querySelector(".wrapped-title");
         const hint = document.querySelector(".wrapped-hint");
+        const heroArt = document.querySelector(".wrapped-format-hero-art");
+        const heroStat = document.querySelector(".wrapped-format-hero-stat");
         const c = content?.getBoundingClientRect();
         const t = title?.getBoundingClientRect();
         const h = hint?.getBoundingClientRect();
+        const art = heroArt?.getBoundingClientRect();
+        const stat = heroStat?.getBoundingClientRect();
         return {
           id: story?.className,
           content: c && { left: c.left, right: c.right },
           title: t && { left: t.left, right: t.right, top: t.top, bottom: t.bottom },
           hint: h && { top: h.top, bottom: h.bottom },
+          heroOverlap: Boolean(art && stat && art.left < stat.right && stat.left < art.right && art.top < stat.bottom && stat.top < art.bottom),
           width: innerWidth,
           pageWidth: document.documentElement.scrollWidth,
           contentWidth: content?.clientWidth ?? 0,
@@ -114,7 +119,7 @@ try {
       });
       if (!slideGeometry.content || !slideGeometry.title || slideGeometry.pageWidth > width || slideGeometry.contentScrollWidth > slideGeometry.contentWidth + 1 ||
           slideGeometry.title.left < slideGeometry.content.left - 1 || slideGeometry.title.right > slideGeometry.content.right + 1 ||
-          slideGeometry.decorations || slideGeometry.afterContent !== "none") {
+          slideGeometry.decorations || slideGeometry.afterContent !== "none" || slideGeometry.heroOverlap) {
         throw new Error(`${width}px slide ${slide + 1}/${storyCount} has clipped content or decorative overlap: ${JSON.stringify(slideGeometry)}`);
       }
       if (slideGeometry.hint && slideGeometry.hint.top < slideGeometry.title.bottom && slideGeometry.hint.bottom > slideGeometry.title.top) {
