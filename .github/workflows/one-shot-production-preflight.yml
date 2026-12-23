@@ -1,0 +1,185 @@
+name: One-shot read-only production release preflight
+on:
+  push:
+    branches:
+      - diagnostics/release-gates-107-106-20261224
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout diagnostic candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve current deployed main SHA and ensure no competing deploy
+        id: expected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          node <<'NODE'
+          const api = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
+          const headers = {
+            Accept: "application/vnd.github+json",
+            Authorization: "Bearer " + process.env.GH_TOKEN,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "reraise-read-only-preflight"
+          };
+          async function get(path) {
+            const response = await fetch(api + path, { headers });
+            if (!response.ok) throw new Error("GitHub read failed for " + path + ": " + response.status);
+            return response.json();
+          }
+          (async () => {
+            const main = await get("/git/ref/heads/main");
+            const mainSha = main.object && main.object.sha;
+            if (!/^[0-9a-f]{40}$/.test(mainSha || "")) throw new Error("main SHA is invalid");
+            const runs = await get("/actions/workflows/deploy.yml/runs?branch=main&per_page=100");
+            const mainRuns = (runs.workflow_runs || []).filter((run) =>
+              run.head_branch === "main" && (run.event === "push" || run.event === "workflow_dispatch")
+            );
+            if (mainRuns.some((run) => run.status === "queued" || run.status === "in_progress")) {
+              throw new Error("A production Deploy is queued or running");
+            }
+            const successful = mainRuns.find((run) => run.conclusion === "success" && run.head_sha === mainSha);
+            if (!successful) throw new Error("Current main does not have a successful completed Deploy");
+            const output = process.env.GITHUB_OUTPUT;
+            require("node:fs").appendFileSync(output, "expected_sha=" + mainSha + "\n");
+            console.log("main_sha=" + mainSha + " latest_matching_deploy_run=" + successful.id);
+          })().catch((error) => { console.error(error.message); process.exitCode = 1; });
+          NODE
+
+      - name: Build canonical migration manifest
+        id: migration
+        run: |
+          set -Eeuo pipefail
+          node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const root = path.join(process.cwd(), "lib/db/migrations");
+          const journal = JSON.parse(fs.readFileSync(path.join(root, "meta/_journal.json"), "utf8"));
+          if (!Array.isArray(journal.entries) || journal.entries.length === 0) throw new Error("Migration journal is empty");
+          let previousIndex = -1;
+          let previousWhen = -1;
+          const seen = new Set();
+          const chain = journal.entries.map((entry) => {
+            if (!Number.isInteger(entry.idx) || entry.idx <= previousIndex) throw new Error("Migration indexes are not strictly increasing");
+            previousIndex = entry.idx;
+            if (!Number.isSafeInteger(entry.when) || entry.when <= previousWhen) throw new Error("Migration timestamps are not strictly increasing");
+            previousWhen = entry.when;
+            if (!/^[a-z0-9_]+$/.test(entry.tag) || seen.has(entry.tag)) throw new Error("Invalid or duplicate migration tag");
+            seen.add(entry.tag);
+            const bytes = fs.readFileSync(path.join(root, entry.tag + ".sql"));
+            return entry.when + "|" + crypto.createHash("sha256").update(bytes).digest("hex");
+          });
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,
+            "expected_count=" + chain.length + "\nchain_b64=" + Buffer.from(chain.join("\n"), "utf8").toString("base64") + "\n");
+          console.log("migration_manifest_entries=" + chain.length);
+          NODE
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$VPS_SSH_KEY" ] || { echo "VPS_SSH_KEY is missing." >&2; exit 1; }
+          [ -n "$VPS_SSH_HOST" ] || { echo "VPS_HOST is missing." >&2; exit 1; }
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          timeout --signal=TERM --kill-after=2s 15s ssh-keyscan -p "$VPS_SSH_PORT" -H "$VPS_SSH_HOST" >> "$HOME/.ssh/known_hosts"
+
+      - name: Run bounded read-only release gates and verify CLASSIC plus Poker Clock
+        env:
+          EXPECTED_SHA: ${{ steps.expected.outputs.expected_sha }}
+          EXPECTED_MIGRATION_CHAIN_B64: ${{ steps.migration.outputs.chain_b64 }}
+          EXPECTED_MIGRATION_COUNT: ${{ steps.migration.outputs.expected_count }}
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          [ -n "$VPS_SSH_USER" ] || { echo "VPS_USER is missing." >&2; exit 1; }
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_MIGRATION_CHAIN_B64" =~ ^[A-Za-z0-9+/=]+$ ]]
+          [[ "$EXPECTED_MIGRATION_COUNT" =~ ^[0-9]+$ ]]
+
+          python3 <<'PY'
+          from pathlib import Path
+          import sys
+
+          source = Path("scripts/production-diagnostics-readonly.sh").read_text()
+          marker = 'echo "health=internal:200 public:https:200"\n'
+          if source.count(marker) != 1:
+              raise SystemExit("Expected health marker was not unique")
+
+          inventory = r"""
+          classic_record="$(psql_read_only <<'SQL'
+          BEGIN TRANSACTION READ ONLY;
+          SET LOCAL statement_timeout = '5000ms';
+          SELECT t.id::text || '|' || replace(t.name, '|', '/') || '|' ||
+            to_char(t.start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD HH24:MI') || '|' ||
+            t.status || '|' ||
+            (SELECT count(*)::text FROM public.tournament_live_entries e WHERE e.tournament_id = t.id) || '|' ||
+            (SELECT count(*)::text FROM public.tournament_live_entries e WHERE e.tournament_id = t.id AND e.arrived) || '|' ||
+            (SELECT count(*)::text FROM public.tournament_player_eliminations e WHERE e.tournament_id = t.id AND e.eliminated) || '|' ||
+            (SELECT count(*)::text FROM public.tournament_pko_events p WHERE p.tournament_id = t.id)
+          FROM public.tournaments t
+          WHERE t.id = '63639482-f75a-4686-8d3d-d2edaf073ca6';
+          ROLLBACK;
+          SQL
+          )" || fail "Could not read the CLASSIC tournament state."
+          [ -n "$classic_record" ] || fail "The expected CLASSIC record was not found."
+          IFS='|' read -r classic_id classic_name classic_start classic_status classic_entries classic_arrived classic_eliminations classic_pko <<< "$classic_record"
+          echo "classic_record id=$classic_id name=$classic_name start_msk=$classic_start status=$classic_status live_entries=$classic_entries arrived_entries=$classic_arrived eliminations=$classic_eliminations pko_events=$classic_pko"
+          [ "$classic_status" = "completed" ] || fail "CLASSIC is not completed (status=$classic_status)."
+
+          clock_status="$(timeout --signal=TERM --kill-after=2s 10s docker exec re-raise node -e 'const id="63639482-f75a-4686-8d3d-d2edaf073ca6"; fetch("http://127.0.0.1:3000/api/tournaments/live-state?ids="+id, {signal: AbortSignal.timeout(8000), cache:"no-store"}).then(async r=>{if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json(); const s=j.results?.[id]?.clock?.status; if(typeof s!=="string") throw new Error("clock status unavailable"); process.stdout.write(s)}).catch(()=>process.exit(1));')" || fail "Could not read the CLASSIC Poker Clock state."
+          echo "classic_poker_clock=$clock_status"
+          [ "$clock_status" = "finished" ] || fail "CLASSIC Poker Clock is not finished (status=$clock_status)."
+          """
+
+          fingerprint = r"""
+          advent_fingerprint="$(psql_read_only <<'SQL'
+          BEGIN TRANSACTION READ ONLY;
+          SET LOCAL statement_timeout = '5000ms';
+          SELECT count(*)::text || '|' ||
+            md5(COALESCE(string_agg(to_jsonb(c)::text, E'\n' ORDER BY to_jsonb(c)::text), ''))
+          FROM public.advent_2026_claims c;
+          ROLLBACK;
+          SQL
+          )" || fail "Could not fingerprint Advent claims in a read-only transaction."
+          [[ "$advent_fingerprint" =~ ^[0-9]+\|[0-9a-f]{32}$ ]] || fail "Advent claim fingerprint format was unexpected."
+          echo "advent_claims_count_and_fingerprint=$advent_fingerprint"
+          """
+
+          source = source.replace(marker, marker + inventory + "\n")
+          final_marker = 'echo "PRODUCTION RELEASE GATES PASS"'
+          if source.count(final_marker) != 1:
+              raise SystemExit("Expected final diagnostics marker was not unique")
+          source = source.replace(final_marker, fingerprint + "\n" + final_marker)
+          Path("$RUNNER_TEMP/production-diagnostics-readonly.sh").write_text(source)
+          PY
+
+          remote_command="EXPECTED_SHA=$EXPECTED_SHA EXPECTED_MIGRATION_CHAIN_B64=$EXPECTED_MIGRATION_CHAIN_B64 EXPECTED_MIGRATION_COUNT=$EXPECTED_MIGRATION_COUNT bash -s"
+          timeout --signal=TERM --kill-after=5s 6m ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=6 \
+            "$VPS_SSH_USER@$VPS_SSH_HOST" "$remote_command" < "$RUNNER_TEMP/production-diagnostics-readonly.sh"
