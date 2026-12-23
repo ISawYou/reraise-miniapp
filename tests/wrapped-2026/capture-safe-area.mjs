@@ -70,6 +70,7 @@ for (const item of cases) {
   await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=demo-ace`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.locator(".wrapped-story").waitFor({ timeout: 20000 });
   await page.waitForTimeout(70);
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
   let nativeInsets;
   if (item.legacy) {

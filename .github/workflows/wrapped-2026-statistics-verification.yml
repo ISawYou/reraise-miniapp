@@ -62,11 +62,11 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
-      - name: Run production-built Wrapped safe-area previews
+      - name: Run Wrapped preview at mobile and desktop sizes
         env:
           WRAPPED_2026_OWNER_PREVIEW: "true"
         run: |
-          npm start -- --hostname 127.0.0.1 --port 4179 > /tmp/wrapped-preview.log 2>&1 &
+          npm run dev -- --hostname 127.0.0.1 --port 4179 > /tmp/wrapped-preview.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
