@@ -8,7 +8,8 @@ const browser = await chromium.launch({ headless: true });
 const errors = [];
 try {
   for (const width of [320, 360, 390, 430, 1440]) {
-    const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
+    const height = width < 500 ? 844 : 1000;
+    const context = await browser.newContext({ viewport: { width, height } });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
     await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=demo-ace`, { waitUntil: "domcontentloaded", timeout: 60000 });
@@ -72,7 +73,7 @@ try {
       const rect = button.getBoundingClientRect();
       return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
     }));
-    if (bottomBounds.some((box) => box.bottom > innerHeight - 4 || box.left < 0 || box.right > innerWidth)) throw new Error(`${width}px: final actions are not fully reachable at the end of the content: ${JSON.stringify(bottomBounds)}`);
+    if (bottomBounds.some((box) => box.bottom > height - 4 || box.left < 0 || box.right > width)) throw new Error(`${width}px: final actions are not fully reachable at the end of the content: ${JSON.stringify(bottomBounds)}`);
     await page.screenshot({ path: `${out}/outro-${width}.png`, fullPage: false });
     await context.close();
   }
