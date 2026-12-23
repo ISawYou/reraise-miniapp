@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   diagnostics:
@@ -34,20 +35,45 @@ jobs:
         id: expected
         env:
           DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
           if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
             expected="$DEPLOYED_SHA"
-          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            # A diagnostics-only merge is excluded from app deployment. Its
-            # first parent is therefore the source SHA expected in production.
-            expected="$(git rev-parse "$GITHUB_SHA^1")"
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            [ "$GITHUB_REF" = "refs/heads/main" ] || {
+            [ -n "$expected" ] || { echo "Deploy workflow run SHA is missing." >&2; exit 1; }
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
               echo "Production Diagnostics may only be dispatched from main." >&2
               exit 1
+            fi
+            expected="$(node <<'NODE'
+          const repository = process.env.GITHUB_REPOSITORY;
+          const token = process.env.GH_TOKEN;
+          const url = "https://api.github.com/repos/" + repository +
+            "/actions/workflows/deploy.yml/runs?branch=main&status=completed&per_page=100";
+          fetch(url, {
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: "Bearer " + token,
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "reraise-production-diagnostics"
             }
-            expected="$GITHUB_SHA"
+          }).then(async (response) => {
+            if (!response.ok) throw new Error("Could not read completed production Deploy runs");
+            const payload = await response.json();
+            const runs = (payload.workflow_runs || [])
+              .filter((run) => (run.event === "push" || run.event === "workflow_dispatch") &&
+                run.head_branch === "main" && run.conclusion === "success" &&
+                /^[0-9a-f]{40}$/.test(run.head_sha))
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            if (runs.length === 0) throw new Error("No successful main Deploy run was found");
+            process.stdout.write(runs[0].head_sha);
+          }).catch((error) => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
+          )" || exit 1
           else
             echo "Unsupported Production Diagnostics trigger." >&2
             exit 1
@@ -57,7 +83,7 @@ jobs:
             exit 1
           }
           echo "runtime_sha=$expected" >> "$GITHUB_OUTPUT"
-          echo "Expected production source SHA: $expected"
+          echo "Expected production source SHA from last successful app Deploy: $expected"
 
       - name: Build canonical migration hash manifest
         id: migration
