@@ -42,8 +42,15 @@ jobs:
             # A diagnostics-only merge is excluded from app deployment. Its
             # first parent is therefore the source SHA expected in production.
             expected="$(git rev-parse "$GITHUB_SHA^1")"
-          else
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "$GITHUB_REF" = "refs/heads/main" ] || {
+              echo "Production Diagnostics may only be dispatched from main." >&2
+              exit 1
+            }
             expected="$GITHUB_SHA"
+          else
+            echo "Unsupported Production Diagnostics trigger." >&2
+            exit 1
           fi
           [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || {
             echo "Could not resolve expected production source SHA." >&2
