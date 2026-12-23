@@ -26,6 +26,8 @@ type Gift = {
   unavailableReason?: string;
   redemptionCode?: string;
   validUntil?: string;
+  tournamentId?: string;
+  tournamentTitle?: string;
   status?: "available" | "used" | "expired";
   memorialAwardGranted?: boolean;
   maxDiscount?: number | null;
@@ -192,6 +194,7 @@ export function AdventCalendar() {
           {displayGiftDescription(gift) ? <p className="mt-3 text-sm leading-6 text-white/70">{displayGiftDescription(gift)}</p> : null}
           {!isYearSummaryGift(gift) && gift.message ? <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-white/80">{gift.message}</p> : null}
           {gift.redemptionCode ? <div className="mt-5 rounded-xl border border-[#d6bc70]/30 bg-black/25 p-3"><p className="text-[10px] tracking-[.18em] text-[#d8c47e]">КОД ПОДАРКА</p><p className="mt-1 font-mono text-lg font-semibold tracking-wider">{gift.redemptionCode}</p><p className="mt-2 text-xs text-white/55">Предъяви сотруднику клуба. Действует до {gift.validUntil ? new Date(gift.validUntil).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" }) : "указанной даты"}. Статус: {gift.status === "used" ? "использован" : gift.status === "expired" ? "истёк" : "доступен"}.</p></div> : null}
+          {gift.tournamentId ? <p className="mt-3 rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-xs text-[#e2cf91]">Только для турнира «{gift.tournamentTitle || "указанного турнира"}». Перед применением сотрудник сверит ID: <code>{gift.tournamentId}</code>.</p> : null}
           {gift.day === 30 && gift.memorialAwardGranted ? <p className="mt-4 rounded-xl border border-[#d6bc70]/25 bg-[#d6bc70]/[.07] p-3 text-sm text-[#ead58a]">Памятная награда РЕРЕЙЗ 2026 также добавлена в твой профиль.</p> : null}
           {gift.granted === false ? <p className="mt-4 rounded-xl border border-[#d8bd78]/20 bg-black/20 p-3 text-sm text-[#e3d4a9]">{gift.unavailableReason || "Подарок пока недоступен"}</p> : null}
           {isYearSummaryGift(gift) && gift.targetUrl ? <div className="mt-5">

@@ -17,9 +17,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await assertServerActorRole(["admin", "operator"]);
-    const body = await request.json() as { claimId?: unknown };
+    const body = await request.json() as { claimId?: unknown; tournamentId?: unknown };
     if (typeof body.claimId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.claimId)) return NextResponse.json({ error: "Некорректный код подарка" }, { status: 400 });
-    const claim = await advent2026Repository.redeemGiftClaim(body.claimId, actor.id);
+    if (body.tournamentId !== undefined && body.tournamentId !== null && typeof body.tournamentId !== "string") return NextResponse.json({ error: "Некорректный ID турнира" }, { status: 400 });
+    const claim = typeof body.tournamentId === "string"
+      ? await advent2026Repository.redeemGiftClaim(body.claimId, actor.id, new Date(), body.tournamentId)
+      : await advent2026Repository.redeemGiftClaim(body.claimId, actor.id);
     return NextResponse.json({ claim }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof UnauthorizedActionError) return NextResponse.json({ error: "Необходимо войти в систему" }, { status: 401 });
