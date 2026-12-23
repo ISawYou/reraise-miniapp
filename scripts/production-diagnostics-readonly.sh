@@ -205,8 +205,8 @@ SELECT
   COALESCE(s.value->>'enabled', 'missing') || '|' ||
   COALESCE((
     SELECT count(*)::text
-    FROM jsonb_array_elements(COALESCE(s.value->'days', '[]'::jsonb)) AS day
-    WHERE COALESCE((day->>'published')::boolean, false)
+    FROM jsonb_array_elements(COALESCE(s.value->'days', '[]'::jsonb)) AS days(day_json)
+    WHERE COALESCE((days.day_json->>'published')::boolean, false)
   ), '0') || '|' ||
   (SELECT count(*)::text FROM public.advent_2026_claims)
 FROM (VALUES (1)) AS seed(n)
