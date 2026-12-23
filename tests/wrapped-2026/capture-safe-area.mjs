@@ -69,7 +69,8 @@ for (const item of cases) {
 
   await page.goto(`${baseUrl}/wrapped/2026?preview=owner&profile=demo-ace`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.locator(".wrapped-story").waitFor({ timeout: 20000 });
-  await page.waitForTimeout(70);
+  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-title")).opacity) >= .99);
+  await page.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((portal) => portal.remove()));
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
   let nativeInsets;
@@ -147,6 +148,7 @@ for (const item of cases) {
   await progress.last().click();
   const actions = page.locator(".wrapped-card-actions button");
   await actions.first().waitFor();
+  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector(".wrapped-card-actions")).opacity) >= .99);
   if (await actions.count() !== 2 || await page.locator(".wrapped-hint").count() !== 0) failures.push(`${item.name}: final screen has missing actions or a duplicate bottom hint`);
   await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.waitForTimeout(80);
