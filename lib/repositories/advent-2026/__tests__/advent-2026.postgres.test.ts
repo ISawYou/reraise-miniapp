@@ -9,6 +9,10 @@ import { DEFAULT_ADVENT_2026_CONFIG, ADVENT_2026_SETTING_KEY, type Advent2026Con
 import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 
 const url = process.env.RERAISE_ADVENT_TEST_DATABASE_URL;
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomInt: vi.fn(() => 0) };
+});
 if (url) {
   const parsed = new URL(url);
   if (process.env.ADVENT_DISPOSABLE_DATABASE !== "true" || !["localhost", "127.0.0.1"].includes(parsed.hostname) || parsed.pathname !== "/reraise") {
@@ -172,7 +176,12 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   it("binds a tournament gift by the same Moscow date and freezes its real target in the claim", async () => {
     const config = structuredClone(ADVENT_2026_CAMPAIGN_PRESET);
     const day = config.days.find((item) => item.day === 23)!;
-    day.gifts = day.gifts.map((gift) => ({ ...gift, active: gift.type === "free_reentry", weight: gift.type === "free_reentry" ? 2 : 0, eventCode: "" }));
+    const reentry = day.gifts.find((gift) => gift.type === "free_reentry")!;
+    const tea = day.gifts.find((gift) => gift.type === "free_tea")!;
+    day.gifts = [
+      { ...reentry, active: true, weight: 2, eventCode: "" },
+      { ...tea, active: true, weight: 1, eventCode: "" },
+    ];
     await h.db.update(schema.appSettings).set({ value: config }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     await h.db.update(schema.tournaments).set({ status: "open", kind: "free", tournamentType: "classic", maxReEntries: null, reentryFeeRub: null, startAt: new Date("2026-12-23T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
     const before = (await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0];
