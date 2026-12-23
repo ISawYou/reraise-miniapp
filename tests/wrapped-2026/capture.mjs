@@ -66,7 +66,7 @@ try {
     });
     if (finalGeometry.boxes.some((box) => box.width < 120 || box.height < 44 || box.left < 0 || box.right > width)) throw new Error(`${width}px: final action is clipped or too small: ${JSON.stringify(finalGeometry)}`);
     const [share, replay] = finalGeometry.boxes;
-    if (share && replay && share.top < replay.bottom && replay.top < share.bottom) throw new Error(`${width}px: final actions overlap: ${JSON.stringify(finalGeometry)}`);
+    if (share && replay && share.left < replay.right && replay.left < share.right && share.top < replay.bottom && replay.top < share.bottom) throw new Error(`${width}px: final actions overlap: ${JSON.stringify(finalGeometry)}`);
     await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await page.waitForTimeout(80);
     const bottomBounds = await actions.evaluateAll((buttons) => buttons.map((button) => {
