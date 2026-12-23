@@ -18,6 +18,8 @@ const TELEGRAM_INIT_DATA_CACHE_KEY = "reraise.telegram.initData";
 const TELEGRAM_INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 export type TelegramWebApp = {
+  platform?: string;
+  version?: string;
   initData?: string;
   initDataUnsafe?: {
     user?: TelegramWebAppUser;
@@ -25,6 +27,10 @@ export type TelegramWebApp = {
   };
   safeAreaInset?: TelegramWebAppInset;
   contentSafeAreaInset?: TelegramWebAppInset;
+  isFullscreen?: boolean;
+  viewportHeight?: number;
+  viewportStableHeight?: number;
+  isVersionAtLeast?: (version: string) => boolean;
   // Read-only ground truth for whether Telegram's own swipe-to-close/minimize
   // gesture is currently active — lets us verify disableVerticalSwipes()
   // actually took effect instead of inferring it from side-effect logs.

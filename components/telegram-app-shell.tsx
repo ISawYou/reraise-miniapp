@@ -49,23 +49,22 @@ export function TelegramAppShell() {
     const computeAndApplyOffset = (webApp: TelegramWebApp) => {
       if (typeof document === "undefined") return;
 
-      // Never reset --app-top-offset to 0 inside this function. This function
-      // is only reachable after initWebApp() confirmed a valid Telegram context.
-      // Re-checking isTelegramMiniAppContext() here was wrong: after SPA
-      // navigation the URL no longer contains tgWebAppData params, so the check
-      // returned false and reset the offset — causing the layout shift on /admin
-      // and on back-navigation.
+      // This function is only reachable after initWebApp() confirmed a valid
+      // Telegram context. Do not re-check URL launch params here: after SPA
+      // navigation they are absent even though Telegram's inset fields remain
+      // authoritative, and clearing the offset would shift every app route.
 
       const safeTop = webApp.safeAreaInset?.top ?? 0;
       const contentTop = webApp.contentSafeAreaInset?.top ?? 0;
       const total = safeTop + contentTop;
+      const hasSafeAreaApi = Boolean(webApp.safeAreaInset || webApp.contentSafeAreaInset);
+      // Wrapped keeps the system and Telegram chrome values separate so its
+      // CSS can choose a single effective inset. Publish zeros as well: leaving
+      // an old non-zero value after fullscreen/orientation changes clips UI.
+      applyInsetVariables("safe-area-inset", webApp.safeAreaInset);
+      applyInsetVariables("content-safe-area-inset", webApp.contentSafeAreaInset);
 
-      const wa = webApp as TelegramWebApp & {
-        platform?: string;
-        version?: string;
-        viewportHeight?: number;
-        viewportStableHeight?: number;
-      };
+      const wa = webApp as TelegramWebApp & { platform?: string; version?: string };
 
       console.log("[telegram-shell]", {
         pathname: typeof window !== "undefined" ? window.location.pathname : "",
@@ -78,14 +77,13 @@ export function TelegramAppShell() {
         total,
         viewportHeight: wa.viewportHeight,
         viewportStableHeight: wa.viewportStableHeight,
+        isFullscreen: wa.isFullscreen,
         usingFallback: total === 0,
         cssVar: document.documentElement.style.getPropertyValue("--app-top-offset"),
       });
 
-      if (total > 0) {
+      if (total > 0 || hasSafeAreaApi) {
         document.documentElement.style.setProperty("--app-top-offset", `${total}px`);
-        applyInsetVariables("safe-area-inset", webApp.safeAreaInset);
-        applyInsetVariables("content-safe-area-inset", webApp.contentSafeAreaInset);
         return;
       }
 
@@ -151,26 +149,41 @@ export function TelegramAppShell() {
         // Initial read — values may be 0 before safeAreaChanged fires.
         computeAndApplyOffset(webApp);
 
-        // Both events are listened to because Telegram fires them separately.
-        // scheduledSync debounces so we recompute only after both have settled.
+        // Telegram reports system, content, viewport, and fullscreen changes
+        // independently. Debounce them into one read after values settle.
         const onSafeAreaChanged = () => scheduledSync(webApp!);
         const onContentSafeAreaChanged = () => scheduledSync(webApp!);
+        const onFullscreenChanged = () => scheduledSync(webApp!);
+        const onViewportChanged = () => scheduledSync(webApp!);
+        const telegramEvents = [
+          ["safeAreaChanged", onSafeAreaChanged],
+          ["contentSafeAreaChanged", onContentSafeAreaChanged],
+          ["fullscreenChanged", onFullscreenChanged],
+          ["fullscreenFailed", onFullscreenChanged],
+          ["viewportChanged", onViewportChanged],
+        ] as const;
 
         if (typeof webApp.onEvent === "function") {
-          webApp.onEvent("safeAreaChanged", onSafeAreaChanged);
-          webApp.onEvent("contentSafeAreaChanged", onContentSafeAreaChanged);
-
-          cleanupInsetsListener = () => {
-            if (debounceTimer !== null) {
-              clearTimeout(debounceTimer);
-              debounceTimer = null;
-            }
-            if (typeof webApp!.offEvent === "function") {
-              webApp!.offEvent("safeAreaChanged", onSafeAreaChanged);
-              webApp!.offEvent("contentSafeAreaChanged", onContentSafeAreaChanged);
-            }
-          };
+          for (const [event, handler] of telegramEvents) webApp.onEvent(event, handler);
         }
+
+        const onWindowViewportChange = () => scheduledSync(webApp!);
+        window.addEventListener("resize", onWindowViewportChange);
+        window.addEventListener("orientationchange", onWindowViewportChange);
+        window.visualViewport?.addEventListener("resize", onWindowViewportChange);
+
+        cleanupInsetsListener = () => {
+          if (debounceTimer !== null) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+          }
+          if (typeof webApp!.offEvent === "function") {
+            for (const [event, handler] of telegramEvents) webApp!.offEvent(event, handler);
+          }
+          window.removeEventListener("resize", onWindowViewportChange);
+          window.removeEventListener("orientationchange", onWindowViewportChange);
+          window.visualViewport?.removeEventListener("resize", onWindowViewportChange);
+        };
       } catch (error) {
         console.error("Telegram app shell init error:", error);
       }
