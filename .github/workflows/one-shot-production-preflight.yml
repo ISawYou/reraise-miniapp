@@ -124,6 +124,7 @@ jobs:
 
           python3 <<'PY'
           from pathlib import Path
+          import os
           import sys
 
           source = Path("scripts/production-diagnostics-readonly.sh").read_text()
@@ -176,7 +177,7 @@ jobs:
           if source.count(final_marker) != 1:
               raise SystemExit("Expected final diagnostics marker was not unique")
           source = source.replace(final_marker, fingerprint + "\n" + final_marker)
-          Path("$RUNNER_TEMP/production-diagnostics-readonly.sh").write_text(source)
+          Path(os.environ["RUNNER_TEMP"], "production-diagnostics-readonly.sh").write_text(source)
           PY
 
           remote_command="EXPECTED_SHA=$EXPECTED_SHA EXPECTED_MIGRATION_CHAIN_B64=$EXPECTED_MIGRATION_CHAIN_B64 EXPECTED_MIGRATION_COUNT=$EXPECTED_MIGRATION_COUNT bash -s"
