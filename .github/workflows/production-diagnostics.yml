@@ -72,9 +72,22 @@ jobs:
           if (!Array.isArray(journal.entries) || journal.entries.length === 0) {
             throw new Error("Canonical migration journal is empty");
           }
-          const chain = journal.entries.map((entry, index) => {
-            if (entry.idx !== index) throw new Error("Migration indexes are not contiguous");
-            if (!/^[a-z0-9_]+$/.test(entry.tag)) throw new Error("Invalid migration tag");
+          let previousIndex = -1;
+          let previousWhen = -1;
+          const seenTags = new Set();
+          const chain = journal.entries.map((entry) => {
+            if (!Number.isInteger(entry.idx) || entry.idx <= previousIndex) {
+              throw new Error("Migration journal indexes are not strictly increasing");
+            }
+            previousIndex = entry.idx;
+            if (!Number.isSafeInteger(entry.when) || entry.when <= previousWhen) {
+              throw new Error("Migration journal timestamps are not strictly increasing");
+            }
+            previousWhen = entry.when;
+            if (!/^[a-z0-9_]+$/.test(entry.tag) || seenTags.has(entry.tag)) {
+              throw new Error("Invalid or repeated migration tag");
+            }
+            seenTags.add(entry.tag);
             const bytes = fs.readFileSync(path.join(root, entry.tag + ".sql"));
             return entry.when + "|" + crypto.createHash("sha256").update(bytes).digest("hex");
           });
