@@ -142,6 +142,25 @@ for (const item of cases) {
   }, nativeInsets);
 
   await page.screenshot({ path: path.join(output, `${item.name}.png`), fullPage: false });
+
+  const progress = page.locator(".wrapped-progress button");
+  await progress.last().click();
+  const actions = page.locator(".wrapped-card-actions button");
+  await actions.first().waitFor();
+  if (await actions.count() !== 2 || await page.locator(".wrapped-hint").count() !== 0) failures.push(`${item.name}: final screen has missing actions or a duplicate bottom hint`);
+  await page.locator(".wrapped-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.waitForTimeout(80);
+  const finalBoxes = await actions.evaluateAll((buttons) => buttons.map((button) => {
+    const rect = button.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+  }));
+  if (finalBoxes.length !== 2 || finalBoxes.some((box) => box.width < 120 || box.height < 44 || box.left < 0 || box.right > item.width || box.bottom > item.height - nativeInsets.bottom - 4)) {
+    failures.push(`${item.name}: final actions overlap or cross the bottom safe area: ${JSON.stringify(finalBoxes)}`);
+  }
+  if (finalBoxes[0] && finalBoxes[1] && finalBoxes[0].top < finalBoxes[1].bottom && finalBoxes[1].top < finalBoxes[0].bottom) {
+    failures.push(`${item.name}: final actions overlap: ${JSON.stringify(finalBoxes)}`);
+  }
+  await page.screenshot({ path: path.join(output, `${item.name}-final.png`), fullPage: false });
   await page.close();
 }
 
