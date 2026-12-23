@@ -214,6 +214,41 @@ if [ -n "$PREVIOUS_PAIR_ID" ]; then
   [ "$ROLLBACK_TAG_IMAGE" = "$PREVIOUS_PAIR_IMAGE" ] || { echo 'Durable rollback image/tag mismatch; refusing deploy.' >&2; exit 1; }
 fi
 
+# Keep the ordinary automatic deploy fail-closed during a started or
+# operationally unfinished tournament. Preliminary attendance on a future
+# event is not evidence that play started; live entries, eliminations, and
+# PKO events remain blockers regardless of scheduled start time.
+active_tournaments="$(timeout --signal=TERM --kill-after=3s 12s docker exec -i poker-clock-db \
+  psql -X -q -A -t -v ON_ERROR_STOP=1 -U reraise -d reraise <<'SQL'
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '5000ms';
+-- TOURNAMENT_RELEASE_GATE_QUERY_BEGIN
+SELECT count(*)::int
+FROM public.tournaments AS t
+WHERE t.status IN ('open', 'closed')
+  AND (
+    t.start_at <= statement_timestamp()
+    OR EXISTS (
+      SELECT 1 FROM public.tournament_live_entries AS e
+      WHERE e.tournament_id = t.id AND e.arrived
+    )
+    OR EXISTS (
+      SELECT 1 FROM public.tournament_player_eliminations AS e
+      WHERE e.tournament_id = t.id AND e.eliminated
+    )
+    OR EXISTS (
+      SELECT 1 FROM public.tournament_pko_events AS p
+      WHERE p.tournament_id = t.id
+    )
+  );
+-- TOURNAMENT_RELEASE_GATE_QUERY_END
+ROLLBACK;
+SQL
+)" || { echo 'Could not verify started or unfinished tournaments; refusing deploy.' >&2; exit 1; }
+[[ "$active_tournaments" =~ ^[0-9]+$ ]] || { echo 'Tournament gate returned a non-numeric result; refusing deploy.' >&2; exit 1; }
+[ "$active_tournaments" = 0 ] || { echo "Active-tournament gate blocked deploy ($active_tournaments started or operationally unfinished)." >&2; exit 1; }
+echo 'Active-tournament gate passed.'
+
 verify_candidate || exit 1
 compose_bounded "$DOCKER_SECONDS" "$CANONICAL_COMPOSE" "$IMAGE:latest" config --quiet
 compose_bounded "$DOCKER_SECONDS" "$DEPLOY_COMPOSE" "$NEW_IMAGE_REF" config --quiet
