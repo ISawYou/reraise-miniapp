@@ -1,4 +1,4 @@
-name: One-shot read-only production release preflight # post-107 pre-106 refresh
+name: One-shot read-only production release preflight # post-106 claims-preservation verification
 on:
   push:
     branches:
