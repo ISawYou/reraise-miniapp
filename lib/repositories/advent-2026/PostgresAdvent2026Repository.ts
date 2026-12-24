@@ -318,7 +318,7 @@ export class PostgresAdvent2026Repository {
     const now = new Date();
     await db.update(advent2026Claims).set({ status: "expired", expiredAt: now })
       .where(and(eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`));
-    return db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, playerName: players.displayName, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, redemptionCode: advent2026Claims.redemptionCode, status: advent2026Claims.status, estimatedCost: advent2026Claims.estimatedCost, usedAt: advent2026Claims.usedAt })
+    return db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, playerName: players.displayName, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, redemptionCode: advent2026Claims.redemptionCode, status: advent2026Claims.status, estimatedCost: advent2026Claims.estimatedCost, usedAt: advent2026Claims.usedAt, clockSyncStatus: advent2026Claims.clockSyncStatus, clockSyncMode: advent2026Claims.clockSyncMode, clockSyncError: advent2026Claims.clockSyncError, clockSyncedAt: advent2026Claims.clockSyncedAt })
       .from(advent2026Claims).innerJoin(players, eq(advent2026Claims.playerId, players.id))
       .where(or(eq(advent2026Claims.redemptionCode, trimmed), sql`${players.displayName} ilike ${`%${trimmed}%`}`))
       .orderBy(desc(advent2026Claims.openedAt)).limit(50);
@@ -374,13 +374,103 @@ export class PostgresAdvent2026Repository {
         return { expired: Boolean(expired), claim: expired ?? claim };
       }
       if (claim.status !== "available" || !claim.redemptionCode) throw new Advent2026UnavailableError("Этот подарок нельзя выдать сотрудником");
-      const [used] = await tx.update(advent2026Claims).set({ status: "used", usedAt: now, usedBy: actorId }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();
+      const stackBonus = giftType === "stack_5000" || giftType === "stack_10000";
+      const syncMode = stackBonus ? (alreadyApplied ? "already_accounted" : "apply") : null;
+      const [used] = await tx.update(advent2026Claims).set({
+        status: "used",
+        usedAt: now,
+        usedBy: actorId,
+        ...(stackBonus ? { clockSyncStatus: "pending", clockSyncMode: syncMode, clockSyncError: null, clockSyncedAt: null } : {}),
+      }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();
       if (!used) throw new Advent2026UnavailableError("Подарок уже был использован");
-      await tx.insert(advent2026AdminAudit).values({ actorId, action: alreadyApplied ? "confirm_previously_applied_stack_bonus" : "redeem_gift", afterState: { claimId, redemptionCode: claim.redemptionCode, day: claim.day, status: "used", estimatedCost: claim.estimatedCost, ...(alreadyApplied ? { alreadyApplied: true } : {}), ...(typeof snapshot.tournamentId === "string" ? { tournamentId: snapshot.tournamentId } : {}) } });
+      await tx.insert(advent2026AdminAudit).values({ actorId, action: alreadyApplied ? "confirm_previously_applied_stack_bonus" : "redeem_gift", afterState: { claimId, redemptionCode: claim.redemptionCode, day: claim.day, status: "used", estimatedCost: claim.estimatedCost, ...(alreadyApplied ? { alreadyApplied: true } : {}), ...(stackBonus ? { stackBonusAmount: giftType === "stack_5000" ? 5000 : 10000, clockSyncStatus: "pending", clockSyncMode: syncMode } : {}), ...(typeof snapshot.tournamentId === "string" ? { tournamentId: snapshot.tournamentId } : {}) } });
       return { expired: false, claim: used };
     }, { isolationLevel: "read committed" });
     if (outcome.expired) throw new Advent2026UnavailableError("Срок действия подарка истёк");
     return outcome.claim;
+  }
+
+  async getStackBonusClockSyncClaim(claimId: string) {
+    const [claim] = await db.select().from(advent2026Claims).where(eq(advent2026Claims.id, claimId)).limit(1);
+    if (!claim || claim.status !== "used") throw new Advent2026UnavailableError("Сначала подтвердите фактическую выдачу подарка");
+    const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+    const giftType = snapshot.giftType;
+    if (giftType !== "stack_5000" && giftType !== "stack_10000") {
+      throw new Advent2026UnavailableError("Синхронизация предусмотрена только для бонуса к стеку");
+    }
+    if (claim.clockSyncMode !== "apply" && claim.clockSyncMode !== "already_accounted") {
+      throw new Advent2026UnavailableError("Для этой выдачи не сохранён режим учёта Poker Clock");
+    }
+    const accountingMode = claim.clockSyncMode as "apply" | "already_accounted";
+    return {
+      claimId: claim.id,
+      playerId: claim.playerId,
+      tournamentId: typeof snapshot.tournamentId === "string" ? snapshot.tournamentId : typeof snapshot.eventCode === "string" ? snapshot.eventCode : null,
+      amount: giftType === "stack_5000" ? 5000 as const : 10000 as const,
+      accountingMode,
+      status: claim.clockSyncStatus,
+      error: claim.clockSyncError,
+      syncedAt: claim.clockSyncedAt,
+    };
+  }
+
+  // One-time reconciliation for a stack claim already marked used by the
+  // pre-integration runtime. The old row cannot tell whether its chips were
+  // counted manually, so staff must choose an explicit accounting mode.
+  // This changes only sync metadata, never the physical redemption or code.
+  async prepareLegacyUsedStackBonusClockSync(claimId: string, actorId: string, accountingMode: "apply" | "already_accounted") {
+    return db.transaction(async (tx) => {
+      const [claim] = await tx.select().from(advent2026Claims).where(eq(advent2026Claims.id, claimId)).for("update").limit(1);
+      if (!claim || claim.status !== "used") throw new Advent2026UnavailableError("Сначала найдите ранее подтверждённую выдачу");
+      const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+      if (snapshot.giftType !== "stack_5000" && snapshot.giftType !== "stack_10000") {
+        throw new Advent2026UnavailableError("Ручное согласование предусмотрено только для бонуса к стеку");
+      }
+      if (claim.clockSyncStatus !== "not_required") {
+        if (claim.clockSyncMode === accountingMode) return claim;
+        throw new Advent2026UnavailableError("Для этой выдачи уже выбран режим учёта Poker Clock");
+      }
+      const [updated] = await tx.update(advent2026Claims).set({ clockSyncStatus: "pending", clockSyncMode: accountingMode, clockSyncError: null, clockSyncedAt: null }).where(eq(advent2026Claims.id, claimId)).returning();
+      await tx.insert(advent2026AdminAudit).values({
+        actorId,
+        action: "prepare_legacy_stack_bonus_clock_sync",
+        beforeState: { claimId, clockSyncStatus: claim.clockSyncStatus },
+        afterState: { claimId, clockSyncStatus: "pending", clockSyncMode: accountingMode, accountingMode },
+      });
+      return updated ?? claim;
+    }, { isolationLevel: "read committed" });
+  }
+
+  async recordStackBonusClockSyncResult(
+    claimId: string,
+    actorId: string,
+    result: { status: "synced"; accountedAmount: number } | { status: "failed"; reason: string },
+    now = new Date(),
+  ) {
+    return db.transaction(async (tx) => {
+      const [claim] = await tx.select().from(advent2026Claims).where(eq(advent2026Claims.id, claimId)).for("update").limit(1);
+      if (!claim || claim.status !== "used") throw new Advent2026UnavailableError("Выдача не найдена или ещё не подтверждена");
+      if (claim.clockSyncStatus === "not_required" || !claim.clockSyncMode) throw new Advent2026UnavailableError("Для этой выдачи синхронизация не предусмотрена");
+      if (claim.clockSyncStatus === "synced") return claim;
+      const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+      const amount = snapshot.giftType === "stack_5000" ? 5000 : snapshot.giftType === "stack_10000" ? 10000 : null;
+      const expectedAccountedAmount = claim.clockSyncMode === "apply" ? amount : 0;
+      if (result.status === "synced" && result.accountedAmount !== expectedAccountedAmount) {
+        throw new Advent2026UnavailableError("Сумма подтверждения Poker Clock не совпадает с выбранным режимом");
+      }
+
+      const next = result.status === "synced"
+        ? { clockSyncStatus: "synced", clockSyncedAt: now, clockSyncError: null }
+        : { clockSyncStatus: "failed", clockSyncedAt: null, clockSyncError: result.reason };
+      const [updated] = await tx.update(advent2026Claims).set(next).where(eq(advent2026Claims.id, claimId)).returning();
+      await tx.insert(advent2026AdminAudit).values({
+        actorId,
+        action: result.status === "synced" ? "poker_clock_stack_bonus_sync_succeeded" : "poker_clock_stack_bonus_sync_failed",
+        beforeState: { claimId, clockSyncStatus: claim.clockSyncStatus, clockSyncMode: claim.clockSyncMode },
+        afterState: { claimId, clockSyncStatus: next.clockSyncStatus, clockSyncMode: claim.clockSyncMode, ...(result.status === "synced" ? { accountedAmount: result.accountedAmount, clockSyncedAt: now.toISOString() } : { reason: result.reason }) },
+      });
+      return updated ?? claim;
+    }, { isolationLevel: "read committed" });
   }
 }
 

@@ -25,7 +25,9 @@ on:
       - "features/__tests__/advent-wrapped-navigation.test.ts"
       - "lib/advent-2026-time.ts"
       - "lib/db/migrations/0053_advent_2026.sql"
+      - "lib/db/migrations/0054_advent_stack_bonus_clock.sql"
       - "lib/db/migrations/meta/0053_snapshot.json"
+      - "lib/db/migrations/meta/0054_snapshot.json"
       - "lib/db/migrations/meta/_journal.json"
       - "lib/db/schema/advent2026.ts"
       - "lib/db/schema/index.ts"
@@ -34,6 +36,8 @@ on:
       - "app/api/admin/advent/2026/issue/**"
       - "app/admin/advent/2026/issue/**"
       - "lib/repositories/advent-2026/**"
+      - "lib/poker-clock-client.ts"
+      - "lib/__tests__/poker-clock-client.test.ts"
       - "lib/__tests__/advent-2026.test.ts"
       - "tests/advent-2026/**"
       - "docs/RERAISE_ADVENT_2026.md"
@@ -91,6 +95,15 @@ jobs:
                 to_regclass('public.advent_2026_claims')::text AS claims
             `;
             if (tables.audit !== "advent_2026_admin_audit" || tables.claims !== "advent_2026_claims") throw new Error("Advent tables are missing after the repeated migration run");
+            const columns = await sql`
+              SELECT column_name FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'advent_2026_claims'
+                AND column_name IN ('clock_sync_status', 'clock_sync_mode', 'clock_sync_error', 'clock_synced_at')
+              ORDER BY column_name
+            `;
+            const actualColumns = columns.map(row => row.column_name);
+            const expectedColumns = ["clock_sync_error", "clock_sync_mode", "clock_sync_status", "clock_synced_at"];
+            if (JSON.stringify(actualColumns) !== JSON.stringify(expectedColumns)) throw new Error(`Unexpected Advent stack-sync columns: ${actualColumns.join(", ")}`);
             const constraints = await sql`
               SELECT conname FROM pg_constraint
               WHERE conrelid IN ('public.advent_2026_admin_audit'::regclass, 'public.advent_2026_claims'::regclass)
@@ -99,6 +112,9 @@ jobs:
             const expectedConstraints = [
               "advent_2026_admin_audit_actor_id_players_id_fk",
               "advent_2026_admin_audit_pkey",
+              "advent_2026_claims_clock_sync_mode_check",
+              "advent_2026_claims_clock_sync_shape_check",
+              "advent_2026_claims_clock_sync_status_check",
               "advent_2026_claims_day_check",
               "advent_2026_claims_estimated_cost_check",
               "advent_2026_claims_pkey",
@@ -127,7 +143,7 @@ jobs:
               const index = indexes.find(row => row.indexname === name);
               if (!index?.indexdef.includes("UNIQUE")) throw new Error(`Advent unique index missing: ${name}`);
             }
-            console.log("PASS: repeat migration is a no-op; both Advent tables, all constraints and indexes are present");
+            console.log("PASS: repeat migration is a no-op; Advent tables, stack-sync columns, constraints and indexes are present");
           } finally {
             await sql.end();
           }

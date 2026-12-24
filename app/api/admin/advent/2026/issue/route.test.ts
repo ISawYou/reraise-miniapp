@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { ForbiddenActionError, UnauthorizedActionError } from "@/lib/admin-auth";
-const h = vi.hoisted(() => ({ actor: vi.fn(), search: vi.fn(), redeem: vi.fn() }));
+const h = vi.hoisted(() => ({ actor: vi.fn(), search: vi.fn(), redeem: vi.fn(), getClockClaim: vi.fn(), prepareLegacy: vi.fn(), recordClockResult: vi.fn(), syncClock: vi.fn() }));
 vi.mock("@/lib/admin-auth", async (importOriginal) => { const actual = await importOriginal<typeof import("@/lib/admin-auth")>(); return { ...actual, assertServerActorRole: h.actor }; });
-vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", async (importOriginal) => { const actual = await importOriginal<typeof import("@/lib/repositories/advent-2026/PostgresAdvent2026Repository")>(); return { ...actual, advent2026Repository: { searchGiftClaims: h.search, redeemGiftClaim: h.redeem } }; });
+vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", async (importOriginal) => { const actual = await importOriginal<typeof import("@/lib/repositories/advent-2026/PostgresAdvent2026Repository")>(); return { ...actual, advent2026Repository: { searchGiftClaims: h.search, redeemGiftClaim: h.redeem, getStackBonusClockSyncClaim: h.getClockClaim, prepareLegacyUsedStackBonusClockSync: h.prepareLegacy, recordStackBonusClockSyncResult: h.recordClockResult } }; });
+vi.mock("@/lib/poker-clock-client", async (importOriginal) => { const actual = await importOriginal<typeof import("@/lib/poker-clock-client")>(); return { ...actual, syncPokerClockStackBonus: h.syncClock }; });
 const { GET, POST } = await import("./route");
-beforeEach(() => { h.actor.mockReset().mockResolvedValue({ id: "operator-1", role: "operator" }); h.search.mockReset().mockResolvedValue([]); h.redeem.mockReset().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", status: "used" }); });
+beforeEach(() => {
+  h.actor.mockReset().mockResolvedValue({ id: "operator-1", role: "operator" });
+  h.search.mockReset().mockResolvedValue([]);
+  h.redeem.mockReset().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", status: "used", rewardSnapshot: { giftType: "free_tea" } });
+  h.getClockClaim.mockReset().mockResolvedValue({ claimId: "00000000-0000-4000-8000-000000000001", playerId: "player-1", tournamentId: "tournament-1", amount: 5000, accountingMode: "apply", status: "pending", error: null, syncedAt: null });
+  h.prepareLegacy.mockReset().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", status: "used", clockSyncStatus: "pending" });
+  h.recordClockResult.mockReset().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", status: "used", clockSyncStatus: "synced" });
+  h.syncClock.mockReset().mockResolvedValue({ status: "synced", accountedAmount: 5000, alreadyRecorded: false });
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe("Advent staff gift redemption", () => {
@@ -61,5 +70,33 @@ describe("Advent staff gift redemption", () => {
     const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", tournamentId, alreadyApplied: true }) }));
     expect(response.status).toBe(200);
     expect(h.redeem).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", expect.any(Date), tournamentId, true);
+  });
+
+  it("confirms a stack gift once, then reports its Poker Clock sync result", async () => {
+    h.redeem.mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", status: "used", rewardSnapshot: { giftType: "stack_5000" } });
+    const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", tournamentId: "tournament-1" }) }));
+    expect(response.status).toBe(200);
+    expect(h.redeem).toHaveBeenCalledTimes(1);
+    expect(h.syncClock).toHaveBeenCalledWith(expect.objectContaining({ claimId: "00000000-0000-4000-8000-000000000001", playerId: "player-1", tournamentId: "tournament-1", amount: 5000, accountingMode: "apply" }));
+    expect(h.recordClockResult).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", { status: "synced", accountedAmount: 5000 });
+    await expect(response.json()).resolves.toMatchObject({ claim: { clockSyncStatus: "synced" } });
+  });
+
+  it("retries only Poker Clock sync for an already-used claim, never physical redemption", async () => {
+    h.getClockClaim.mockResolvedValue({ claimId: "00000000-0000-4000-8000-000000000001", playerId: "player-1", tournamentId: "tournament-1", amount: 10000, accountingMode: "apply", status: "failed", error: "timeout", syncedAt: null });
+    h.syncClock.mockResolvedValue({ status: "failed", reason: "timeout" });
+    const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", retryClockSync: true }) }));
+    expect(response.status).toBe(200);
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.recordClockResult).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", { status: "failed", reason: "timeout" });
+  });
+
+  it("reconciles an old used claim only after an explicit accounting-mode choice", async () => {
+    h.getClockClaim.mockResolvedValue({ claimId: "00000000-0000-4000-8000-000000000001", playerId: "player-1", tournamentId: "tournament-1", amount: 5000, accountingMode: "already_accounted", status: "pending", error: null, syncedAt: null });
+    const response = await POST(new NextRequest("https://example.test/api/admin/advent/2026/issue", { method: "POST", body: JSON.stringify({ claimId: "00000000-0000-4000-8000-000000000001", prepareClockSyncMode: "already_accounted" }) }));
+    expect(response.status).toBe(200);
+    expect(h.prepareLegacy).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", "operator-1", "already_accounted");
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.syncClock).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000, accountingMode: "already_accounted" }));
   });
 });

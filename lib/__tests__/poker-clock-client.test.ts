@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { finishPokerClockTournament, getPokerClockLiveState } from "@/lib/poker-clock-client";
+import { finishPokerClockTournament, getPokerClockLiveState, syncPokerClockStackBonus } from "@/lib/poker-clock-client";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -488,5 +488,42 @@ describe("finishPokerClockTournament", () => {
       expect.stringContaining("finish failed"),
       expect.objectContaining({ tournamentId: "t1", reason: "upstream_error" })
     );
+  });
+});
+
+describe("syncPokerClockStackBonus", () => {
+  const input = {
+    claimId: "00000000-0000-4000-8000-000000000001",
+    playerId: "00000000-0000-4000-8000-000000000002",
+    tournamentId: "00000000-0000-4000-8000-000000000003",
+    amount: 10000 as const,
+    accountingMode: "apply" as const,
+  };
+
+  it("sends the existing bearer contract and immutable claim payload", async () => {
+    const fetchMock = mockFetchOnce({ ok: true, status: 201, json: async () => ({ status: "accounted", amount: 10000, accountedAmount: 10000, created: true }) });
+    expect(await syncPokerClockStackBonus(input)).toEqual({ status: "synced", accountedAmount: 10000, alreadyRecorded: false });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://poker-clock:3000/api/integrations/v1/tournaments/00000000-0000-4000-8000-000000000003/stack-bonuses",
+      expect.objectContaining({ method: "POST", headers: { Authorization: "Bearer secret-token", "Content-Type": "application/json" }, body: JSON.stringify({ claimId: input.claimId, playerId: input.playerId, amount: 10000, accountingMode: "apply" }), cache: "no-store" }),
+    );
+  });
+
+  it("uses zero accounted chips for an explicit prior-manual-accounting attestation", async () => {
+    const alreadyAccounted = { ...input, amount: 5000 as const, accountingMode: "already_accounted" as const };
+    mockFetchOnce({ ok: true, json: async () => ({ status: "already_accounted", amount: 5000, accountedAmount: 0, created: true }) });
+    expect(await syncPokerClockStackBonus(alreadyAccounted)).toEqual({ status: "synced", accountedAmount: 0, alreadyRecorded: false });
+  });
+
+  it("keeps retries idempotent and reports a categorical failed status", async () => {
+    mockFetchOnce({ ok: true, json: async () => ({ status: "accounted", amount: 10000, accountedAmount: 10000, created: false }) });
+    expect(await syncPokerClockStackBonus(input)).toEqual({ status: "synced", accountedAmount: 10000, alreadyRecorded: true });
+    mockFetchOnce({ ok: false, status: 409 });
+    expect(await syncPokerClockStackBonus(input)).toEqual({ status: "failed", reason: "claim_conflict" });
+  });
+
+  it("does not accept an invalid success response", async () => {
+    mockFetchOnce({ ok: true, json: async () => ({ status: "accounted", amount: 10000, accountedAmount: 0, created: true }) });
+    expect(await syncPokerClockStackBonus(input)).toEqual({ status: "failed", reason: "invalid_response" });
   });
 });
