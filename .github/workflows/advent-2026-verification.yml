@@ -2,7 +2,7 @@ name: RERAISE Advent 2026 Verification
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/advent-stack-bonus-schema]
     paths:
       - "app/admin/advent/**"
       - "app/admin/__tests__/page.test.ts"

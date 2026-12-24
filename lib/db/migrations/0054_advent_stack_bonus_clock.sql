@@ -1,0 +1,7 @@
+ALTER TABLE "advent_2026_claims" ADD COLUMN "clock_sync_status" text DEFAULT 'not_required' NOT NULL;--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD COLUMN "clock_sync_mode" text;--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD COLUMN "clock_sync_error" text;--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD COLUMN "clock_synced_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD CONSTRAINT "advent_2026_claims_clock_sync_status_check" CHECK ("advent_2026_claims"."clock_sync_status" IN ('not_required', 'pending', 'failed', 'synced'));--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD CONSTRAINT "advent_2026_claims_clock_sync_mode_check" CHECK ("advent_2026_claims"."clock_sync_mode" IS NULL OR "advent_2026_claims"."clock_sync_mode" IN ('apply', 'already_accounted'));--> statement-breakpoint
+ALTER TABLE "advent_2026_claims" ADD CONSTRAINT "advent_2026_claims_clock_sync_shape_check" CHECK (("advent_2026_claims"."clock_sync_status" = 'not_required' AND "advent_2026_claims"."clock_sync_mode" IS NULL AND "advent_2026_claims"."clock_synced_at" IS NULL) OR ("advent_2026_claims"."clock_sync_status" IN ('pending', 'failed') AND "advent_2026_claims"."clock_sync_mode" IS NOT NULL AND "advent_2026_claims"."clock_synced_at" IS NULL) OR ("advent_2026_claims"."clock_sync_status" = 'synced' AND "advent_2026_claims"."clock_sync_mode" IS NOT NULL AND "advent_2026_claims"."clock_synced_at" IS NOT NULL));
