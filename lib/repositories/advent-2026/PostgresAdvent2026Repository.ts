@@ -334,9 +334,9 @@ export class PostgresAdvent2026Repository {
       if (giftType && isAdventTournamentGiftType(giftType)) {
         const boundTournamentId = typeof snapshot.tournamentId === "string" ? snapshot.tournamentId : typeof snapshot.eventCode === "string" ? snapshot.eventCode : "";
         if (!boundTournamentId || targetTournamentId !== boundTournamentId) throw new Advent2026UnavailableError("Этот бонус можно погасить только для указанного турнира");
-        // Serialize the confirmation with admission and Late Registration
-        // closure, which take this same tournament-row lock before reading
-        // the close snapshot or changing a player's live eligibility.
+        // Serialize the confirmation with target-state changes and admission
+        // updates. Entry gifts still honor Late Registration closure; stack
+        // bonuses remain valid for an arrived, registered player after it.
         // Keep the exact parent-row serialization primitive used by
         // admission/late-registration closure. Its exported helper is typed
         // for the root db executor, while this transaction needs the same SQL
@@ -345,9 +345,12 @@ export class PostgresAdvent2026Repository {
         const [target] = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, lateRegistrationEndsAt: tournaments.lateRegistrationEndsAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).limit(1);
         const approvedTarget = target ? withOwnerApprovedAdventTerms(claim.day, target) : undefined;
         if (!target || target.status !== "open" || !approvedTarget || !isAdventTournamentGiftCompatible(giftType, approvedTarget)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
-        const [lateRegistration] = await tx.select({ tournamentId: tournamentLateRegistration.tournamentId }).from(tournamentLateRegistration).where(eq(tournamentLateRegistration.tournamentId, boundTournamentId)).limit(1);
-        if (lateRegistration || isRegistrationDeadlineElapsed(target.lateRegistrationEndsAt?.toISOString(), now.getTime())) {
-          throw new Advent2026UnavailableError("Поздняя регистрация и выдача турнирных бонусов для этого турнира закрыты");
+        const isStackBonus = giftType === "stack_5000" || giftType === "stack_10000";
+        if (!isStackBonus) {
+          const [lateRegistration] = await tx.select({ tournamentId: tournamentLateRegistration.tournamentId }).from(tournamentLateRegistration).where(eq(tournamentLateRegistration.tournamentId, boundTournamentId)).limit(1);
+          if (lateRegistration || isRegistrationDeadlineElapsed(target.lateRegistrationEndsAt?.toISOString(), now.getTime())) {
+            throw new Advent2026UnavailableError("Поздняя регистрация для этого турнирного подарка закрыта");
+          }
         }
         if (giftType === "stack_5000" || giftType === "stack_10000" || giftType === "free_entry") {
           const [registration] = await tx.select({ status: registrations.status, noShowAt: registrations.noShowAt }).from(registrations).where(and(eq(registrations.tournamentId, boundTournamentId), eq(registrations.playerId, claim.playerId))).limit(1);
@@ -359,10 +362,10 @@ export class PostgresAdvent2026Repository {
           if (alreadyApplied && giftType !== "stack_5000" && giftType !== "stack_10000") {
             throw new Advent2026UnavailableError("Повторное подтверждение предусмотрено только для уже выданного бонуса к стеку");
           }
-          if (!alreadyApplied) {
+          if (giftType === "free_entry") {
             const [entryState] = await tx.select({ rebuys: tournamentRebuyState.rebuys }).from(tournamentRebuyState).where(and(eq(tournamentRebuyState.tournamentId, boundTournamentId), eq(tournamentRebuyState.playerId, claim.playerId))).limit(1);
             if ((entryState?.rebuys ?? 0) >= 1) {
-              throw new Advent2026UnavailableError("Первоначальный стек игрока уже подтверждён; если бонус уже выдали физически, подтвердите именно эту существующую claim отдельным действием");
+              throw new Advent2026UnavailableError("Первоначальный стек игрока уже подтверждён; бесплатный вход к нему применить нельзя");
             }
           }
         } else if (alreadyApplied) {
