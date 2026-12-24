@@ -306,8 +306,13 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   it.each(["stack_5000", "stack_10000", "free_entry"] as const)("allows %s after start while Late Registration is open and the arrived player has not taken the initial stack", async (giftType) => {
     const claim = await createLateTournamentGift(giftType, { initialStackTaken: false });
     const redeemed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament);
-    expect(redeemed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used" });
+    expect(redeemed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used", clockSyncStatus: giftType.startsWith("stack_") ? "pending" : "not_required" });
     expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+  });
+
+  it.each(["stack_5000", "stack_10000"] as const)("opening %s creates no Poker Clock accounting state", async (giftType) => {
+    const claim = await createLateTournamentGift(giftType, { initialStackTaken: false });
+    expect(claim).toMatchObject({ status: "available", clockSyncStatus: "not_required", clockSyncMode: null, clockSyncedAt: null });
   });
 
   it("rejects after the late-registration deadline and after the canonical manual close snapshot", async () => {
@@ -337,7 +342,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: true });
     await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Первоначальный стек");
     const confirmed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament, true);
-    expect(confirmed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used" });
+    expect(confirmed).toMatchObject({ id: claim.id, redemptionCode: claim.redemptionCode, status: "used", clockSyncStatus: "pending", clockSyncMode: "already_accounted" });
     expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
     expect(await h.db.select().from(schema.advent2026AdminAudit).where(eq(schema.advent2026AdminAudit.action, "confirm_previously_applied_stack_bonus"))).toHaveLength(1);
     await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament, true)).rejects.toThrow("уже был использован");
@@ -352,7 +357,49 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     ]);
     expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
     expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
-    expect((await h.db.select().from(schema.advent2026Claims)).map((row) => ({ id: row.id, code: row.redemptionCode, status: row.status }))).toEqual([{ id: claim.id, code: claim.redemptionCode, status: "used" }]);
+    expect((await h.db.select().from(schema.advent2026Claims)).map((row) => ({ id: row.id, code: row.redemptionCode, status: row.status, clockSyncStatus: row.clockSyncStatus }))).toEqual([{ id: claim.id, code: claim.redemptionCode, status: "used", clockSyncStatus: "pending" }]);
+  });
+
+  it.each([["stack_5000", 5000], ["stack_10000", 10000]] as const)("keeps +%s durable and allows retrying only Clock accounting after an outage", async (giftType, amount) => {
+    const claim = await createLateTournamentGift(giftType, { initialStackTaken: false });
+    const redeemed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament);
+    expect(redeemed.clockSyncStatus).toBe("pending");
+    const sync = await repo.getStackBonusClockSyncClaim(claim.id);
+    expect(sync).toMatchObject({ claimId: claim.id, playerId: p1, tournamentId: tournament, amount, accountingMode: "apply", status: "pending" });
+
+    const failed = await repo.recordStackBonusClockSyncResult(claim.id, admin, { status: "failed", reason: "timeout" }, redemptionNow);
+    expect(failed).toMatchObject({ status: "used", clockSyncStatus: "failed", clockSyncError: "timeout", clockSyncedAt: null });
+    const retried = await repo.getStackBonusClockSyncClaim(claim.id);
+    expect(retried.status).toBe("failed");
+    const synced = await repo.recordStackBonusClockSyncResult(claim.id, admin, { status: "synced", accountedAmount: amount }, new Date(redemptionNow.getTime() + 1000));
+    expect(synced).toMatchObject({ status: "used", clockSyncStatus: "synced", clockSyncError: null, clockSyncMode: "apply" });
+    const replay = await repo.recordStackBonusClockSyncResult(claim.id, admin, { status: "failed", reason: "late_failure" });
+    expect(replay.clockSyncStatus).toBe("synced");
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
+    expect(await h.db.select().from(schema.advent2026AdminAudit).where(eq(schema.advent2026AdminAudit.action, "poker_clock_stack_bonus_sync_succeeded"))).toHaveLength(1);
+  });
+
+  it("records a previously counted stack bonus without requesting additional chips", async () => {
+    const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: true });
+    const redeemed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament, true);
+    expect(redeemed).toMatchObject({ status: "used", clockSyncStatus: "pending", clockSyncMode: "already_accounted" });
+    expect(await repo.getStackBonusClockSyncClaim(claim.id)).toMatchObject({ amount: 5000, accountingMode: "already_accounted" });
+    const synced = await repo.recordStackBonusClockSyncResult(claim.id, admin, { status: "synced", accountedAmount: 0 }, redemptionNow);
+    expect(synced.clockSyncStatus).toBe("synced");
+    expect(synced.clockSyncMode).toBe("already_accounted");
+  });
+
+  it("requires one explicit, idempotent mode choice for an old used claim", async () => {
+    const claim = await createLateTournamentGift("stack_10000", { initialStackTaken: true });
+    await h.db.update(schema.advent2026Claims).set({ status: "used", usedAt: redemptionNow, usedBy: admin }).where(eq(schema.advent2026Claims.id, claim.id));
+    const prepared = await repo.prepareLegacyUsedStackBonusClockSync(claim.id, admin, "already_accounted");
+    expect(prepared).toMatchObject({ status: "used", clockSyncStatus: "pending", clockSyncMode: "already_accounted" });
+    const repeat = await repo.prepareLegacyUsedStackBonusClockSync(claim.id, admin, "already_accounted");
+    expect(repeat.clockSyncMode).toBe("already_accounted");
+    await expect(repo.prepareLegacyUsedStackBonusClockSync(claim.id, admin, "apply")).rejects.toThrow("уже выбран режим");
+    const synced = await repo.recordStackBonusClockSyncResult(claim.id, admin, { status: "synced", accountedAmount: 0 }, redemptionNow);
+    expect(synced.clockSyncStatus).toBe("synced");
+    expect(await h.db.select().from(schema.advent2026Claims)).toHaveLength(1);
   });
 
   it("rejects a tournament that is no longer open even if its late-registration deadline is in the future", async () => {

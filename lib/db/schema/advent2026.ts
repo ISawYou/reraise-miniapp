@@ -18,10 +18,21 @@ export const advent2026Claims = pgTable("advent_2026_claims", {
   usedBy: uuid("used_by").references(() => players.id, { onDelete: "restrict" }),
   expiredAt: timestamp("expired_at", { withTimezone: true }),
   openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  // Physical redemption and Poker Clock accounting are separate durable
+  // steps. A stack claim is marked pending in the same transaction that
+  // consumes its code; a failed network call can then be retried without
+  // issuing chips again. Ordinary gifts keep the not_required defaults.
+  clockSyncStatus: text("clock_sync_status").notNull().default("not_required"),
+  clockSyncMode: text("clock_sync_mode"),
+  clockSyncError: text("clock_sync_error"),
+  clockSyncedAt: timestamp("clock_synced_at", { withTimezone: true }),
 }, (table) => [
   check("advent_2026_claims_day_check", sql`${table.day} BETWEEN 22 AND 30`),
   check("advent_2026_claims_status_check", sql`${table.status} IN ('available', 'used', 'expired')`),
   check("advent_2026_claims_estimated_cost_check", sql`${table.estimatedCost} >= 0`),
+  check("advent_2026_claims_clock_sync_status_check", sql`${table.clockSyncStatus} IN ('not_required', 'pending', 'failed', 'synced')`),
+  check("advent_2026_claims_clock_sync_mode_check", sql`${table.clockSyncMode} IS NULL OR ${table.clockSyncMode} IN ('apply', 'already_accounted')`),
+  check("advent_2026_claims_clock_sync_shape_check", sql`(${table.clockSyncStatus} = 'not_required' AND ${table.clockSyncMode} IS NULL AND ${table.clockSyncedAt} IS NULL) OR (${table.clockSyncStatus} IN ('pending', 'failed') AND ${table.clockSyncMode} IS NOT NULL AND ${table.clockSyncedAt} IS NULL) OR (${table.clockSyncStatus} = 'synced' AND ${table.clockSyncMode} IS NOT NULL AND ${table.clockSyncedAt} IS NOT NULL)`),
   uniqueIndex("advent_2026_claims_player_day_key").on(table.playerId, table.day),
   uniqueIndex("advent_2026_claims_redemption_code_key").on(table.redemptionCode),
   index("advent_2026_claims_player_opened_idx").on(table.playerId, table.openedAt),

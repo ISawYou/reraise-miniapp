@@ -107,6 +107,88 @@ export type PokerClockFinishResult =
   // as-is (see the admin-facing routes above for how it's translated).
   | { status: "failed"; reason: string };
 
+export type PokerClockStackBonusSyncResult =
+  | { status: "synced"; accountedAmount: number; alreadyRecorded: boolean }
+  | { status: "failed"; reason: string };
+
+export type PokerClockStackBonusInput = {
+  claimId: string;
+  playerId: string;
+  tournamentId: string;
+  amount: 5000 | 10000;
+  accountingMode: "apply" | "already_accounted";
+};
+
+// Re-Raise sends a durable Advent claim only after staff has confirmed
+// physical issue. The same claim ID is safe to retry after a timeout because
+// Poker Clock stores it as the primary key of its accounting ledger.
+export async function syncPokerClockStackBonus(
+  input: PokerClockStackBonusInput,
+): Promise<PokerClockStackBonusSyncResult> {
+  const baseUrl = getBaseUrl();
+  const token = getOutboundToken();
+  if (!baseUrl || !token) return { status: "failed", reason: "not_configured" };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `${baseUrl}/api/integrations/v1/tournaments/${encodeURIComponent(input.tournamentId)}/stack-bonuses`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          claimId: input.claimId,
+          playerId: input.playerId,
+          amount: input.amount,
+          accountingMode: input.accountingMode,
+        }),
+        signal: controller.signal,
+        cache: "no-store",
+      },
+    );
+
+    if (!response.ok) {
+      const reason = response.status === 401 || response.status === 403
+        ? "unauthorized"
+        : response.status === 404
+          ? "tournament_not_linked"
+          : response.status === 409
+            ? "claim_conflict"
+            : response.status >= 500
+              ? "upstream_error"
+              : "rejected";
+      return stackBonusSyncFailed(input.tournamentId, reason);
+    }
+
+    const json: unknown = await response.json().catch(() => null);
+    if (!json || typeof json !== "object") return stackBonusSyncFailed(input.tournamentId, "invalid_response");
+    const data = json as Record<string, unknown>;
+    const expectedAmount = input.accountingMode === "apply" ? input.amount : 0;
+    if (
+      (data.status !== "accounted" && data.status !== "already_accounted") ||
+      data.amount !== input.amount ||
+      data.accountedAmount !== expectedAmount ||
+      typeof data.created !== "boolean" ||
+      (input.accountingMode === "apply" && data.status !== "accounted") ||
+      (input.accountingMode === "already_accounted" && data.status !== "already_accounted")
+    ) {
+      return stackBonusSyncFailed(input.tournamentId, "invalid_response");
+    }
+    return { status: "synced", accountedAmount: expectedAmount, alreadyRecorded: !data.created };
+  } catch (error) {
+    const reason = error instanceof Error && error.name === "AbortError" ? "timeout" : "network_error";
+    return stackBonusSyncFailed(input.tournamentId, reason);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function stackBonusSyncFailed(tournamentId: string, reason: string): PokerClockStackBonusSyncResult {
+  console.error("[poker-clock-client] stack bonus sync failed", { tournamentId, reason });
+  return { status: "failed", reason };
+}
+
 // Poker Clock must never become a dependency for the Re-Raise home page's
 // availability. Every failure mode -- unset config, timeout, network error,
 // non-2xx (404 for an unlinked tournament is an expected, normal case, not

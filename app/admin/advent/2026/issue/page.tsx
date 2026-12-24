@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { getTelegramInitData } from "@/lib/telegram";
 
-type Claim = { id: string; playerName: string; day: number; rewardSnapshot: Record<string, unknown>; redemptionCode: string | null; status: string; usedAt: string | null };
+type Claim = { id: string; playerId: string; playerName: string; day: number; rewardSnapshot: Record<string, unknown>; redemptionCode: string | null; status: string; usedAt: string | null; clockSyncStatus?: string; clockSyncError?: string | null; clockSyncedAt?: string | null };
 
 function tournamentDate(snapshot: Record<string, unknown>) {
   return typeof snapshot.tournamentStartAt === "string"
@@ -17,6 +17,17 @@ async function call(method: string, url: string, body?: unknown) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "Запрос не выполнен");
   return data;
+}
+
+function clockStatus(claim: Claim) {
+  if (claim.clockSyncStatus === "synced") return `Учёт подтверждён${claim.clockSyncedAt ? ` · ${new Date(claim.clockSyncedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}` : ""}`;
+  if (claim.clockSyncStatus === "pending") return "Ожидает подтверждения Poker Clock";
+  if (claim.clockSyncStatus === "failed") {
+    const messages: Record<string, string> = { not_configured: "интеграция временно недоступна", timeout: "Poker Clock не ответил вовремя", network_error: "нет связи с Poker Clock", unauthorized: "не удалось пройти авторизацию", tournament_not_linked: "турнир не связан с Poker Clock", claim_conflict: "идентификатор бонуса уже занят другими данными", invalid_response: "получен некорректный ответ", tournament_not_bound: "турнир не указан в подарке", upstream_error: "Poker Clock временно недоступен", rejected: "запрос отклонён" };
+    return `Ошибка синхронизации: ${messages[claim.clockSyncError ?? ""] ?? "не удалось подтвердить учёт"}`;
+  }
+  if (claim.clockSyncStatus === "not_required") return "Нужно согласовать учёт Poker Clock для старой выдачи";
+  return "Не требуется";
 }
 
 export default function AdventGiftIssuePage() {
@@ -36,6 +47,22 @@ export default function AdventGiftIssuePage() {
     catch (e) { setError(e instanceof Error ? e.message : "Не удалось подтвердить выдачу"); }
     finally { setBusy(false); }
   };
+  const retryClockSync = async (claim: Claim) => {
+    setBusy(true); setError("");
+    try { await call("POST", "/api/admin/advent/2026/issue", { claimId: claim.id, retryClockSync: true }); await search(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Не удалось повторить синхронизацию"); }
+    finally { setBusy(false); }
+  };
+  const reconcileLegacyClockSync = async (claim: Claim, mode: "apply" | "already_accounted") => {
+    const confirmation = mode === "apply"
+      ? "Poker Clock добавит бонус к общему количеству фишек и среднему стеку. Физическая выдача повторно не выполняется. Продолжить?"
+      : "Подтверждаете, что эти фишки уже были учтены вручную? В Poker Clock будет записано 0 дополнительных фишек. Продолжить?";
+    if (!window.confirm(confirmation)) return;
+    setBusy(true); setError("");
+    try { await call("POST", "/api/admin/advent/2026/issue", { claimId: claim.id, prepareClockSyncMode: mode }); await search(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Не удалось согласовать учёт Poker Clock"); }
+    finally { setBusy(false); }
+  };
   return <main className="min-h-screen bg-[#07120d] px-4 pb-10 pt-[calc(1.5rem+env(safe-area-inset-top))] text-white"><div className="mx-auto max-w-2xl">
     <a href="/admin/advent/2026" className="text-sm text-[#ddc67c]">← Кампания</a>
     <p className="mt-5 text-[10px] tracking-[.28em] text-[#cbb46f]">АДВЕНТ РЕРЕЙЗ · 2026</p><h1 className="mt-2 text-2xl font-semibold">Выдача подарков</h1>
@@ -44,7 +71,8 @@ export default function AdventGiftIssuePage() {
     {error ? <p role="alert" className="mt-4 rounded-xl border border-red-300/25 bg-red-950/30 p-3 text-sm">{error}</p> : null}
     <div className="mt-4 space-y-3">{claims.map((claim) => {
       const stackBonus = claim.rewardSnapshot.giftType === "stack_5000" || claim.rewardSnapshot.giftType === "stack_10000";
-      return <article key={claim.id} className="rounded-2xl border border-white/10 bg-white/[.04] p-4"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{claim.playerName} · день {claim.day}</h2><span className="text-xs text-white/55">{claim.status === "used" ? "Использован" : claim.status === "expired" ? "Истёк" : "Доступен"}</span></div><p className="mt-2 text-sm text-[#e2cf91]">{String(claim.rewardSnapshot.title ?? "Подарок")}</p><p className="mt-1 text-xs text-white/50">Код: {claim.redemptionCode ?? "не предусмотрен"} · действует до {typeof claim.rewardSnapshot.validUntil === "string" ? new Date(claim.rewardSnapshot.validUntil).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) : "—"}</p>{typeof claim.rewardSnapshot.tournamentId === "string" ? <p className="mt-1 text-xs leading-5 text-[#e2cf91]">Применить только к турниру «{String(claim.rewardSnapshot.tournamentTitle ?? "") }»{tournamentDate(claim.rewardSnapshot) ? ` · ${tournamentDate(claim.rewardSnapshot)}` : ""} · ID: <code>{claim.rewardSnapshot.tournamentId}</code>. Проверь этап и подтверждённые условия; Ledger, стек и стоимость участия автоматически не меняются.</p> : null}{claim.usedAt ? <p className="mt-2 text-xs text-white/45">Подтверждён: {new Date(claim.usedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}</p> : null}<button disabled={busy || claim.status !== "available" || !claim.redemptionCode} onClick={() => void redeem(claim)} className="mt-3 min-h-11 rounded-xl border border-[#d8bd70]/45 px-4 text-sm text-[#ead58a] disabled:opacity-40">Подтвердить фактическую выдачу</button>{stackBonus && claim.status === "available" ? <button disabled={busy || !claim.redemptionCode} onClick={() => { if (window.confirm("Подтверждаете, что этот бонус к стеку уже физически выдан игроку? Будет подтверждена только эта существующая claim и её код.")) void redeem(claim, true); }} className="mt-2 block min-h-11 rounded-xl border border-white/20 px-4 text-sm text-white/75 disabled:opacity-40">Подтвердить уже выданный бонус</button> : null}</article>;
+      const stackAmount = claim.rewardSnapshot.giftType === "stack_5000" ? 5000 : claim.rewardSnapshot.giftType === "stack_10000" ? 10000 : null;
+      return <article key={claim.id} className="rounded-2xl border border-white/10 bg-white/[.04] p-4"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{claim.playerName} · день {claim.day}</h2><span className="text-xs text-white/55">{claim.status === "used" ? "Фактическая выдача подтверждена" : claim.status === "expired" ? "Истёк" : "Доступен"}</span></div><p className="mt-2 text-sm text-[#e2cf91]">{String(claim.rewardSnapshot.title ?? "Подарок")}</p>{stackAmount ? <p className="mt-1 text-sm font-medium text-white">Бонус к стеку: +{stackAmount.toLocaleString("ru-RU")} фишек</p> : null}<p className="mt-1 text-xs text-white/50">Код: {claim.redemptionCode ?? "не предусмотрен"} · действует до {typeof claim.rewardSnapshot.validUntil === "string" ? new Date(claim.rewardSnapshot.validUntil).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) : "—"}</p>{typeof claim.rewardSnapshot.tournamentId === "string" ? <p className="mt-1 text-xs leading-5 text-[#e2cf91]">Турнир «{String(claim.rewardSnapshot.tournamentTitle ?? "") }»{tournamentDate(claim.rewardSnapshot) ? ` · ${tournamentDate(claim.rewardSnapshot)}` : ""} · ID: <code>{claim.rewardSnapshot.tournamentId}</code></p> : null}{stackBonus && claim.status === "used" ? <p className={`mt-2 text-sm ${claim.clockSyncStatus === "failed" ? "text-red-300" : "text-white/70"}`}>Poker Clock: {clockStatus(claim)}</p> : null}{claim.usedAt ? <p className="mt-2 text-xs text-white/45">Подтверждён: {new Date(claim.usedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}</p> : null}<button disabled={busy || claim.status !== "available" || !claim.redemptionCode} onClick={() => void redeem(claim)} className="mt-3 min-h-11 rounded-xl border border-[#d8bd70]/45 px-4 text-sm text-[#ead58a] disabled:opacity-40">Подтвердить фактическую выдачу</button>{stackBonus && claim.status === "available" ? <button disabled={busy || !claim.redemptionCode} onClick={() => { if (window.confirm("Подтверждаете, что этот бонус к стеку уже физически выдан игроку? Poker Clock зафиксирует его без повторного добавления фишек.")) void redeem(claim, true); }} className="mt-2 block min-h-11 rounded-xl border border-white/20 px-4 text-sm text-white/75 disabled:opacity-40">Подтвердить уже выданный бонус</button> : null}{stackBonus && claim.status === "used" && (claim.clockSyncStatus === "pending" || claim.clockSyncStatus === "failed") ? <button disabled={busy} onClick={() => void retryClockSync(claim)} className="mt-2 block min-h-11 rounded-xl border border-sky-300/30 px-4 text-sm text-sky-200 disabled:opacity-40">Повторить только синхронизацию Poker Clock</button> : null}{stackBonus && claim.status === "used" && (!claim.clockSyncStatus || claim.clockSyncStatus === "not_required") ? <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-xs leading-5 text-white/60">Старая выдача без статуса Poker Clock. Выбери только способ учёта; физически выдавать подарок повторно не нужно.</p><button disabled={busy} onClick={() => void reconcileLegacyClockSync(claim, "apply")} className="mt-3 block min-h-11 rounded-xl border border-sky-300/30 px-4 text-sm text-sky-200 disabled:opacity-40">Добавить бонус в Poker Clock</button><button disabled={busy} onClick={() => void reconcileLegacyClockSync(claim, "already_accounted")} className="mt-2 block min-h-11 rounded-xl border border-white/20 px-4 text-sm text-white/75 disabled:opacity-40">Бонус уже учтён вручную</button></div> : null}</article>;
     })}</div>
     {claims.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-white/10 p-4 text-sm text-white/50">Результаты появятся после поиска.</p> : null}
   </div></main>;

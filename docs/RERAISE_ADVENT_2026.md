@@ -41,3 +41,11 @@ Verification runs on disposable PostgreSQL and includes focused campaign/API/aut
 ## Rollback
 
 Set the admin master switch OFF to stop new claims while keeping receipts and redemption history. Revert the Advent code only if necessary; leave the additive tables in place so issued-card records are not deleted. No destructive down migration is provided.
+
+## Confirmed stack bonuses and Poker Clock
+
+Opening a door does not add chips. The staff confirmation at `/admin/advent/2026/issue` first consumes the existing claim once, and for `stack_5000` / `stack_10000` stores a durable `pending` sync state in the same PostgreSQL transaction. Only then does Re-Raise send the immutable claim UUID, player UUID, exact tournament ID and amount to Poker Clock using the existing outbound bearer configuration.
+
+Poker Clock records the claim ID in its own unique-key ledger and includes only `accounted_amount` in the integrated tournament chip total. The average uses Poker Clock's existing arrived-and-not-eliminated denominator. Its `already_accounted` mode records a staff attestation while adding zero chips, for a bonus that was already counted manually. Historical manual totals cannot be inferred safely.
+
+If the Clock request times out or is rejected, the Advent claim remains used and the card shows the categorical sync error. Staff use **«Повторить только синхронизацию Poker Clock»**; this sends the same claim ID and never repeats physical redemption. Both systems retain durable state across restarts. Deploy Poker Clock's additive migration/endpoint first, then apply RERAISE migration 0054 and release its runtime. Do not remove either ledger table or roll back the Poker Clock consumer while Re-Raise sync is enabled.
