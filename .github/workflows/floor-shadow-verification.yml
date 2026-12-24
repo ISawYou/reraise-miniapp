@@ -10,6 +10,7 @@ on:
       - docs/tournament-floor-control-phase-0
       - feature/floor-control-phase-1-shadow
       - main
+      - feat/advent-stack-bonus-schema
       - hotfix/next-page-export-build-2026-12-17
     paths:
       - "app/admin/floor-control/shadow/**"
@@ -129,7 +130,7 @@ jobs:
               const expectedMigrationFiles = ["lib/db/migrations/0053_advent_2026.sql", "lib/db/migrations/meta/0053_snapshot.json", "lib/db/migrations/meta/_journal.json"];
               if (expectedMigrationFiles.some(file => !migrationDiff.includes(file))) throw new Error("Advent 0053 SQL, snapshot, and journal must all be present");
               if (changed.some(file => !file.startsWith("lib/db/migrations/") && !isAdventFile(file))) throw new Error("Advent 0053 may include only Advent runtime and integration files");
-            } else if (changed.some(file => !file.startsWith("lib/db/migrations/") && ![".github/workflows/floor-shadow-verification.yml", ".github/workflows/akis-closed-tournament-verification.yml"].includes(file))) {
+            } else if (changed.some(file => !file.startsWith("lib/db/migrations/") && ![".github/workflows/floor-shadow-verification.yml", ".github/workflows/akis-closed-tournament-verification.yml", ".github/workflows/legacy-infrastructure-verification.yml", ".github/workflows/advent-2026-verification.yml", ".github/workflows/deploy.yml"].includes(file))) {
               throw new Error("An additional migration must be released without changing runtime schema declarations");
             }
             if (migrationDiff.length === 0) throw new Error("Schema-only migration artifacts are missing from the diff");

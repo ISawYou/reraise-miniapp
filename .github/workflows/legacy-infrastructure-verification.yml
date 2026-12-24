@@ -2,7 +2,7 @@ name: Legacy Infrastructure Verification
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/advent-stack-bonus-schema]
     paths:
       - "Dockerfile"
       - "docker-compose*.yml"
@@ -73,10 +73,11 @@ jobs:
           git fetch origin main
           node --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
-          const changed = execFileSync("git", ["diff", "--name-status", "origin/main...HEAD", "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(line => line.split("\t"));
+          const base = process.env.PR_BASE_SHA || "origin/main";
+          const changed = execFileSync("git", ["diff", "--name-status", `${base}...HEAD`, "--", "lib/db/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(line => line.split("\t"));
           const expected = new Set([
-            "A\tlib/db/migrations/0053_advent_2026.sql",
-            "A\tlib/db/migrations/meta/0053_snapshot.json",
+            "A\tlib/db/migrations/0054_advent_stack_bonus_clock.sql",
+            "A\tlib/db/migrations/meta/0054_snapshot.json",
             "M\tlib/db/migrations/meta/_journal.json",
           ]);
           if (changed.length === 0) {
@@ -87,8 +88,8 @@ jobs:
               if (!expected.has(entry)) throw new Error(`Unexpected migration diff entry: ${status} ${file}`);
               expected.delete(entry);
             }
-            if (expected.size) throw new Error(`Advent 0053 migration artifacts missing: ${[...expected].join(", ")}`);
-            console.log("PASS: only additive Advent migration 0053 and its snapshot/journal are changed");
+            if (expected.size) throw new Error(`Advent 0054 migration artifacts missing: ${[...expected].join(", ")}`);
+            console.log("PASS: only additive Advent migration 0054 and its snapshot/journal are changed");
           }
           NODE
           node --input-type=module <<'NODE'
@@ -108,7 +109,7 @@ jobs:
               const prefix = candidateJournal.entries.slice(0, publishedJournal.entries.length);
               const additions = candidateJournal.entries.slice(publishedJournal.entries.length);
               if (JSON.stringify(prefix) !== JSON.stringify(publishedJournal.entries)) throw new Error("Published migration journal prefix changed");
-              if (additions.length !== 1 || additions[0].idx !== publishedJournal.entries.length + 1 || additions[0].tag !== "0053_advent_2026" || additions[0].version !== "7" || additions[0].breakpoints !== true) throw new Error("Migration journal may append only the expected Advent 0053 entry");
+              if (additions.length !== 1 || additions[0].idx !== publishedJournal.entries.length + 1 || additions[0].tag !== "0054_advent_stack_bonus_clock" || additions[0].version !== "7" || additions[0].breakpoints !== true) throw new Error("Migration journal may append only the expected Advent 0054 entry");
               console.log(`PASS: journal prefix preserved; appended ${additions[0].tag}`);
               continue;
             }
