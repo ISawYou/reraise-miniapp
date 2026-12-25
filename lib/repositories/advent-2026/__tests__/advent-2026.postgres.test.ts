@@ -253,6 +253,17 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect(overview.audit.some((row) => row.action === "redeem_gift")).toBe(true);
   });
 
+  it("keeps ordinary bar gifts available for 30 days and expires them after the configured deadline", async () => {
+    const issuedAt = new Date("2026-12-22T21:05:00Z");
+    const claim = await repo.claim(p1, 23, issuedAt);
+    const expiresAt = new Date(issuedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+    expect(claim.rewardSnapshot).toMatchObject({ giftType: "free_tea", validUntil: expiresAt.toISOString() });
+    const [withinTerm] = await repo.getClaims(p1, new Date(expiresAt.getTime() - 1));
+    expect(withinTerm.status).toBe("available");
+    const [afterTerm] = await repo.getClaims(p1, new Date(expiresAt.getTime() + 1));
+    expect(afterTerm.status).toBe("expired");
+  });
+
   it("redeems a tournament bonus only against its exact compatible tournament once", async () => {
     await h.db.update(schema.tournaments).set({ status: "open", kind: "paid", tournamentType: "classic", maxReEntries: 1, reentryFeeRub: 1500, startAt: new Date("2026-12-24T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
     const [claim] = await h.db.insert(schema.advent2026Claims).values({
@@ -270,14 +281,60 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     expect((await h.db.select().from(schema.tournaments).where(eq(schema.tournaments.id, tournament)))[0]).toEqual(before);
   });
 
+  it("keeps an old tournament gift usable across midnight and legacy validUntil while the exact tournament remains open", async () => {
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "paid", tournamentType: "classic", maxReEntries: 1, reentryFeeRub: 1500, startAt: new Date("2026-12-23T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const [claim] = await h.db.insert(schema.advent2026Claims).values({
+      playerId: p1,
+      day: 23,
+      rewardSnapshot: { day: 23, giftType: "free_reentry", tournamentId: tournament, eventCode: tournament, tournamentTitle: "CLASSIC 23.12.2026", tournamentStartAt: "2026-12-23T16:00:00.000Z", title: "Бесплатный re-entry", validUntil: "2026-12-24T00:00:00.000Z" },
+      redemptionCode: "RR26-LEGACYBOUND1",
+      status: "expired",
+      expiredAt: new Date("2026-12-24T00:01:00Z"),
+      openedAt: new Date("2026-12-23T09:00:00Z"),
+    }).returning();
+    const afterMidnight = new Date("2026-12-24T00:05:00Z");
+    const [visible] = await repo.getClaims(p1, afterMidnight);
+    expect(visible).toMatchObject({ id: claim.id, status: "available", redemptionAvailability: { available: true, reason: null } });
+    expect((await h.db.select().from(schema.advent2026Claims).where(eq(schema.advent2026Claims.id, claim.id)))[0]).toMatchObject({ status: "expired", redemptionCode: "RR26-LEGACYBOUND1" });
+    const redeemed = await repo.redeemGiftClaim(claim.id, admin, afterMidnight, tournament);
+    expect(redeemed).toMatchObject({ id: claim.id, status: "used", redemptionCode: "RR26-LEGACYBOUND1" });
+  });
+
+  it("does not offer an unused tournament gift after completion and explains why", async () => {
+    const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: false });
+    await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
+    const [visible] = await repo.getClaims(p1, redemptionNow);
+    expect(visible).toMatchObject({ status: "expired", redemptionAvailability: { available: false, reason: "Срок действия истёк — турнир завершён." } });
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Срок действия истёк — турнир завершён");
+  });
+
+  it("keeps a closed or cancelled tournament gift visibly unavailable without a redemption path", async () => {
+    const claim = await createLateTournamentGift("free_reentry", { kind: "paid" });
+    await h.db.update(schema.tournaments).set({ status: "closed" }).where(eq(schema.tournaments.id, tournament));
+    const [visible] = await repo.getClaims(p1, redemptionNow);
+    expect(visible).toMatchObject({ status: "available", redemptionAvailability: { available: false, reason: "Турнир закрыт — этот подарок больше нельзя применить." } });
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Турнир закрыт");
+  });
+
+  it("stores no calendar expiry for a newly issued bound tournament gift", async () => {
+    await h.db.update(schema.tournaments).set({ status: "open", kind: "free", tournamentType: "classic", startingStack: 50000, startAt: new Date("2026-12-23T16:00:00Z") }).where(eq(schema.tournaments.id, tournament));
+    const next = campaign();
+    next.distributionVersion = 2;
+    next.tournamentBindingVersion = 1;
+    next.days.find((day) => day.day === 23)!.gifts = [{ id: "stack_day_23", type: "stack_5000", title: "+5 000 фишек", description: "Бонус к стеку", imageUrl: "", active: true, weight: 1, maxIssues: null, estimatedCost: 0, maxDiscount: null, validDays: 1, eventCode: tournament }];
+    await h.db.update(schema.appSettings).set({ value: next }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
+    const claim = await repo.claim(p1, 23, new Date("2026-12-23T09:00:00Z"));
+    expect(claim.rewardSnapshot).toMatchObject({ giftType: "stack_5000", tournamentId: tournament, validUntil: null });
+  });
+
   // Keep the seat-eligibility fixture in the open interval used by the real
   // PostgreSQL registration trigger, regardless of the CI runner's date.
   const redemptionNow = new Date(Date.now() + 60_000);
   async function createLateTournamentGift(
-    giftType: "stack_5000" | "stack_10000" | "free_entry",
+    giftType: "stack_5000" | "stack_10000" | "free_entry" | "free_reentry",
     options: { arrived?: boolean; registrationStatus?: string; initialStackTaken?: boolean; kind?: "free" | "paid" } = {},
   ) {
-    const kind = options.kind ?? (giftType === "free_entry" ? "paid" : "free");
+    const kind = options.kind ?? (giftType === "free_entry" || giftType === "free_reentry" ? "paid" : "free");
     await h.db.update(schema.tournaments).set({
       status: "open",
       kind,
@@ -340,6 +397,9 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     } else {
       await h.db.insert(schema.tournamentLateRegistration).values({ tournamentId: tournament, arrivedPlayersCount: 1, initialStacksCount: 1, totalEntriesCount: 1, rebuysCount: 0, addonsCount: 0, tournamentType: "classic", ratingFormulaVersion: "v2", ratingPlaces: [] });
     }
+
+    const [availableAfterClose] = await repo.getClaims(p1, redemptionNow);
+    expect(availableAfterClose.redemptionAvailability).toMatchObject({ available: true, reason: null });
 
     const redeemed = await repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament);
     expect(redeemed).toMatchObject({ status: "used", clockSyncStatus: "pending", clockSyncMode: "apply" });
