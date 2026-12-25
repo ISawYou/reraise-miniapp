@@ -882,7 +882,7 @@ const waitlistParticipants = participants.filter(
               <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
                 <div className="flex items-center gap-1.5 text-[11px] text-white/50">
                   <UserIcon />
-                  <span>Призовые места</span>
+                  <span>Рейтинговые места</span>
                 </div>
                 <p className="mt-1.5 text-sm font-semibold text-white">
                   {expectedPrizePlaces}
@@ -938,7 +938,7 @@ const waitlistParticipants = participants.filter(
         ) : activeTab === "results" ? (
           <div className="mt-6 overflow-hidden rounded-2xl border border-white/10 bg-white/5">
             <div className="border-b border-white/10 px-3 py-2.5 text-xs font-medium text-emerald-200/75 sm:px-4">
-              {(tournament.is_final || tournament.tournament_type === "qualification_final") ? "Результаты" : `Призовая зона: ТОП-${expectedPrizePlaces}`}
+              {(tournament.is_final || tournament.tournament_type === "qualification_final") ? "Результаты" : `Рейтинговая зона: ТОП-${expectedPrizePlaces}`}
             </div>
             <div className={`grid ${resultsGridCols} gap-2 border-b border-white/10 px-3 py-3 text-xs uppercase tracking-wide text-white/50 sm:gap-3 sm:px-4`}>
               <div className="text-center">Место</div>
@@ -978,7 +978,7 @@ const waitlistParticipants = participants.filter(
                     >
                       {result.display_name}
                     </Link>
-                    {isItm && !isPodium ? <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">ITM</span> : null}
+                    {isItm && !isPodium ? <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">Рейтинговая зона</span> : null}
                   </div>
 
                   {showKnockouts ? (

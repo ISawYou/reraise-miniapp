@@ -193,7 +193,7 @@ export const ACHIEVEMENT_FAMILIES = {
     description: "Набирай рейтинговые очки на протяжении всей истории игры в клубе.",
   },
   [ACHIEVEMENT_FAMILY.ITM]: {
-    name: "ITM",
+    name: "Рейтинговая зона",
     visualKey: ACHIEVEMENT_VISUAL_KEY.ITM,
     unit: "попаданий",
     description: "Стабильно добирайся до рейтинговой зоны турниров.",
@@ -540,8 +540,8 @@ export const ACHIEVEMENTS_CATALOG = [
   {
     id: "first_itm",
     code: "first_itm",
-    name: "Первый ITM",
-    description: "Попасть в призы 1 раз",
+    name: "Первое попадание в рейтинговую зону",
+    description: "Попасть в рейтинговую зону 1 раз",
     category: ACHIEVEMENT_CATEGORY.ITM,
     icon: ACHIEVEMENT_ICON.STACK,
     type: ACHIEVEMENT_TYPE.AUTOMATIC,
@@ -556,8 +556,8 @@ export const ACHIEVEMENTS_CATALOG = [
   {
     id: "ten_itm",
     code: "ten_itm",
-    name: "10 ITM",
-    description: "Попасть в призы 10 раз",
+    name: "10 попаданий в рейтинговую зону",
+    description: "Попасть в рейтинговую зону 10 раз",
     category: ACHIEVEMENT_CATEGORY.ITM,
     icon: ACHIEVEMENT_ICON.STACK,
     type: ACHIEVEMENT_TYPE.AUTOMATIC,
@@ -572,8 +572,8 @@ export const ACHIEVEMENTS_CATALOG = [
   {
     id: "twenty_five_itm",
     code: "twenty_five_itm",
-    name: "25 ITM",
-    description: "Попасть в призы 25 раз",
+    name: "25 попаданий в рейтинговую зону",
+    description: "Попасть в рейтинговую зону 25 раз",
     category: ACHIEVEMENT_CATEGORY.ITM,
     icon: ACHIEVEMENT_ICON.STACK,
     type: ACHIEVEMENT_TYPE.AUTOMATIC,
@@ -588,8 +588,8 @@ export const ACHIEVEMENTS_CATALOG = [
   {
     id: "hundred_itm",
     code: "hundred_itm",
-    name: "100 ITM",
-    description: "Попасть в призы 100 раз",
+    name: "100 попаданий в рейтинговую зону",
+    description: "Попасть в рейтинговую зону 100 раз",
     category: ACHIEVEMENT_CATEGORY.ITM,
     icon: ACHIEVEMENT_ICON.STACK,
     type: ACHIEVEMENT_TYPE.AUTOMATIC,
