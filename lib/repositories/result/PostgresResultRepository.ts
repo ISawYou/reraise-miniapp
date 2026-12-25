@@ -20,6 +20,8 @@ import type {
   SeasonRecapResultRow,
   TeamScoringResultRow,
   PlayerClubDiscountHistoryRow,
+  PlayerPerformanceSummaryRow,
+  PlayerPerformanceResultRow,
 } from "./ResultRepository";
 
 function errorMessage(err: unknown): string {
@@ -419,6 +421,77 @@ export class PostgresResultRepository implements ResultRepository {
           }
         : null,
     })) as ResultHistoryRow[];
+  }
+
+  async getPlayerPerformanceSummary(playerId: string, seasonId?: string): Promise<PlayerPerformanceSummaryRow> {
+    const rows = await db.execute<PlayerPerformanceSummaryRow>(sql`
+      with player_results as (
+        select r.place, t.start_at, t.id as tournament_id
+        from "results" r
+        inner join "tournaments" t on t.id = r.tournament_id
+        where r.player_id = ${playerId}
+          and t.status = 'completed'
+          ${seasonId ? sql`and r.season_id = ${seasonId}` : sql``}
+      ),
+      ordered_results as (
+        select place,
+          sum(case when place > 10 then 1 else 0 end) over (
+            order by start_at asc, tournament_id asc
+            rows between unbounded preceding and current row
+          ) as streak_group
+        from player_results
+      ),
+      top10_streaks as (
+        select count(*)::int as streak_length
+        from ordered_results
+        where place <= 10
+        group by streak_group
+      )
+      select
+        count(*)::int as tournament_count,
+        count(*) filter (where place = 1)::int as wins,
+        round(avg(place)::numeric, 1)::float8 as average_place,
+        min(place)::int as best_place,
+        coalesce((select max(streak_length) from top10_streaks), 0)::int as longest_top10_streak
+      from player_results
+    `);
+
+    return Array.from(rows)[0] ?? {
+      tournament_count: 0,
+      wins: 0,
+      average_place: null,
+      best_place: null,
+      longest_top10_streak: 0,
+    };
+  }
+
+  async findPlayerPerformanceResults(playerId: string, limit: number, seasonId?: string): Promise<PlayerPerformanceResultRow[]> {
+    const rows = await db.execute<PlayerPerformanceResultRow>(sql`
+      select
+        r.tournament_id,
+        t.title as tournament_title,
+        t.start_at as tournament_start_at,
+        r.place,
+        (
+          select count(*)::int
+          from "results" participants
+          where participants.tournament_id = r.tournament_id
+            and participants.arrived = true
+        ) as participant_count,
+        r.rating_points
+      from "results" r
+      inner join "tournaments" t on t.id = r.tournament_id
+      where r.player_id = ${playerId}
+        and t.status = 'completed'
+        ${seasonId ? sql`and r.season_id = ${seasonId}` : sql``}
+      order by t.start_at desc, t.id desc
+      limit ${limit}
+    `);
+
+    return Array.from(rows).map((row) => ({
+      ...row,
+      tournament_start_at: new Date(row.tournament_start_at).toISOString(),
+    }));
   }
 
   // Teams v1 -- see TeamScoringResultRow's doc comment. `results.seasonId`

@@ -129,10 +129,14 @@ export function Podium({
   topThree,
   currentPlayerId,
   variant = "full",
+  onPlayerClick,
+  expandedPlayerId,
 }: {
   topThree: readonly PodiumPlayer[];
   currentPlayerId: string | null;
   variant?: PodiumVariant;
+  onPlayerClick?: (playerId: string) => void;
+  expandedPlayerId?: string | null;
 }) {
   const [second, first, third] = getPodiumOrder(topThree);
   const slots: Array<{ player: PodiumPlayer | null; place: number; emphasis: "primary" | "secondary" }> = [
@@ -158,16 +162,13 @@ export function Podium({
         const isPrimary = emphasis === "primary";
         const isCurrentPlayer = player.player_id === currentPlayerId;
         const avatarSize = isPrimary ? cfg.primaryAvatarSize : cfg.secondaryAvatarSize;
-        return (
-          <Link
-            key={player.player_id}
-            href={`/players/${player.player_id}`}
-            className={`flex min-w-0 flex-col items-center rounded-2xl border ${cfg.cardPadding} text-center transition active:scale-[0.98] ${
+        const cardClass = `flex min-w-0 flex-col items-center rounded-2xl border ${cfg.cardPadding} text-center transition active:scale-[0.98] ${
               isPrimary
                 ? "border-[#d7b55a]/35 bg-[linear-gradient(180deg,rgba(215,181,90,0.14),rgba(215,181,90,0.02))]"
                 : "border-white/10 bg-white/[0.04]"
-            } ${isCurrentPlayer ? "ring-1 ring-inset ring-[#d7b55a]/40" : ""}`}
-          >
+            } ${isCurrentPlayer ? "ring-1 ring-inset ring-[#d7b55a]/40" : ""}`;
+        const content = (
+          <>
             <div className="relative">
               <LeaderboardAvatar player={player} size={avatarSize} />
               <span
@@ -195,6 +196,16 @@ export function Podium({
                 <RankMovementBadge movement={player.rankMovement} />
               </div>
             ) : null}
+            {onPlayerClick ? <span className="mt-1 text-[9px] font-medium text-white/35">Подробнее</span> : null}
+          </>
+        );
+        return onPlayerClick ? (
+          <button key={player.player_id} type="button" aria-expanded={expandedPlayerId === player.player_id} aria-controls={`leaderboard-player-details-${player.player_id}`} onClick={() => onPlayerClick(player.player_id)} className={cardClass}>
+            {content}
+          </button>
+        ) : (
+          <Link key={player.player_id} href={`/players/${player.player_id}`} className={cardClass}>
+            {content}
           </Link>
         );
       })}
