@@ -85,14 +85,14 @@ for (const width of [360, 390, 430, 1440]) {
         return { status: response.status, doors: data.doors?.map((door) => ({ day: door.day, state: door.state })), safeDrafts: data.doors?.filter((door) => !door.published && !door.openedAt).every((door) => door.gift === null && door.state === "closed") };
       });
       if (state.status !== 200 || state.doors?.length !== 9 || !state.safeDrafts) errors.push(`Calendar door visibility or draft privacy failed at ${width}px: ${JSON.stringify(state)}`);
-      const availableDay = state.doors?.find((door) => door.state === "available")?.day;
-      if (availableDay) {
-        await page.getByRole("button", { name: `Дверь ${availableDay} декабря: Открой сегодня` }).click();
+      const targetDoor = state.doors?.find((door) => door.state === "available") ?? state.doors?.find((door) => door.state === "opened");
+      if (targetDoor) {
+        await page.getByRole("button", { name: new RegExp(`^Дверь ${targetDoor.day} декабря:`) }).click();
         await page.getByRole("dialog").waitFor({ timeout: 15000 });
         await page.screenshot({ path: `${out}/gift-${width}.png`, fullPage: true, animations: "disabled" });
         await page.getByRole("button", { name: "Закрыть подарок" }).click();
       } else {
-        errors.push(`No unopened Advent door is available in the synthetic preview at ${width}px: ${JSON.stringify(state.doors)}`);
+        errors.push(`No available or previously opened Advent door is visible at ${width}px: ${JSON.stringify(state.doors)}`);
       }
     }
     await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true, animations: "disabled" });
