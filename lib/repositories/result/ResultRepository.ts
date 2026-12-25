@@ -203,6 +203,23 @@ export type SeasonRecapResultRow = {
   rating_points: number;
 };
 
+export type PlayerPerformanceSummaryRow = {
+  tournament_count: number;
+  wins: number;
+  average_place: number | null;
+  best_place: number | null;
+  longest_top10_streak: number;
+};
+
+export type PlayerPerformanceResultRow = {
+  tournament_id: string;
+  tournament_title: string;
+  tournament_start_at: string;
+  place: number;
+  participant_count: number;
+  rating_points: number;
+};
+
 export interface ResultRepository {
   countByPlayerId(playerId: string): Promise<number>;
   // ITM ("in the money") is defined exclusively as itm_points > 0 (see
@@ -282,6 +299,8 @@ export interface ResultRepository {
   // for season records.
   findSeasonRecapRows(seasonId: string): Promise<SeasonRecapResultRow[]>;
   findHistoryWithTournamentByPlayerId(playerId: string, page?: ResultHistoryPage): Promise<ResultHistoryRow[]>;
+  getPlayerPerformanceSummary(playerId: string, seasonId?: string): Promise<PlayerPerformanceSummaryRow>;
+  findPlayerPerformanceResults(playerId: string, limit: number, seasonId?: string): Promise<PlayerPerformanceResultRow[]>;
   countCompletedTournamentVictoriesByPlayerId(playerId: string): Promise<CompletedTournamentVictoryCountRow[]>;
   findCompletedTournamentVictoriesByPlayerId(playerId: string, tournamentType?: string): Promise<CompletedTournamentVictoryRow[]>;
   listCanonicalTournamentTrophyCounts(tournamentType: TournamentType): Promise<TournamentTrophyPlayerCountRow[]>;

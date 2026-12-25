@@ -12,7 +12,9 @@ import { logEvent } from "@/lib/activity-client";
 import { resolveCurrentPlayer } from "@/lib/current-player";
 import { fetchFollowingIds } from "@/lib/follows-client";
 import { filterFollowingStandings } from "@/lib/leaderboard-following";
+import { toggleExpandedLeaderboardPlayer } from "@/lib/leaderboard-expansion";
 import { LeaderboardAvatar, Podium, RankMovementBadge } from "@/components/leaderboard/podium";
+import { ExpandedPlayerResults } from "@/components/leaderboard/expanded-player-results";
 import { ClubStatisticsRankedList, type ClubStatisticTopPlayer } from "@/components/leaderboard/club-statistics-list";
 import { CLUB_STATISTIC_METRIC, type ClubStatisticMetric } from "@/lib/club-statistics-metrics";
 import type { RankMovement } from "@/features/leaderboard";
@@ -71,11 +73,17 @@ function RankRow({
   rank,
   currentPlayerId,
   dimmed = false,
+  expanded = false,
+  onToggle,
+  seasonId,
 }: {
   row: LeaderboardRow;
   rank: number | null;
   currentPlayerId: string | null;
   dimmed?: boolean;
+  expanded?: boolean;
+  onToggle?: (playerId: string) => void;
+  seasonId?: string;
 }) {
   const isCurrentPlayer = row.player_id === currentPlayerId;
   const tone = rank ? getLeaderboardPlaceTone(rank, isCurrentPlayer) : isCurrentPlayer ? "current" : "default";
@@ -86,29 +94,38 @@ function RankRow({
       : "border-white/5";
 
   return (
-    <Link
-      href={`/players/${row.player_id}`}
-      className={`flex items-center gap-3 border-b px-3.5 py-3 last:border-b-0 sm:px-4 ${rowClass} ${dimmed ? "opacity-80" : ""}`}
-    >
-      <div className="flex h-6 w-6 shrink-0 items-center justify-center text-xs font-bold tabular-nums text-white/55">
-        {rank ?? "—"}
-      </div>
-      <LeaderboardAvatar player={row} size={36} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-white">{row.display_name}</p>
-        {isCurrentPlayer ? <p className="mt-0.5 text-xs text-[#f0d38a]">Это вы</p> : null}
-      </div>
-      <div className="shrink-0 text-right">
-        <p className={`text-sm font-semibold tabular-nums ${isCurrentPlayer ? "text-[#f0d38a]" : "text-white/80"}`}>
-          {row.rating}
-        </p>
-        {row.rankMovement ? (
-          <div className="mt-0.5">
-            <RankMovementBadge movement={row.rankMovement} />
-          </div>
-        ) : null}
-      </div>
-    </Link>
+    <div className={`border-b last:border-b-0 ${rowClass} ${dimmed ? "opacity-80" : ""}`}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={`leaderboard-player-details-${row.player_id}`}
+        onClick={() => onToggle?.(row.player_id)}
+        className="flex min-h-[64px] w-full items-center gap-3 px-3.5 py-3 text-left sm:px-4"
+      >
+        <div className="flex h-6 w-6 shrink-0 items-center justify-center text-xs font-bold tabular-nums text-white/55">
+          {rank ?? "—"}
+        </div>
+        <LeaderboardAvatar player={row} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-white">{row.display_name}</p>
+          {isCurrentPlayer ? <p className="mt-0.5 text-xs text-[#f0d38a]">Это вы</p> : null}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className={`text-sm font-semibold tabular-nums ${isCurrentPlayer ? "text-[#f0d38a]" : "text-white/80"}`}>
+            {row.rating}
+          </p>
+          {row.rankMovement ? (
+            <div className="mt-0.5">
+              <RankMovementBadge movement={row.rankMovement} />
+            </div>
+          ) : null}
+        </div>
+        <svg aria-hidden="true" viewBox="0 0 20 20" className={`h-4 w-4 shrink-0 text-white/35 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.7">
+          <path d="m4.5 7.5 5.5 5 5.5-5" />
+        </svg>
+      </button>
+      {expanded ? <ExpandedPlayerResults key={`${row.player_id}:${seasonId ?? "all"}`} playerId={row.player_id} seasonId={seasonId} /> : null}
+    </div>
   );
 }
 
@@ -164,9 +181,15 @@ function EmptyState({ title }: { title: string }) {
 function OutOfCompetitionSection({
   rows,
   currentPlayerId,
+  expandedPlayerId,
+  onTogglePlayer,
+  seasonId,
 }: {
   rows: LeaderboardRow[];
   currentPlayerId: string | null;
+  expandedPlayerId: string | null;
+  onTogglePlayer: (playerId: string) => void;
+  seasonId?: string;
 }) {
   if (rows.length === 0) return null;
 
@@ -180,7 +203,16 @@ function OutOfCompetitionSection({
       ) : null}
       <div className="overflow-hidden rounded-2xl border border-white/5 bg-white/[0.015]">
         {rows.map((row) => (
-          <RankRow key={row.player_id} row={row} rank={null} currentPlayerId={currentPlayerId} dimmed />
+          <RankRow
+            key={row.player_id}
+            row={row}
+            rank={null}
+            currentPlayerId={currentPlayerId}
+            dimmed
+            expanded={expandedPlayerId === row.player_id}
+            onToggle={onTogglePlayer}
+            seasonId={seasonId}
+          />
         ))}
       </div>
     </div>
@@ -194,6 +226,9 @@ function LeaderboardBody({
   rows,
   outOfCompetition,
   currentPlayerId,
+  expandedPlayerId,
+  onTogglePlayer,
+  seasonId,
   showTopNine,
   topNineLabel = "ТОП-9 → Финал месяца",
   emptyMessage,
@@ -201,6 +236,9 @@ function LeaderboardBody({
   rows: LeaderboardRow[];
   outOfCompetition: LeaderboardRow[];
   currentPlayerId: string | null;
+  expandedPlayerId: string | null;
+  onTogglePlayer: (playerId: string) => void;
+  seasonId?: string;
   showTopNine: boolean;
   topNineLabel?: string;
   emptyMessage: string;
@@ -214,7 +252,12 @@ function LeaderboardBody({
   return (
     <>
       {topThree.length > 0 ? (
-        <Podium topThree={topThree} currentPlayerId={currentPlayerId} variant="full" />
+        <Podium topThree={topThree} currentPlayerId={currentPlayerId} variant="full" onPlayerClick={onTogglePlayer} expandedPlayerId={expandedPlayerId} />
+      ) : null}
+      {topThree.some((row) => row.player_id === expandedPlayerId) ? (
+        <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+          <ExpandedPlayerResults key={`${expandedPlayerId}:${seasonId ?? "all"}`} playerId={expandedPlayerId!} seasonId={seasonId} />
+        </div>
       ) : null}
 
       {showTopNine && rows.length > 0 ? (
@@ -226,12 +269,26 @@ function LeaderboardBody({
       {rest.length > 0 ? (
         <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
           {rest.map((row, index) => (
-            <RankRow key={row.player_id} row={row} rank={row.officialRank ?? index + 4} currentPlayerId={currentPlayerId} />
+            <RankRow
+              key={row.player_id}
+              row={row}
+              rank={row.officialRank ?? index + 4}
+              currentPlayerId={currentPlayerId}
+              expanded={expandedPlayerId === row.player_id}
+              onToggle={onTogglePlayer}
+              seasonId={seasonId}
+            />
           ))}
         </div>
       ) : null}
 
-      <OutOfCompetitionSection rows={outOfCompetition} currentPlayerId={currentPlayerId} />
+      <OutOfCompetitionSection
+        rows={outOfCompetition}
+        currentPlayerId={currentPlayerId}
+        expandedPlayerId={expandedPlayerId}
+        onTogglePlayer={onTogglePlayer}
+        seasonId={seasonId}
+      />
     </>
   );
 }
@@ -254,6 +311,9 @@ function FollowingView({
   standing,
   rankMovement,
   scopeLabel,
+  expandedPlayerId,
+  onTogglePlayer,
+  seasonId,
 }: {
   rows: LeaderboardRow[];
   outOfCompetition: LeaderboardRow[];
@@ -267,6 +327,9 @@ function FollowingView({
   standing: { rank: number | null; points: number; isOutOfCompetition: boolean };
   rankMovement?: RankMovement;
   scopeLabel: string;
+  expandedPlayerId: string | null;
+  onTogglePlayer: (playerId: string) => void;
+  seasonId?: string;
 }) {
   let body: ReactNode;
   let showYourPosition = false;
@@ -312,11 +375,25 @@ function FollowingView({
           {filtered.ranked.length > 0 ? (
             <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
               {filtered.ranked.map(({ row, rank }) => (
-                <RankRow key={row.player_id} row={row} rank={rank} currentPlayerId={currentPlayerId} />
+                <RankRow
+                  key={row.player_id}
+                  row={row}
+                  rank={rank}
+                  currentPlayerId={currentPlayerId}
+                  expanded={expandedPlayerId === row.player_id}
+                  onToggle={onTogglePlayer}
+                  seasonId={seasonId}
+                />
               ))}
             </div>
           ) : null}
-          <OutOfCompetitionSection rows={filtered.outOfCompetition} currentPlayerId={currentPlayerId} />
+          <OutOfCompetitionSection
+            rows={filtered.outOfCompetition}
+            currentPlayerId={currentPlayerId}
+            expandedPlayerId={expandedPlayerId}
+            onTogglePlayer={onTogglePlayer}
+            seasonId={seasonId}
+          />
           {followedWithResults === 0 ? (
             <p className="mt-3 text-center text-sm text-white/60" data-testid="following-no-results">
               У ваших подписок пока нет результатов {scopeLabel}
@@ -337,6 +414,8 @@ function FollowingView({
 
 export default function LeaderboardPage() {
   const [mode, setMode] = useState<Mode>("current");
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+  const [leaderboardStateRestored, setLeaderboardStateRestored] = useState(false);
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(null);
   // Becomes true once resolveCurrentPlayer() has settled either way, so the
   // "Подписки" view can tell "still resolving" from "signed out".
@@ -389,6 +468,46 @@ export default function LeaderboardPage() {
   >({});
   const [statisticsLoading, setStatisticsLoading] = useState(false);
   const [statisticsError, setStatisticsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("reraise:leaderboard-view");
+      if (saved) {
+        const value = JSON.parse(saved) as {
+          mode?: Mode;
+          currentView?: "all" | "following";
+          selectedSeasonId?: string | null;
+          expandedPlayerId?: string | null;
+          statisticMetric?: ClubStatisticMetric;
+        };
+        if (value.mode && Object.hasOwn(MODE_LABEL, value.mode)) setMode(value.mode);
+        if (value.currentView === "all" || value.currentView === "following") setCurrentView(value.currentView);
+        if (typeof value.selectedSeasonId === "string") setSelectedSeasonId(value.selectedSeasonId);
+        if (typeof value.expandedPlayerId === "string") setExpandedPlayerId(value.expandedPlayerId);
+        if (value.statisticMetric && STATISTIC_METRIC_OPTIONS.some((option) => option.metric === value.statisticMetric)) {
+          setStatisticMetric(value.statisticMetric);
+        }
+      }
+    } catch {
+      // Session state is an optional navigation convenience; invalid or blocked storage cannot break the leaderboard.
+    }
+    setLeaderboardStateRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!leaderboardStateRestored) return;
+    try {
+      sessionStorage.setItem("reraise:leaderboard-view", JSON.stringify({
+        mode,
+        currentView,
+        selectedSeasonId,
+        expandedPlayerId,
+        statisticMetric,
+      }));
+    } catch {
+      // The visible ranking remains fully usable when session storage is unavailable.
+    }
+  }, [leaderboardStateRestored, mode, currentView, selectedSeasonId, expandedPlayerId, statisticMetric]);
 
   useEffect(() => {
     logEvent("rating_opened");
@@ -590,6 +709,9 @@ export default function LeaderboardPage() {
   )?.rankMovement : undefined;
 
   const statisticRows = statisticsCache[statisticMetric] ?? [];
+  const togglePlayerDetails = (playerId: string) => {
+    setExpandedPlayerId((current) => toggleExpandedLeaderboardPlayer(current, playerId));
+  };
 
   return (
     <main className="min-h-screen bg-black px-4 py-6 pb-28 text-white">
@@ -708,6 +830,9 @@ export default function LeaderboardPage() {
                 standing={currentStanding}
                 rankMovement={currentPlayerRankMovement}
                 scopeLabel={selectedArchive ? "в этом архиве" : "в этом сезоне"}
+                expandedPlayerId={expandedPlayerId}
+                onTogglePlayer={togglePlayerDetails}
+                seasonId={selectedSeasonId ?? undefined}
               />
             ) : (
               <>
@@ -715,6 +840,9 @@ export default function LeaderboardPage() {
                   rows={displayedRows}
                   outOfCompetition={displayedOOC}
                   currentPlayerId={currentPlayerId}
+                  expandedPlayerId={expandedPlayerId}
+                  onTogglePlayer={togglePlayerDetails}
+                  seasonId={selectedSeasonId ?? undefined}
                   showTopNine
                   topNineLabel={selectedArchive ? "Итоговый ТОП-9 сезона" : undefined}
                   emptyMessage={selectedArchive ? "В этом сезоне ещё нет официальных результатов" : "Рейтинг сезона начнётся после первого завершённого турнира"}
@@ -739,6 +867,8 @@ export default function LeaderboardPage() {
                   rows={allTimeRows}
                   outOfCompetition={[]}
                   currentPlayerId={currentPlayerId}
+                  expandedPlayerId={expandedPlayerId}
+                  onTogglePlayer={togglePlayerDetails}
                   showTopNine={false}
                   emptyMessage="Пока нет турниров с рейтинговыми очками"
                 />

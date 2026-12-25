@@ -34,6 +34,30 @@ it("aggregates the original all-time knockout facts without loading historical r
   expect(params).toEqual(["player"]);
 });
 
+it("calculates performance summary from completed frozen results inside the requested season", async () => {
+  await repo.getPlayerPerformanceSummary("player", "season-1");
+  const [query, params] = m.query.mock.calls[0];
+  expect(query).toContain("t.status = 'completed'");
+  expect(query).toContain("r.season_id =");
+  expect(query).toContain("avg(place)");
+  expect(query).toContain("place = 1");
+  expect(query).toContain("place <= 10");
+  expect(query).toContain("order by start_at asc, tournament_id asc");
+  expect(params).toEqual(["player", "season-1"]);
+});
+
+it("returns a bounded newest-first performance history with frozen points and confirmed field size", async () => {
+  await repo.findPlayerPerformanceResults("player", 7, "season-1");
+  const [query, params] = m.query.mock.calls[0];
+  expect(query).toContain("r.rating_points");
+  expect(query).toContain("participants.arrived = true");
+  expect(query).toContain("t.status = 'completed'");
+  expect(query).toContain("r.season_id =");
+  expect(query).toContain("order by t.start_at desc, t.id desc");
+  expect(query).toContain("limit");
+  expect(params).toEqual(["player", "season-1", 7]);
+});
+
 it("selects only completed first-place results for trophy history and orders newest first", async () => {
   await repo.findCompletedTournamentVictoriesByPlayerId("player");
   const [sql, params] = m.query.mock.calls[0];

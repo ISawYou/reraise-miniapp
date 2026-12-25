@@ -9,6 +9,7 @@ import { submitNicknameForModeration } from "@/features/auth";
 import type { PlayerRatingSummary } from "@/features/leaderboard";
 import { ProfileUpcomingRow } from "@/components/profile/profile-upcoming-row";
 import { ProfileResultRow } from "@/components/profile/profile-result-row";
+import { TournamentPerformanceChart } from "@/components/profile/tournament-performance-chart";
 import type { ProfileV2Response } from "@/features/profile-v2";
 
 import { resolveCurrentPlayer } from "@/lib/current-player";
@@ -849,6 +850,10 @@ export default function PlayerProfilePage() {
             )}
           </section>
         ) : null}
+
+        <section className="mt-6" aria-label="Результаты по турнирам">
+          <TournamentPerformanceChart key={player.id} playerId={player.id} />
+        </section>
 
         <section id="profile-results" className="mt-6">
           <div className="mb-3 flex items-center justify-between gap-3">
