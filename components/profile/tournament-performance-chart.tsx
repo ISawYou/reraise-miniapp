@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ContentCard } from "@/components/profile/profile-primitives";
 
 type PerformanceResult = {
@@ -59,6 +59,7 @@ export function TournamentPerformanceChart({ playerId }: { playerId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,20 +87,55 @@ export function TournamentPerformanceChart({ playerId }: { playerId: string }) {
   const selected = visibleResults.find((result) => result.tournament_id === selectedId) ?? visibleResults.at(-1) ?? null;
 
   const graph = useMemo(() => {
-    if (visibleResults.length === 0) return { points: [], path: "", max: 0 };
+    if (visibleResults.length === 0) return { points: [], path: "", max: 0, width: 400 };
+    // Keep ten results compact. At larger ranges, give each result its own
+    // horizontal space so a finger can scroll to and select any tournament.
+    const width = visibleResults.length > 10 ? Math.max(400, visibleResults.length * 18 + 24) : 400;
     const displayedMax = Math.max(0, ...visibleResults.map((item) => item.rating_points));
     const scaleMax = Math.max(1, displayedMax);
     const xStart = 12;
-    const xEnd = 388;
+    const xEnd = width - 12;
     const yTop = 12;
     const yBottom = 122;
     const points = visibleResults.map((item, index) => ({
       item,
-      x: visibleResults.length === 1 ? 200 : xStart + ((xEnd - xStart) * index) / (visibleResults.length - 1),
+      x: visibleResults.length === 1 ? width / 2 : xStart + ((xEnd - xStart) * index) / (visibleResults.length - 1),
       y: yBottom - ((yBottom - yTop) * item.rating_points) / scaleMax,
     }));
-    return { points, path: smoothPath(points), max: displayedMax };
+    return { points, path: smoothPath(points), max: displayedMax, width };
   }, [visibleResults]);
+
+  const selectedPoint = graph.points.find((point) => point.item.tournament_id === selected?.tournament_id) ?? null;
+
+  function selectNearestPoint(clientX: number, svg: SVGSVGElement) {
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || graph.points.length === 0) return;
+    const x = ((clientX - rect.left) / rect.width) * graph.width;
+    let nearest = graph.points[0];
+    for (const point of graph.points.slice(1)) {
+      if (Math.abs(point.x - x) < Math.abs(nearest.x - x)) nearest = point;
+    }
+    setSelectedId(nearest.item.tournament_id);
+  }
+
+  function handleGraphPointerUp(event: PointerEvent<SVGSVGElement>) {
+    selectNearestPoint(event.clientX, event.currentTarget);
+  }
+
+  function handleGraphKeyDown(event: KeyboardEvent<SVGSVGElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const currentIndex = graph.points.findIndex((point) => point.item.tournament_id === selected?.tournament_id);
+    const nextIndex = Math.max(0, Math.min(graph.points.length - 1, (currentIndex < 0 ? graph.points.length - 1 : currentIndex) + (event.key === "ArrowRight" ? 1 : -1)));
+    const next = graph.points[nextIndex];
+    if (!next) return;
+    setSelectedId(next.item.tournament_id);
+    const scroller = scrollContainerRef.current;
+    if (scroller && graph.width > scroller.clientWidth && typeof scroller.scrollTo === "function") {
+      const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+      scroller.scrollTo({ left: Math.max(0, Math.min(maxScroll, next.x - scroller.clientWidth / 2)), behavior: "smooth" });
+    }
+  }
 
   return (
     <ContentCard className="overflow-hidden p-4 sm:p-5">
@@ -133,34 +169,44 @@ export function TournamentPerformanceChart({ playerId }: { playerId: string }) {
 
       {!loading && !error && visibleResults.length > 0 ? (
         <>
-          <div className="mt-4 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#07100c]/65 px-1.5 pt-2">
-            <svg viewBox="0 0 400 148" role="group" aria-label={`Рейтинговые очки за последние ${visibleResults.length} турниров`} className="block h-[142px] w-full overflow-visible">
-              <line x1="10" y1="122" x2="390" y2="122" stroke="rgba(255,255,255,.16)" strokeWidth="1" />
+          <div className="mt-4 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#07100c]/65 pt-2">
+            <div
+              ref={scrollContainerRef}
+              data-testid="performance-chart-scroll"
+              className="w-full overflow-x-auto overscroll-x-contain touch-pan-x"
+            >
+            <svg
+              viewBox={`0 0 ${graph.width} 148`}
+              role="listbox"
+              tabIndex={0}
+              aria-label={`Рейтинговые очки за последние ${visibleResults.length} турниров. Выбран: ${selected?.tournament_title ?? "нет"}. Используйте стрелки влево и вправо, чтобы выбрать результат.`}
+              aria-activedescendant={selected ? `performance-result-${selected.tournament_id}` : undefined}
+              onPointerUp={handleGraphPointerUp}
+              onClick={(event) => selectNearestPoint(event.clientX, event.currentTarget)}
+              onKeyDown={handleGraphKeyDown}
+              style={{ width: graph.width > 400 ? `${graph.width}px` : "100%", minWidth: graph.width > 400 ? `${graph.width}px` : "100%" }}
+              className="block h-[142px] overflow-visible outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#f0d38a]"
+            >
+              <line x1="10" y1="122" x2={graph.width - 10} y2="122" stroke="rgba(255,255,255,.16)" strokeWidth="1" />
               <text x="10" y="139" fill="rgba(255,255,255,.38)" fontSize="10">0</text>
-              <text x="390" y="139" textAnchor="end" fill="rgba(255,255,255,.38)" fontSize="10">{graph.max} очков</text>
+              <text x={graph.width - 10} y="139" textAnchor="end" fill="rgba(255,255,255,.38)" fontSize="10">{graph.max} очков</text>
               {graph.path ? <path d={graph.path} fill="none" stroke="#75b89b" strokeOpacity=".72" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /> : null}
+              {selectedPoint ? <line x1={selectedPoint.x} x2={selectedPoint.x} y1="12" y2="122" stroke="#f0d38a" strokeOpacity=".38" strokeWidth="1" strokeDasharray="3 4" /> : null}
               {graph.points.map(({ item, x, y }) => (
                 <g
                   key={item.tournament_id}
-                  role="button"
-                  tabIndex={0}
+                  id={`performance-result-${item.tournament_id}`}
+                  role="option"
                   aria-label={`${item.tournament_title}, ${formatDate(item.tournament_start_at)}, место ${item.place}, ${item.rating_points} очков`}
-                  aria-pressed={selected?.tournament_id === item.tournament_id}
-                  onClick={() => setSelectedId(item.tournament_id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setSelectedId(item.tournament_id);
-                    }
-                  }}
-                  className="cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0d38a]"
+                  aria-selected={selected?.tournament_id === item.tournament_id}
                 >
-                  <circle cx={x} cy={y} r="9" fill="transparent" />
-                  <circle cx={x} cy={y} r={selected?.tournament_id === item.tournament_id ? "5.2" : visibleResults.length > 30 ? "1.7" : "3.4"} fill={markerColor(item.place)} stroke="#07100c" strokeWidth="1.2" />
+                  <circle cx={x} cy={y} r={selected?.tournament_id === item.tournament_id ? "6" : "3.4"} fill={markerColor(item.place)} stroke={selected?.tournament_id === item.tournament_id ? "#f0d38a" : "#07100c"} strokeWidth={selected?.tournament_id === item.tournament_id ? "2" : "1.2"} />
                 </g>
               ))}
             </svg>
+            </div>
           </div>
+          {visibleResults.length > 10 ? <p className="mt-1 px-2 text-[10px] text-white/30">Прокрутите график и коснитесь точки, чтобы выбрать турнир</p> : null}
 
           {selected ? (
             <div className="mt-3 rounded-xl border border-[#d5b867]/15 bg-[#d5b867]/[0.045] p-3" data-testid="selected-tournament-result">

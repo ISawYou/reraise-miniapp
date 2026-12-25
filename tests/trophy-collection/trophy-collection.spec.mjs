@@ -6,6 +6,8 @@ import { expect, test, webkit } from "@playwright/test";
 const ownerId = "00000000-0000-4000-8000-000000000721";
 const visitorId = "00000000-0000-4000-8000-000000000722";
 const bountyLeaderId = "00000000-0000-4000-8000-000000000724";
+const performanceId = "00000000-0000-4000-8000-000000000726";
+const archiveSeasonId = "00000000-0000-4000-8000-000000000728";
 const cookieValue = id => `${id}.${createHmac("sha256", process.env.SESSION_SECRET).update(id).digest("hex")}`;
 const screenshotDir = "artifacts/trophy-collection/screenshots";
 
@@ -124,6 +126,7 @@ test("captures synthetic authenticated player-facing routes at every requested v
   await mkdir(screenshotDir, { recursive: true });
   await authenticateAs(page, ownerId);
   const viewports = [
+    { width: 320, height: 740 },
     { width: 360, height: 800 },
     { width: 390, height: 844 },
     { width: 430, height: 932 },
@@ -134,6 +137,7 @@ test("captures synthetic authenticated player-facing routes at every requested v
     ["tournament-list", "/tournaments"],
     ["own-profile", `/players/${ownerId}`],
     ["visitor-profile", `/players/${visitorId}`],
+    ["leaderboard", "/leaderboard"],
     ["achievements", `/players/${ownerId}/achievements`],
     ["trophy-collection", `/players/${ownerId}/trophies`],
     ["main-event-detail", `/players/${ownerId}/trophies/boost-rating`],
@@ -170,6 +174,124 @@ test("captures synthetic authenticated player-facing routes at every requested v
   await expect(page.getByTestId("profile-trophy-collection")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("captures performance graph and expandable leaderboard interactions with long synthetic history", async ({ page }) => {
+  await mkdir(screenshotDir, { recursive: true });
+  await authenticateAs(page, performanceId);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/players/${performanceId}`);
+
+  const graph = page.getByRole("listbox", { name: /10 турниров/ });
+  await expect(graph.locator('[role="option"]')).toHaveCount(10);
+  await graph.evaluate(element => element.closest("section")?.scrollIntoView({ block: "start" }));
+  await page.addStyleTag({ content: ":root { --app-top-offset: 68px; --tg-safe-area-inset-bottom: 34px; --tg-content-safe-area-inset-bottom: 8px; }" });
+  const safeArea = await page.locator(".telegram-app-safe-area").evaluate(element => ({
+    top: getComputedStyle(element).paddingTop,
+    bottom: getComputedStyle(element).paddingBottom,
+  }));
+  expect(safeArea).toEqual({ top: "68px", bottom: "34px" });
+  const navSafeArea = await page.evaluate(() => {
+    const navigation = document.querySelector("nav");
+    const root = document.querySelector(".telegram-app-safe-area");
+    const navigationBounds = navigation?.getBoundingClientRect();
+    return {
+      visible: Boolean(navigation && navigationBounds && navigationBounds.height > 0),
+      rootBottomPadding: root ? Number.parseFloat(getComputedStyle(root).paddingBottom) : 0,
+    };
+  });
+  expect(navSafeArea.visible).toBe(true);
+  expect(navSafeArea.rootBottomPadding).toBeGreaterThanOrEqual(34);
+  await page.getByTestId("selected-tournament-result").evaluate(element => element.scrollIntoView({ block: "center" }));
+  const resultVisibility = await page.getByTestId("selected-tournament-result").evaluate(element => {
+    const result = element.getBoundingClientRect();
+    const navigation = document.querySelector("nav")?.getBoundingClientRect();
+    return Boolean(navigation && result.bottom <= navigation.top);
+  });
+  expect(resultVisibility).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: `${screenshotDir}/profile-performance-10-390.png` });
+
+  await page.getByRole("button", { name: "30", exact: true }).click();
+  const thirtyGraph = page.getByRole("listbox", { name: /30 турниров/ });
+  await expect(thirtyGraph.locator('[role="option"]')).toHaveCount(30);
+  const thirtyScroll = await scrollerMetrics(thirtyGraph);
+  expect(thirtyScroll.innerScrollable).toBe(true);
+  expect(thirtyScroll.pageOverflow).toBe(false);
+
+  await page.getByRole("button", { name: "100", exact: true }).click();
+  const fullGraph = page.getByRole("listbox", { name: /100 турниров/ });
+  await expect(fullGraph.locator('[role="option"]')).toHaveCount(100);
+  const scroller = page.getByTestId("performance-chart-scroll");
+  await expect(scroller).toHaveClass(/overflow-x-auto/);
+  const selectedLabel = await fullGraph.evaluate(element => {
+    const options = Array.from(element.querySelectorAll('[role="option"]'));
+    const target = options[73];
+    const targetCircle = target.querySelector("circle");
+    const targetX = Number(targetCircle?.getAttribute("cx"));
+    const plotWidth = Number(element.getAttribute("viewBox")?.split(" ")[2]);
+    const scrollElement = element.parentElement;
+    if (!scrollElement || !targetCircle) throw new Error("Synthetic chart point is missing");
+    scrollElement.scrollLeft = Math.max(0, targetX - scrollElement.clientWidth / 2);
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(new PointerEvent("pointerup", {
+      bubbles: true,
+      pointerType: "touch",
+      clientX: rect.left + (targetX / plotWidth) * rect.width,
+      clientY: rect.top + rect.height / 2,
+    }));
+    return target.getAttribute("aria-label");
+  });
+  expect(selectedLabel).toBeTruthy();
+  await expect(fullGraph.locator('[aria-selected="true"]')).toHaveAttribute("aria-label", selectedLabel);
+  await expect(page.getByTestId("selected-tournament-result")).toContainText("Synthetic Performance Tournament 74");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: `${screenshotDir}/profile-performance-100-390.png` });
+
+  await page.goto("/leaderboard");
+  await expect(page.getByRole("button", { name: "Сезоны" })).toBeVisible();
+  const podiumPlayer = page.locator('button[aria-controls^="leaderboard-player-details-"]').first();
+  await expect(podiumPlayer).toBeVisible();
+  const podiumDetailsId = await podiumPlayer.getAttribute("aria-controls");
+  await podiumPlayer.click();
+  const podiumDetails = page.locator(`#${podiumDetailsId}`);
+  await expect(podiumDetails.getByText("Последние турниры сезона")).toBeVisible();
+  await podiumDetails.evaluate(element => element.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: `${screenshotDir}/leaderboard-top-three-expanded-390.png` });
+
+  const seasonSelect = page.getByLabel("Выбор сезона рейтинга");
+  await seasonSelect.selectOption(archiveSeasonId);
+  await expect(page.getByText("Synthetic Archived Season — завершён")).toBeVisible();
+  const archivedPlayer = page.locator(`button[aria-controls="leaderboard-player-details-${performanceId}"]`);
+  await expect(archivedPlayer).toBeVisible();
+  await archivedPlayer.click();
+  const archivedDetails = page.locator(`#leaderboard-player-details-${performanceId}`);
+  await expect(archivedDetails.getByText("Последние турниры сезона")).toBeVisible();
+  await expect(archivedDetails).toContainText("Synthetic Performance Tournament 100");
+
+  await page.getByRole("button", { name: "Всё время", exact: true }).click();
+  const ordinaryPlayer = page.locator(`button[aria-controls="leaderboard-player-details-${performanceId}"]`);
+  await expect(ordinaryPlayer).toBeVisible();
+  await expect(ordinaryPlayer).toContainText("Synthetic Long Nickname Performance Player");
+  await ordinaryPlayer.click();
+  const ordinaryDetails = page.locator(`#leaderboard-player-details-${performanceId}`);
+  await expect(ordinaryDetails.getByText("Последние турниры за всё время")).toBeVisible();
+  await ordinaryDetails.evaluate(element => element.scrollIntoView({ block: "start" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: `${screenshotDir}/leaderboard-ordinary-expanded-390.png` });
+
+  await ordinaryDetails.getByRole("link", { name: "Открыть профиль игрока" }).click();
+  await expect(page).toHaveURL(new RegExp(`/players/${performanceId}$`));
+  await page.goBack();
+  await expect(page.locator(`button[aria-controls="leaderboard-player-details-${performanceId}"]`)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(`#leaderboard-player-details-${performanceId}`)).toBeVisible();
+});
+
+async function scrollerMetrics(graphLocator) {
+  return graphLocator.evaluate(element => ({
+    innerScrollable: element.parentElement.scrollWidth > element.parentElement.clientWidth,
+    pageOverflow: document.documentElement.scrollWidth > window.innerWidth,
+  }));
+}
 
 test("mobile logout visibility follows the real web versus Mini App context", async ({ page, browser }) => {
   await mkdir(screenshotDir, { recursive: true });
