@@ -275,7 +275,8 @@ test("captures performance graph and expandable leaderboard interactions with lo
   const ordinaryPlayer = page.locator(`button[aria-controls="leaderboard-player-details-${performanceId}"]`);
   await expect(ordinaryPlayer).toBeVisible();
   await expect(ordinaryPlayer).toContainText("Synthetic Long Nickname Performance Player");
-  await ordinaryPlayer.click();
+  if (await ordinaryPlayer.getAttribute("aria-expanded") !== "true") await ordinaryPlayer.click();
+  await expect(ordinaryPlayer).toHaveAttribute("aria-expanded", "true");
   const ordinaryDetails = page.locator(`#leaderboard-player-details-${performanceId}`);
   await expect(ordinaryDetails.getByText("Последние турниры за всё время")).toBeVisible();
   await ordinaryDetails.evaluate(element => element.scrollIntoView({ block: "start" }));
