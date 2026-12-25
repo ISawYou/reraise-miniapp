@@ -262,7 +262,8 @@ test("captures performance graph and expandable leaderboard interactions with lo
 
   const seasonSelect = page.getByLabel("Выбор сезона рейтинга");
   await seasonSelect.selectOption(archiveSeasonId);
-  await expect(page.getByText("Synthetic Archived Season — завершён")).toBeVisible();
+  await expect(seasonSelect).toHaveValue(archiveSeasonId);
+  await expect(page.getByText("Synthetic Archived Season", { exact: true })).toBeVisible();
   const archivedPlayer = page.locator(`button[aria-controls="leaderboard-player-details-${performanceId}"]`);
   await expect(archivedPlayer).toBeVisible();
   await archivedPlayer.click();
