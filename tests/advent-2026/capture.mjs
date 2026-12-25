@@ -16,7 +16,7 @@ for (const width of [360, 390, 430, 1440]) {
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
-  for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026?previewAt=2026-12-24T12%3A00%3A00%2B03%3A00"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
+  for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
     await context.addCookies([sessionCookie(name === "home" ? firstEntryPlayerId : adminId)]);
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
@@ -80,15 +80,20 @@ for (const width of [360, 390, 430, 1440]) {
     }
     if (name === "calendar") {
       const state = await page.evaluate(async () => {
-        const response = await fetch(`/api/advent/2026${location.search}`, { credentials: "include", cache: "no-store" });
+        const response = await fetch("/api/advent/2026", { credentials: "include", cache: "no-store" });
         const data = await response.json();
-        return { status: response.status, days: data.doors?.map((door) => door.day), safeDrafts: data.doors?.filter((door) => !door.published && !door.openedAt).every((door) => door.gift === null && door.state === "closed") };
+        return { status: response.status, doors: data.doors?.map((door) => ({ day: door.day, state: door.state })), safeDrafts: data.doors?.filter((door) => !door.published && !door.openedAt).every((door) => door.gift === null && door.state === "closed") };
       });
-      if (state.status !== 200 || state.days?.length !== 9 || !state.safeDrafts) errors.push(`Calendar door visibility or draft privacy failed at ${width}px: ${JSON.stringify(state)}`);
-      await page.getByRole("button", { name: /^Дверь 24 декабря: (Открой сегодня|Открыта|Подарок получен)$/ }).click();
-      await page.getByRole("dialog").waitFor({ timeout: 15000 });
-      await page.screenshot({ path: `${out}/gift-${width}.png`, fullPage: true, animations: "disabled" });
-      await page.getByRole("button", { name: "Закрыть подарок" }).click();
+      if (state.status !== 200 || state.doors?.length !== 9 || !state.safeDrafts) errors.push(`Calendar door visibility or draft privacy failed at ${width}px: ${JSON.stringify(state)}`);
+      const availableDay = state.doors?.find((door) => door.state === "available")?.day;
+      if (availableDay) {
+        await page.getByRole("button", { name: `Дверь ${availableDay} декабря: Открой сегодня` }).click();
+        await page.getByRole("dialog").waitFor({ timeout: 15000 });
+        await page.screenshot({ path: `${out}/gift-${width}.png`, fullPage: true, animations: "disabled" });
+        await page.getByRole("button", { name: "Закрыть подарок" }).click();
+      } else {
+        errors.push(`No unopened Advent door is available in the synthetic preview at ${width}px: ${JSON.stringify(state.doors)}`);
+      }
     }
     await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true, animations: "disabled" });
     console.log(`${name} ${width}px: ${metrics.scrollWidth}/${width}px`);
