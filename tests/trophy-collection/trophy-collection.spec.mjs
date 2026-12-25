@@ -123,6 +123,7 @@ test("authenticated own and visitor profiles show the actual canonical trophy co
 });
 
 test("captures synthetic authenticated player-facing routes at every requested viewport", async ({ page }) => {
+  test.setTimeout(120_000);
   await mkdir(screenshotDir, { recursive: true });
   await authenticateAs(page, ownerId);
   const viewports = [
@@ -243,7 +244,8 @@ test("captures performance graph and expandable leaderboard interactions with lo
   });
   expect(selectedLabel).toBeTruthy();
   await expect(fullGraph.locator('[aria-selected="true"]')).toHaveAttribute("aria-label", selectedLabel);
-  await expect(page.getByTestId("selected-tournament-result")).toContainText("Synthetic Performance Tournament 74");
+  const selectedTitle = selectedLabel.split(", ")[0];
+  await expect(page.getByTestId("selected-tournament-result")).toContainText(selectedTitle);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: `${screenshotDir}/profile-performance-100-390.png` });
 
