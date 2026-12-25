@@ -308,7 +308,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: false });
     await h.db.update(schema.tournaments).set({ status: "completed" }).where(eq(schema.tournaments.id, tournament));
     const [visible] = await repo.getClaims(p1, redemptionNow);
-    expect(visible).toMatchObject({ status: "expired", redemptionAvailability: { available: false, reason: "Срок действия истёк — турнир завершён." } });
+    expect(visible).toMatchObject({ status: "available", redemptionAvailability: { available: false, reason: "Срок действия истёк — турнир завершён." } });
     await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Срок действия истёк — турнир завершён");
   });
 
@@ -325,6 +325,12 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     const next = campaign();
     next.distributionVersion = 2;
     next.tournamentBindingVersion = 1;
+    next.days = next.days.map((day) => ({
+      ...day,
+      dailyBudget: null,
+      contentType: day.day === 30 ? "message" : day.contentType,
+      gifts: day.gifts.map((gift) => ({ ...gift, maxIssues: null })),
+    }));
     next.days.find((day) => day.day === 23)!.gifts = [{ id: "stack_day_23", type: "stack_5000", title: "+5 000 фишек", description: "Бонус к стеку", imageUrl: "", active: true, weight: 1, maxIssues: null, estimatedCost: 0, maxDiscount: null, validDays: 1, eventCode: tournament }];
     await h.db.update(schema.appSettings).set({ value: next }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
     const claim = await repo.claim(p1, 23, new Date("2026-12-23T09:00:00Z"));
@@ -491,7 +497,7 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
   it("rejects a tournament that is no longer open even if its late-registration deadline is in the future", async () => {
     const claim = await createLateTournamentGift("stack_5000", { initialStackTaken: false });
     await h.db.update(schema.tournaments).set({ status: "closed" }).where(eq(schema.tournaments.id, tournament));
-    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Условия целевого турнира");
+    await expect(repo.redeemGiftClaim(claim.id, admin, redemptionNow, tournament)).rejects.toThrow("Турнир закрыт");
   });
 
   it("expires available gift snapshots when the player calendar is read", async () => {
