@@ -19,7 +19,28 @@ export function getAdventDoorState(input: {
 export async function getAdvent2026Calendar(playerId: string, now: Date = new Date()) {
   const config = await advent2026Repository.getConfig();
   const claims = await advent2026Repository.getClaims(playerId, now);
-  if (!config.enabled) return { enabled: false, doors: [], history: claims };
+  const history = claims.map((claim) => {
+    const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+    return {
+      day: claim.day,
+      rewardGranted: claim.rewardGranted,
+      status: claim.status,
+      redemptionCode: claim.redemptionCode,
+      usedAt: claim.usedAt,
+      openedAt: claim.openedAt,
+      rewardSnapshot: {
+        ...snapshot,
+        status: claim.status,
+        redemptionCode: claim.redemptionCode,
+        usedAt: claim.usedAt,
+        ...(claim.redemptionAvailability ? {
+          redemptionAvailability: claim.redemptionAvailability,
+          ...(claim.redemptionAvailability.reason ? { unavailableReason: claim.redemptionAvailability.reason } : {}),
+        } : {}),
+      },
+    };
+  });
+  if (!config.enabled) return { enabled: false, doors: [], history };
   const claimsByDay = new Map(claims.map((claim) => [claim.day, claim]));
   const parts = moscowDateParts(now);
   const doors = config.days.map((day) => {
@@ -31,7 +52,13 @@ export async function getAdvent2026Calendar(playerId: string, now: Date = new Da
       day: day.day,
       state: getAdventDoorState({ day: day.day, now, opened: Boolean(claim), published: day.published }),
       published: day.published,
-      gift: claim ? { ...(claim.rewardSnapshot as Record<string, unknown>), status: claim.status, redemptionCode: claim.redemptionCode, usedAt: claim.usedAt } : null,
+      gift: claim ? {
+        ...(claim.rewardSnapshot as Record<string, unknown>), status: claim.status, redemptionCode: claim.redemptionCode, usedAt: claim.usedAt,
+        ...(claim.redemptionAvailability ? {
+          redemptionAvailability: claim.redemptionAvailability,
+          ...(claim.redemptionAvailability.reason ? { unavailableReason: claim.redemptionAvailability.reason } : {}),
+        } : {}),
+      } : null,
       openedAt: claim?.openedAt ?? null,
       rewardGranted: claim?.rewardGranted ?? false,
     };
@@ -43,7 +70,7 @@ export async function getAdvent2026Calendar(playerId: string, now: Date = new Da
     moscowDate: `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`,
     claimEndsAt: ADVENT_2026_CLAIM_END_UTC.toISOString(),
     doors,
-    history: claims,
+    history,
   };
 }
 

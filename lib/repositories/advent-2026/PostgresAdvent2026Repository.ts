@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomInt, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { advent2026AdminAudit, advent2026Claims, appSettings, players, registrations, results, tournamentAttendance, tournamentLateRegistration, tournamentRebuyState, tournaments } from "@/lib/db/schema";
 import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
@@ -21,7 +21,132 @@ function safeConfig(value: unknown): Advent2026Config {
   return validateAdvent2026Config(value) ?? DEFAULT_ADVENT_2026_CONFIG;
 }
 
+type ClaimRow = {
+  id: string;
+  playerId: string;
+  day: number;
+  rewardSnapshot: unknown;
+  rewardGranted?: boolean;
+  status: string;
+  expiredAt: Date | null;
+};
+
+type ClaimRedemptionAvailability = { available: boolean; reason: string | null };
+
+function giftTypeFromSnapshot(snapshot: unknown): Advent2026Gift["type"] | null {
+  const giftType = (snapshot as Record<string, unknown> | null)?.giftType;
+  return typeof giftType === "string" && [
+    "free_tea", "free_coffee", "free_soft_drink", "bar_discount_10", "bar_discount_20", "bar_discount_30",
+    "free_entry", "free_reentry", "free_addon", "stack_5000", "stack_10000", "digital_surprise",
+  ].includes(giftType) ? giftType as Advent2026Gift["type"] : null;
+}
+
+function tournamentIdFromSnapshot(snapshot: unknown): string | null {
+  const value = snapshot as Record<string, unknown> | null;
+  const id = typeof value?.tournamentId === "string" ? value.tournamentId : typeof value?.eventCode === "string" ? value.eventCode : null;
+  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
+function isTournamentGiftSnapshot(snapshot: unknown): boolean {
+  const giftType = giftTypeFromSnapshot(snapshot);
+  return giftType !== null && isAdventTournamentGiftType(giftType);
+}
+
+function dateExpiryClause(now: Date) {
+  return and(
+    sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`,
+    sql`coalesce(${advent2026Claims.rewardSnapshot}->>'giftType', '') NOT IN ('stack_5000', 'stack_10000', 'free_entry', 'free_reentry', 'free_addon')`,
+    sql`nullif(coalesce(${advent2026Claims.rewardSnapshot}->>'tournamentId', ${advent2026Claims.rewardSnapshot}->>'eventCode', ''), '') IS NULL`,
+  );
+}
+
 export class PostgresAdvent2026Repository {
+  constructor(private readonly randomIndex: (max: number) => number = randomInt) {}
+
+  private async decorateClaimAvailability<T extends ClaimRow>(claims: T[], now: Date) {
+    const tournamentClaims = claims.filter((claim) => isTournamentGiftSnapshot(claim.rewardSnapshot));
+    if (tournamentClaims.length === 0) {
+      return claims.map((claim) => ({ ...claim, redemptionAvailability: null as ClaimRedemptionAvailability | null }));
+    }
+
+    const targetIds = [...new Set(tournamentClaims.map((claim) => tournamentIdFromSnapshot(claim.rewardSnapshot)).filter((id): id is string => id !== null))];
+    const targetRows = targetIds.length ? await db.select({
+      id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, lateRegistrationEndsAt: tournaments.lateRegistrationEndsAt,
+      status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack,
+      maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal,
+    }).from(tournaments).where(inArray(tournaments.id, targetIds)) : [];
+    const targets = new Map(targetRows.map((target) => [target.id, target]));
+    const lateRows = targetIds.length
+      ? await db.select({ tournamentId: tournamentLateRegistration.tournamentId }).from(tournamentLateRegistration).where(inArray(tournamentLateRegistration.tournamentId, targetIds))
+      : [];
+    const lateRegistrationClosed = new Set(lateRows.map((row) => row.tournamentId));
+
+    const entryClaims = tournamentClaims.filter((claim) => {
+      const type = giftTypeFromSnapshot(claim.rewardSnapshot);
+      return type === "stack_5000" || type === "stack_10000" || type === "free_entry";
+    });
+    const entryTargetIds = [...new Set(entryClaims.map((claim) => tournamentIdFromSnapshot(claim.rewardSnapshot)).filter((id): id is string => id !== null))];
+    const playerIds = [...new Set(entryClaims.map((claim) => claim.playerId))];
+    const registrationsByPair = new Map<string, { status: string; noShowAt: Date | null }>();
+    const attendanceByPair = new Map<string, boolean>();
+    const rebuysByPair = new Map<string, number>();
+    const pairKey = (tournamentId: string, playerId: string) => `${tournamentId}:${playerId}`;
+    if (entryTargetIds.length && playerIds.length) {
+      const [registrationRows, attendanceRows, rebuyRows] = await Promise.all([
+        db.select({ tournamentId: registrations.tournamentId, playerId: registrations.playerId, status: registrations.status, noShowAt: registrations.noShowAt })
+          .from(registrations).where(and(inArray(registrations.tournamentId, entryTargetIds), inArray(registrations.playerId, playerIds))),
+        db.select({ tournamentId: tournamentAttendance.tournamentId, playerId: tournamentAttendance.playerId, arrived: tournamentAttendance.arrived })
+          .from(tournamentAttendance).where(and(inArray(tournamentAttendance.tournamentId, entryTargetIds), inArray(tournamentAttendance.playerId, playerIds))),
+        db.select({ tournamentId: tournamentRebuyState.tournamentId, playerId: tournamentRebuyState.playerId, rebuys: tournamentRebuyState.rebuys })
+          .from(tournamentRebuyState).where(and(inArray(tournamentRebuyState.tournamentId, entryTargetIds), inArray(tournamentRebuyState.playerId, playerIds))),
+      ]);
+      for (const row of registrationRows) registrationsByPair.set(pairKey(row.tournamentId, row.playerId), { status: row.status, noShowAt: row.noShowAt });
+      for (const row of attendanceRows) attendanceByPair.set(pairKey(row.tournamentId, row.playerId), row.arrived);
+      for (const row of rebuyRows) rebuysByPair.set(pairKey(row.tournamentId, row.playerId), row.rebuys);
+    }
+
+    return claims.map((claim) => {
+      const giftType = giftTypeFromSnapshot(claim.rewardSnapshot);
+      if (!giftType || !isAdventTournamentGiftType(giftType)) {
+        return { ...claim, redemptionAvailability: null as ClaimRedemptionAvailability | null };
+      }
+      const tournamentId = tournamentIdFromSnapshot(claim.rewardSnapshot);
+      const target = tournamentId ? targets.get(tournamentId) : undefined;
+      let reason: string | null = null;
+      if (!tournamentId || !target) reason = "Не удалось подтвердить состояние привязанного турнира. Обратись к администратору.";
+      else if (target.status === "completed") reason = "Срок действия истёк — турнир завершён.";
+      else if (target.status === "closed") reason = "Турнир закрыт — этот подарок больше нельзя применить.";
+      else if (target.status !== "open") reason = "Турнир ещё не открыт — подарок пока недоступен.";
+      else {
+        const approvedTarget = withOwnerApprovedAdventTerms(claim.day, target);
+        if (!isAdventTournamentGiftCompatible(giftType, approvedTarget)) {
+          reason = "Условия целевого турнира больше не подходят для этого подарка.";
+        } else {
+          const isStackBonus = giftType === "stack_5000" || giftType === "stack_10000";
+          if (!isStackBonus && (lateRegistrationClosed.has(target.id) || isRegistrationDeadlineElapsed(target.lateRegistrationEndsAt?.toISOString(), now.getTime()))) {
+            reason = "Поздняя регистрация для этого подарка закрыта.";
+          } else if (giftType === "stack_5000" || giftType === "stack_10000" || giftType === "free_entry") {
+            const key = pairKey(target.id, claim.playerId);
+            const registration = registrationsByPair.get(key);
+            if (!registration || registration.status !== "registered" || registration.noShowAt !== null) {
+              reason = "Подарок доступен после подтверждения регистрации на этот турнир.";
+            } else if (attendanceByPair.get(key) !== true) {
+              reason = "Подарок доступен после подтверждения фактического прибытия игрока.";
+            } else if (giftType === "free_entry" && (rebuysByPair.get(key) ?? 0) >= 1) {
+              reason = "Первоначальный стек игрока уже подтверждён; бесплатный вход к нему применить нельзя.";
+            }
+          }
+        }
+      }
+      const available = reason === null;
+      // Older versions could mark bound gifts expired from their snapshot's
+      // validUntil. Keep that persisted history intact, but expose a still
+      // eligible bound gift as available and allow one staff redemption.
+      const status = claim.status === "expired" && available ? "available" : claim.status;
+      return { ...claim, status, redemptionAvailability: { available, reason } };
+    });
+  }
+
   async getConfig(): Promise<Advent2026Config> {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).limit(1);
     const config = row ? safeConfig(row.value) : DEFAULT_ADVENT_2026_CONFIG;
@@ -101,9 +226,10 @@ export class PostgresAdvent2026Repository {
 
   async getClaims(playerId: string, now = new Date()) {
     await db.update(advent2026Claims).set({ status: "expired", expiredAt: now })
-      .where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`));
-    return db.select({ day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, rewardGranted: advent2026Claims.rewardGranted, status: advent2026Claims.status, redemptionCode: advent2026Claims.redemptionCode, usedAt: advent2026Claims.usedAt, openedAt: advent2026Claims.openedAt })
+      .where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.status, "available"), dateExpiryClause(now)));
+    const claims = await db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, rewardGranted: advent2026Claims.rewardGranted, status: advent2026Claims.status, expiredAt: advent2026Claims.expiredAt, redemptionCode: advent2026Claims.redemptionCode, usedAt: advent2026Claims.usedAt, openedAt: advent2026Claims.openedAt })
       .from(advent2026Claims).where(eq(advent2026Claims.playerId, playerId)).orderBy(advent2026Claims.day);
+    return this.decorateClaimAvailability(claims, now);
   }
 
   async hasValidFinalizedTournament2026(playerId: string): Promise<boolean> {
@@ -252,14 +378,14 @@ export class PostgresAdvent2026Repository {
         if (!raced) throw new Error("Advent digital claim disappeared after conflict");
         return raced;
       }
-      let choice = randomInt(totalWeight);
+      let choice = this.randomIndex(totalWeight);
       let selected: Advent2026Gift = candidates[candidates.length - 1];
       for (const candidate of candidates) { choice -= candidate.weight; if (choice < 0) { selected = candidate; break; } }
       const redemptionCode = `RR26-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
-      const validUntil = new Date(now.getTime() + selected.validDays * 86400000).toISOString();
+      const validUntil = isAdventTournamentGiftType(selected.type) ? null : new Date(now.getTime() + selected.validDays * 86400000).toISOString();
       const selectedTournament = config.distributionVersion === 2 && isAdventTournamentGiftType(selected.type) ? tournamentByGiftId.get(selected.id) : undefined;
       const selectedDescription = selectedTournament
-        ? `${selected.description} Турнир: «${selectedTournament.title}», ${renderTournamentStartAt(new Date(selectedTournament.startAt!))}. Подарок действует только для этого события и соответствующего этапа; фактическое применение подтверждает сотрудник клуба. Он не меняет стек, стоимость участия, рейтинг или турнирный Ledger автоматически.`
+        ? `${selected.description} Действует только на турнире «${selectedTournament.title}», ${renderTournamentStartAt(new Date(selectedTournament.startAt!))}. Для входов и add-on сохраняются ограничения соответствующего этапа; фактическое применение подтверждает сотрудник клуба. Он не меняет стек, стоимость участия, рейтинг или турнирный Ledger автоматически.`
         : selected.description;
 
       let memorialAwardGranted = false;
@@ -317,11 +443,12 @@ export class PostgresAdvent2026Repository {
     if (!trimmed) return [];
     const now = new Date();
     await db.update(advent2026Claims).set({ status: "expired", expiredAt: now })
-      .where(and(eq(advent2026Claims.status, "available"), sql`(${advent2026Claims.rewardSnapshot}->>'validUntil')::timestamptz <= ${now.toISOString()}::timestamptz`));
-    return db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, playerName: players.displayName, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, redemptionCode: advent2026Claims.redemptionCode, status: advent2026Claims.status, estimatedCost: advent2026Claims.estimatedCost, usedAt: advent2026Claims.usedAt, clockSyncStatus: advent2026Claims.clockSyncStatus, clockSyncMode: advent2026Claims.clockSyncMode, clockSyncError: advent2026Claims.clockSyncError, clockSyncedAt: advent2026Claims.clockSyncedAt })
+      .where(and(eq(advent2026Claims.status, "available"), dateExpiryClause(now)));
+    const claims = await db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, playerName: players.displayName, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, redemptionCode: advent2026Claims.redemptionCode, status: advent2026Claims.status, expiredAt: advent2026Claims.expiredAt, estimatedCost: advent2026Claims.estimatedCost, usedAt: advent2026Claims.usedAt, clockSyncStatus: advent2026Claims.clockSyncStatus, clockSyncMode: advent2026Claims.clockSyncMode, clockSyncError: advent2026Claims.clockSyncError, clockSyncedAt: advent2026Claims.clockSyncedAt })
       .from(advent2026Claims).innerJoin(players, eq(advent2026Claims.playerId, players.id))
       .where(or(eq(advent2026Claims.redemptionCode, trimmed), sql`${players.displayName} ilike ${`%${trimmed}%`}`))
       .orderBy(desc(advent2026Claims.openedAt)).limit(50);
+    return this.decorateClaimAvailability(claims, now);
   }
 
   async redeemGiftClaim(claimId: string, actorId: string, now = new Date(), targetTournamentId?: string, alreadyApplied = false) {
@@ -343,6 +470,8 @@ export class PostgresAdvent2026Repository {
         // lock on its own executor.
         await tx.select({ id: tournaments.id }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).for("update");
         const [target] = await tx.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, lateRegistrationEndsAt: tournaments.lateRegistrationEndsAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal }).from(tournaments).where(eq(tournaments.id, boundTournamentId)).limit(1);
+        if (target?.status === "completed") throw new Advent2026UnavailableError("Срок действия истёк — турнир завершён");
+        if (target?.status === "closed") throw new Advent2026UnavailableError("Турнир закрыт — этот подарок больше нельзя применить");
         const approvedTarget = target ? withOwnerApprovedAdventTerms(claim.day, target) : undefined;
         if (!target || target.status !== "open" || !approvedTarget || !isAdventTournamentGiftCompatible(giftType, approvedTarget)) throw new Advent2026UnavailableError("Условия целевого турнира больше не подходят для этого бонуса");
         const isStackBonus = giftType === "stack_5000" || giftType === "stack_10000";
@@ -372,11 +501,13 @@ export class PostgresAdvent2026Repository {
           throw new Advent2026UnavailableError("Повторное подтверждение предусмотрено только для уже выданного бонуса к стеку");
         }
       }
-      if (typeof snapshot.validUntil === "string" && new Date(snapshot.validUntil) <= now) {
+      const tournamentGift = giftType !== null && isAdventTournamentGiftType(giftType);
+      if (!tournamentGift && typeof snapshot.validUntil === "string" && new Date(snapshot.validUntil) <= now) {
         const [expired] = await tx.update(advent2026Claims).set({ status: "expired", expiredAt: now }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();
         return { expired: Boolean(expired), claim: expired ?? claim };
       }
-      if (claim.status !== "available" || !claim.redemptionCode) throw new Advent2026UnavailableError("Этот подарок нельзя выдать сотрудником");
+      const legacyExpiredTournamentGift = tournamentGift && claim.status === "expired";
+      if ((claim.status !== "available" && !legacyExpiredTournamentGift) || !claim.redemptionCode) throw new Advent2026UnavailableError("Этот подарок нельзя выдать сотрудником");
       const stackBonus = giftType === "stack_5000" || giftType === "stack_10000";
       const syncMode = stackBonus ? (alreadyApplied ? "already_accounted" : "apply") : null;
       const [used] = await tx.update(advent2026Claims).set({
@@ -384,7 +515,7 @@ export class PostgresAdvent2026Repository {
         usedAt: now,
         usedBy: actorId,
         ...(stackBonus ? { clockSyncStatus: "pending", clockSyncMode: syncMode, clockSyncError: null, clockSyncedAt: null } : {}),
-      }).where(and(eq(advent2026Claims.id, claimId), eq(advent2026Claims.status, "available"))).returning();
+      }).where(and(eq(advent2026Claims.id, claimId), inArray(advent2026Claims.status, legacyExpiredTournamentGift ? ["available", "expired"] : ["available"]))).returning();
       if (!used) throw new Advent2026UnavailableError("Подарок уже был использован");
       await tx.insert(advent2026AdminAudit).values({ actorId, action: alreadyApplied ? "confirm_previously_applied_stack_bonus" : "redeem_gift", afterState: { claimId, redemptionCode: claim.redemptionCode, day: claim.day, status: "used", estimatedCost: claim.estimatedCost, ...(alreadyApplied ? { alreadyApplied: true } : {}), ...(stackBonus ? { stackBonusAmount: giftType === "stack_5000" ? 5000 : 10000, clockSyncStatus: "pending", clockSyncMode: syncMode } : {}), ...(typeof snapshot.tournamentId === "string" ? { tournamentId: snapshot.tournamentId } : {}) } });
       return { expired: false, claim: used };
