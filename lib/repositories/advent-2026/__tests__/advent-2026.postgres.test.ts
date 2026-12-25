@@ -42,6 +42,10 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
     await h.db.insert(schema.results).values({ tournamentId: tournament, playerId: p1, place: 1, ratingPoints: 10, arrived: true });
   });
   beforeEach(async () => {
+    // The database completion guard is intentionally active for completed
+    // tournaments. Reopen this synthetic fixture before removing its
+    // dependent attendance rows; each test can then set the state it needs.
+    await h.db.update(schema.tournaments).set({ status: "open" }).where(eq(schema.tournaments.id, tournament));
     await h.db.delete(schema.advent2026AdminAudit);
     await h.db.delete(schema.advent2026Claims);
     await h.db.delete(schema.tournamentLateRegistration).where(eq(schema.tournamentLateRegistration.tournamentId, tournament));
