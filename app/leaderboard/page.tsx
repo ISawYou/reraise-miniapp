@@ -59,7 +59,7 @@ const STATISTIC_METRIC_OPTIONS: { metric: ClubStatisticMetric; label: string }[]
   { metric: CLUB_STATISTIC_METRIC.TOURNAMENTS_PLAYED, label: "Турниры" },
   { metric: CLUB_STATISTIC_METRIC.WINS, label: "Победы" },
   { metric: CLUB_STATISTIC_METRIC.LIFETIME_RATING, label: "Рейтинг за всё время" },
-  { metric: CLUB_STATISTIC_METRIC.ITM, label: "ITM" },
+  { metric: CLUB_STATISTIC_METRIC.ITM, label: "Попадания в рейтинговую зону" },
   { metric: CLUB_STATISTIC_METRIC.REFERRALS, label: "Друзья" },
   { metric: CLUB_STATISTIC_METRIC.KNOCKOUTS, label: "Нокауты" },
   { metric: CLUB_STATISTIC_METRIC.BOSS_KNOCKOUTS, label: "Boss KO" },

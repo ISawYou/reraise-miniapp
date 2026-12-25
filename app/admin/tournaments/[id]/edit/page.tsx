@@ -829,7 +829,7 @@ export default function AdminTournamentEditPage() {
           </div>
 
           <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-3">
-            <p className="text-xs text-white/50">Ожидаемое количество призовых мест</p>
+            <p className="text-xs text-white/50">Ожидаемое количество рейтинговых мест</p>
             <p className="mt-1 text-sm font-semibold text-white">{expectedPrizePlaces}</p>
             {expectedPrizePlaces > 0 ? (
               <p className="mt-1 text-xs text-white/60">

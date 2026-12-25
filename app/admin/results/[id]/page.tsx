@@ -1599,7 +1599,7 @@ export default function AdminTournamentResultsPage() {
 
           <div className="rounded-xl border border-white/10 bg-white/5 p-3">
             <p className="text-[11px] font-medium text-white/50">
-              Ожидаемое количество призовых мест
+              Ожидаемое количество рейтинговых мест
             </p>
             <p className="mt-1 text-sm font-semibold text-white">{expectedPrizePlaces}</p>
             {expectedPrizePlaces > 0 ? (
@@ -2547,7 +2547,7 @@ export default function AdminTournamentResultsPage() {
                 <h2 className="text-xl font-semibold text-white">Исправить места</h2>
                 <p className="mt-1.5 text-xs text-white/50">
                   Турнир завершён. Стрелками можно поменять итоговые места (кроме 1-го).
-                  ITM-очки закреплены за местом и перейдут к новому владельцу места,
+                  Рейтинговые очки за место закреплены за местом и перейдут к новому владельцу места,
                   остальные очки игрока не меняются.
                 </p>
               </div>
@@ -2586,7 +2586,7 @@ export default function AdminTournamentResultsPage() {
                   </div>
                 ))}
                 <p className="text-[11px] text-white/45">
-                  Рейтинг изменённых игроков будет пересчитан из зафиксированных ITM-очков
+                  Рейтинг изменённых игроков будет пересчитан из зафиксированных рейтинговых очков
                   мест. Остальные игроки не затрагиваются.
                 </p>
                 <div className="flex gap-2 pt-2">
