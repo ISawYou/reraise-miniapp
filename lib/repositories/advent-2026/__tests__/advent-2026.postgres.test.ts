@@ -8,13 +8,6 @@ import type { db as Database } from "@/lib/db";
 import { DEFAULT_ADVENT_2026_CONFIG, ADVENT_2026_SETTING_KEY, type Advent2026Config } from "@/config/advent-2026";
 import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 
-// These integration tests assert durable state, not the random distribution.
-// Pick the first weighted candidate deterministically to keep them repeatable.
-vi.mock("node:crypto", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:crypto")>();
-  return { ...actual, randomInt: () => 0 };
-});
-
 const url = process.env.RERAISE_ADVENT_TEST_DATABASE_URL;
 if (url) {
   const parsed = new URL(url);
@@ -345,7 +338,9 @@ describe.runIf(!!url)("Advent 2026 durable claims on disposable PostgreSQL", () 
       { ...tea, active: true, weight: 1, maxIssues: null },
     ];
     await h.db.update(schema.appSettings).set({ value: next }).where(eq(schema.appSettings.key, ADVENT_2026_SETTING_KEY));
-    const claim = await repo.claim(p1, 23, new Date("2026-12-23T09:00:00Z"));
+    // This test checks the durable tournament-bound snapshot, not probability.
+    const deterministicRepo = new PostgresAdvent2026Repository(() => 0);
+    const claim = await deterministicRepo.claim(p1, 23, new Date("2026-12-23T09:00:00Z"));
     expect(claim.rewardSnapshot).toMatchObject({ giftType: "stack_5000", tournamentId: tournament, validUntil: null });
   });
 
