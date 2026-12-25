@@ -61,6 +61,8 @@ function dateExpiryClause(now: Date) {
 }
 
 export class PostgresAdvent2026Repository {
+  constructor(private readonly randomIndex: (max: number) => number = randomInt) {}
+
   private async decorateClaimAvailability<T extends ClaimRow>(claims: T[], now: Date) {
     const tournamentClaims = claims.filter((claim) => isTournamentGiftSnapshot(claim.rewardSnapshot));
     if (tournamentClaims.length === 0) {
@@ -376,7 +378,7 @@ export class PostgresAdvent2026Repository {
         if (!raced) throw new Error("Advent digital claim disappeared after conflict");
         return raced;
       }
-      let choice = randomInt(totalWeight);
+      let choice = this.randomIndex(totalWeight);
       let selected: Advent2026Gift = candidates[candidates.length - 1];
       for (const candidate of candidates) { choice -= candidate.weight; if (choice < 0) { selected = candidate; break; } }
       const redemptionCode = `RR26-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
