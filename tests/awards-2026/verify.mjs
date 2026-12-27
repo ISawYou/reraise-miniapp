@@ -62,9 +62,11 @@ try {
   assert.equal(document.dataQuality.completed_pko_without_active_finish, 0);
   assert.equal(document.dataQuality.pko_unresolved_recipient_rows, 0);
   assert.equal(document.nominations.finalTables.available, false);
-  assert.deepEqual(document.monthly.map((x) => [x.month, x.participations]), [
+  assert.equal(document.monthly.length, 12);
+  assert.deepEqual(document.monthly.filter((x) => x.participations > 0).map((x) => [x.month, x.participations]), [
     ["2026-01", 3], ["2026-06", 2], ["2026-12", 3],
   ]);
+  assert.equal(document.monthly.find((x) => x.month === "2026-07").tournaments, 0);
   assert.equal(document.activeTop30.length, 3);
   const mergedAlice = document.activeTop30.find((x) => x.nickname === "Alice");
   assert.equal(mergedAlice.played, 3);
