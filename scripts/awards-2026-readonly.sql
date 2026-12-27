@@ -284,28 +284,41 @@ active_top30 AS (
   ) a
   LEFT JOIN player_metrics m ON m.player_id = a.player_id
 ),
+dealer_profile_owners AS (
+  SELECT cp.player_id, cp.display_name AS nickname,
+    bool_or(dp.is_active) AS profile_active,
+    count(*) FILTER (WHERE dp.is_active) > 1 AS multiple_active_profiles
+  FROM public.dealer_profiles dp
+  JOIN canonical_players cp ON cp.original_id = dp.player_id
+  GROUP BY cp.player_id, cp.display_name
+),
 dealer_metrics AS (
-  SELECT cp.player_id, cp.display_name AS nickname, dp.is_active AS profile_active,
+  SELECT dpo.player_id, dpo.nickname, dpo.profile_active, dpo.multiple_active_profiles,
     count(s.id) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end)::int AS shifts_2026,
     count(DISTINCT s.tournament_id) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end AND s.tournament_id IS NOT NULL)::int AS linked_tournaments_2026,
     min(s.started_at) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end) AS first_shift,
     max(coalesce(s.ended_at, s.started_at)) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end) AS last_shift,
     coalesce(sum(s.worked_minutes) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end AND s.ended_at IS NOT NULL),0)::int AS recorded_worked_minutes,
     count(*) FILTER (WHERE s.started_at >= x.year_start AND s.started_at < x.year_end AND s.ended_at IS NULL)::int AS open_shifts_2026
-  FROM public.dealer_profiles dp
-  JOIN canonical_players cp ON cp.original_id = dp.player_id AND cp.player_id = dp.player_id
+  FROM dealer_profile_owners dpo
   CROSS JOIN params x
-  LEFT JOIN public.dealer_shifts s ON s.dealer_player_id = cp.player_id
-  WHERE dp.is_active OR EXISTS (
+  LEFT JOIN public.dealer_shifts s ON EXISTS (
+    SELECT 1 FROM canonical_players shift_owner
+    WHERE shift_owner.original_id = s.dealer_player_id
+      AND shift_owner.player_id = dpo.player_id
+  )
+  WHERE dpo.profile_active OR EXISTS (
     SELECT 1 FROM public.dealer_shifts ds
-    WHERE ds.dealer_player_id = cp.player_id
+    JOIN canonical_players shift_owner ON shift_owner.original_id = ds.dealer_player_id
+    WHERE shift_owner.player_id = dpo.player_id
       AND ds.started_at >= x.year_start AND ds.started_at < x.year_end
   )
-  GROUP BY cp.player_id, cp.display_name, dp.is_active, x.year_start, x.year_end
+  GROUP BY dpo.player_id, dpo.nickname, dpo.profile_active, dpo.multiple_active_profiles, x.year_start, x.year_end
 ),
 dealer_json AS (
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'nickname', nickname, 'currentlyActive', profile_active, 'shifts2026', shifts_2026,
+    'reviewFlags', CASE WHEN multiple_active_profiles THEN jsonb_build_array('multiple merged dealer profiles are active; manual review required') ELSE '[]'::jsonb END,
     'linkedTournaments2026', linked_tournaments_2026,
     'firstShiftMoscow', CASE WHEN first_shift IS NULL THEN NULL ELSE to_char(first_shift AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') END,
     'lastShiftMoscow', CASE WHEN last_shift IS NULL THEN NULL ELSE to_char(last_shift AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') END,
