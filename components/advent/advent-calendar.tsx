@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { RERAISE_2026_MEDAL_URL } from "@/config/achievement-visuals";
 import { getTelegramInitData } from "@/lib/telegram";
 import { ensureWrappedAvailable } from "@/features/advent-wrapped-navigation";
 
@@ -163,6 +164,8 @@ export function AdventCalendar() {
   };
 
   if (loading) return <main className="min-h-screen bg-[#07120d] px-4 pt-12 text-white"><p className="mx-auto max-w-xl text-sm text-white/60">Загружаем календарь…</p></main>;
+  const giftImageUrl = gift && (isAnnualCollectibleGift(gift) ? RERAISE_2026_MEDAL_URL : gift.imageUrl);
+
   return (
     <main className="advent-page min-h-screen bg-[#07120d] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))] text-white">
       <div aria-hidden="true" className="advent-atmosphere pointer-events-none fixed inset-0" />
@@ -216,7 +219,7 @@ export function AdventCalendar() {
         <section role="dialog" aria-modal="true" aria-labelledby="advent-gift-title" className="advent-gift-card relative max-h-[90dvh] w-full max-w-md overflow-auto rounded-[28px] border border-[#d9c477]/55 bg-[radial-gradient(ellipse_at_top,#193b29,#07120d_68%)] p-6 text-center shadow-[0_24px_100px_rgba(0,0,0,.7)]">
           <button type="button" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-white/70" aria-label="Закрыть подарок" onClick={() => { setGift(null); setWrappedMessage(""); }}>×</button>
           <p className="text-[10px] tracking-[.3em] text-[#d3bd77]">ДВЕРЬ {gift.day} · РЕРЕЙЗ</p>
-          {gift.imageUrl ? <Image src={gift.imageUrl} alt="" width={160} height={160} unoptimized className="mx-auto mt-5 max-h-40 max-w-full object-contain" /> : <div aria-hidden="true" className="mx-auto mt-5 flex h-20 w-20 items-center justify-center rounded-full border border-[#d7bf72]/50 bg-[#10261a] text-3xl text-[#e0c779]">✦</div>}
+          {giftImageUrl ? <Image src={giftImageUrl} alt="" width={160} height={160} unoptimized className="mx-auto mt-5 max-h-40 max-w-full object-contain" /> : <div aria-hidden="true" className="mx-auto mt-5 flex h-20 w-20 items-center justify-center rounded-full border border-[#d7bf72]/50 bg-[#10261a] text-3xl text-[#e0c779]">✦</div>}
           <h2 id="advent-gift-title" className="mt-5 text-2xl font-semibold text-[#f1e4bc]">{displayGiftTitle(gift)}</h2>
           {displayGiftDescription(gift) ? <p className="mt-3 text-sm leading-6 text-white/70">{displayGiftDescription(gift)}</p> : null}
           {!isYearSummaryGift(gift) && gift.message?.trim() && gift.message.trim() !== gift.description?.trim() ? <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-white/80">{gift.message}</p> : null}
