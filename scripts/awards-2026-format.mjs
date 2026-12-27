@@ -94,7 +94,7 @@ out.push("");
 out.push("## Дилеры");
 out.push("");
 out.push((report.dealers ?? []).length
-  ? table(["Дилер", "Профиль активен", "Смен в 2026", "Турниров по сохранённой связи", "Первая смена", "Последняя смена", "Записано часов", "Открытых смен"], report.dealers.map((x) => [x.nickname, x.currentlyActive ? "да" : "нет", n(x.shifts2026), n(x.linkedTournaments2026), x.firstShiftMoscow ?? "—", x.lastShiftMoscow ?? "—", x.recordedWorkedHours, n(x.openShifts2026)]))
+  ? table(["Дилер", "Профиль активен", "Смен в 2026", "Турниров по сохранённой связи", "Первая смена", "Последняя смена", "Записано часов", "Открытых смен", "Проверка"], report.dealers.map((x) => [x.nickname, x.currentlyActive ? "да" : "нет", n(x.shifts2026), n(x.linkedTournaments2026), x.firstShiftMoscow ?? "—", x.lastShiftMoscow ?? "—", x.recordedWorkedHours, n(x.openShifts2026), (x.reviewFlags ?? []).join("; ") || "—"]))
   : "Нет активных дилерских профилей с подтверждёнными данными.");
 out.push("");
 out.push("## Проверки достоверности и ограничения");
