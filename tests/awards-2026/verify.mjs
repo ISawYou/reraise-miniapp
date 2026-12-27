@@ -71,8 +71,9 @@ try {
   const mergedAlice = document.activeTop30.find((x) => x.nickname === "Alice");
   assert.equal(mergedAlice.played, 3);
   assert.equal(mergedAlice.wins, null, "duplicate canonical results withhold wins but do not hide active player");
-  assert.equal(document.dealers[0].shifts2026, 1);
-  assert.equal(document.dealers[0].linkedTournaments2026, 1);
+  assert.equal(document.dealers.find((x) => x.nickname === "Club Admin").shifts2026, 1);
+  assert.equal(document.dealers.find((x) => x.nickname === "Club Admin").linkedTournaments2026, 1);
+  assert.equal(document.dealers.find((x) => x.nickname === "Alice").shifts2026, 1, "merged dealer account history resolves to the canonical player");
   assert.equal(JSON.stringify(document).includes("00000000-0000-4000-8000-00000000000"), false);
   assert.equal(JSON.stringify(document).includes("email"), false);
   assert.equal(JSON.stringify(document).includes("telegram"), false);
