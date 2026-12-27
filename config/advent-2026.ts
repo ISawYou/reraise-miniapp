@@ -1,3 +1,5 @@
+import { RERAISE_2026_MEDAL_URL } from "@/config/achievement-visuals";
+
 export const ADVENT_2026_SETTING_KEY = "reraise_advent_2026";
 export const ADVENT_2026_DAYS = [22, 23, 24, 25, 26, 27, 28, 29, 30] as const;
 export type Advent2026DayNumber = (typeof ADVENT_2026_DAYS)[number];
@@ -44,7 +46,7 @@ export const RERAISE_2026_COLLECTIBLE_DAY = {
   published: true,
   title: "РЕРЕЙЗ 2026",
   description: "Этот год мы провели вместе. Памятная медаль уже в твоём профиле.",
-  imageUrl: "/achievement-assets/reraise-2026.svg",
+  imageUrl: RERAISE_2026_MEDAL_URL,
   contentType: "memorial_trophy",
   targetUrl: "",
   itemCode: RERAISE_2026_COLLECTIBLE_CODE,

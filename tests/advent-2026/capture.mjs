@@ -12,6 +12,13 @@ const out = process.env.SCREENSHOT_DIR || "artifacts/advent-2026";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const errors = [];
+const medalSelector = 'img[src="/achievement-assets/reraise-2026-v2.webp"]';
+async function requireLoadedMedal(scope) {
+  const medal = scope.locator(medalSelector);
+  await medal.waitFor({ timeout: 15000 });
+  await medal.evaluate((image) => image.decode());
+  return medal;
+}
 for (const width of [320, 360, 390, 430, 1440]) {
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
   const page = await context.newPage();
@@ -98,9 +105,15 @@ for (const width of [320, 360, 390, 430, 1440]) {
       if (width === 390) {
         await page.getByRole("button", { name: /^Дверь 28 декабря:/ }).click();
         await page.getByRole("heading", { name: "РЕРЕЙЗ 2026" }).waitFor({ timeout: 15000 });
+        await requireLoadedMedal(page.getByRole("dialog"));
         await page.screenshot({ path: `${out}/day-28-annual-collectible-390.png`, fullPage: false, animations: "disabled" });
         await page.getByRole("button", { name: "Закрыть подарок" }).click();
       }
+    }
+    if (name === "profile" && width === 390) {
+      const showcase = page.getByTestId("profile-hero");
+      await requireLoadedMedal(showcase);
+      await showcase.screenshot({ path: `${out}/medal-profile-showcase-390.png` });
     }
     if (name === "achievements") {
       await page.getByRole("heading", { name: "Коллекционные" }).waitFor({ timeout: 15000 });
