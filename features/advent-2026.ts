@@ -1,6 +1,6 @@
 import { ADVENT_2026_CLAIM_END_UTC, advent2026DoorStartUtc, moscowDateParts } from "@/lib/advent-2026-time";
 import { advent2026Repository } from "@/lib/repositories/advent-2026/PostgresAdvent2026Repository";
-import { ADVENT_2026_DAYS, validateAdvent2026Config, type Advent2026DayNumber } from "@/config/advent-2026";
+import { ADVENT_2026_DAYS, RERAISE_2026_COLLECTIBLE_CODE, RERAISE_2026_COLLECTIBLE_DAY, validateAdvent2026Config, type Advent2026DayNumber } from "@/config/advent-2026";
 
 export type AdventDoorState = "closed" | "available" | "opened" | "expired";
 
@@ -21,17 +21,27 @@ export async function getAdvent2026Calendar(playerId: string, now: Date = new Da
   const claims = await advent2026Repository.getClaims(playerId, now);
   const history = claims.map((claim) => {
     const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+    const replacedUnredeemedDay28 = claim.day === 28 && claim.usedAt === null && claim.status !== "used";
     return {
       day: claim.day,
       rewardGranted: claim.rewardGranted,
-      status: claim.status,
-      redemptionCode: claim.redemptionCode,
+      status: replacedUnredeemedDay28 ? "used" : claim.status,
+      redemptionCode: replacedUnredeemedDay28 ? null : claim.redemptionCode,
       usedAt: claim.usedAt,
       openedAt: claim.openedAt,
       rewardSnapshot: {
-        ...snapshot,
-        status: claim.status,
-        redemptionCode: claim.redemptionCode,
+        ...(replacedUnredeemedDay28 ? {
+          day: 28,
+          title: RERAISE_2026_COLLECTIBLE_DAY.title,
+          description: RERAISE_2026_COLLECTIBLE_DAY.description,
+          imageUrl: RERAISE_2026_COLLECTIBLE_DAY.imageUrl,
+          contentType: "annual_collectible",
+          itemCode: RERAISE_2026_COLLECTIBLE_CODE,
+          targetUrl: `/players/${playerId}`,
+          granted: true,
+        } : snapshot),
+        status: replacedUnredeemedDay28 ? "used" : claim.status,
+        redemptionCode: replacedUnredeemedDay28 ? null : claim.redemptionCode,
         usedAt: claim.usedAt,
         ...(claim.redemptionAvailability ? {
           redemptionAvailability: claim.redemptionAvailability,
@@ -52,7 +62,18 @@ export async function getAdvent2026Calendar(playerId: string, now: Date = new Da
       day: day.day,
       state: getAdventDoorState({ day: day.day, now, opened: Boolean(claim), published: day.published }),
       published: day.published,
-      gift: claim ? {
+      gift: day.day === 28 && claim ? {
+        day: 28,
+        title: RERAISE_2026_COLLECTIBLE_DAY.title,
+        description: RERAISE_2026_COLLECTIBLE_DAY.description,
+        imageUrl: RERAISE_2026_COLLECTIBLE_DAY.imageUrl,
+        contentType: "annual_collectible",
+        itemCode: RERAISE_2026_COLLECTIBLE_CODE,
+        targetUrl: `/players/${playerId}`,
+        granted: true,
+        status: "used",
+        redemptionCode: null,
+      } : claim ? {
         ...(claim.rewardSnapshot as Record<string, unknown>), status: claim.status, redemptionCode: claim.redemptionCode, usedAt: claim.usedAt,
         ...(claim.redemptionAvailability ? {
           redemptionAvailability: claim.redemptionAvailability,

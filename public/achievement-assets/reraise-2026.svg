@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="gold" x1="88" y1="70" x2="422" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF1B6"/>
+      <stop offset=".18" stop-color="#E8C968"/>
+      <stop offset=".42" stop-color="#A87827"/>
+      <stop offset=".62" stop-color="#F3D77F"/>
+      <stop offset=".83" stop-color="#BD913D"/>
+      <stop offset="1" stop-color="#79531D"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="116" y1="72" x2="396" y2="440" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF7D0"/>
+      <stop offset=".24" stop-color="#DAB85C"/>
+      <stop offset=".52" stop-color="#76521E"/>
+      <stop offset=".76" stop-color="#F4D879"/>
+      <stop offset="1" stop-color="#956C2E"/>
+    </linearGradient>
+    <radialGradient id="enamel" cx="0" cy="0" r="1" gradientTransform="matrix(235 205 -204 234 164 112)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#24563D"/>
+      <stop offset=".42" stop-color="#103925"/>
+      <stop offset=".78" stop-color="#092318"/>
+      <stop offset="1" stop-color="#06160F"/>
+    </radialGradient>
+    <linearGradient id="letter" x1="152" y1="235" x2="360" y2="312" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF0AE"/>
+      <stop offset=".48" stop-color="#D8B85A"/>
+      <stop offset="1" stop-color="#FFE99C"/>
+    </linearGradient>
+    <filter id="shadow" x="30" y="30" width="452" height="470" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="13"/>
+      <feOffset dy="11"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".52"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glow" x="118" y="105" width="276" height="300" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#shadow)">
+    <circle cx="256" cy="254" r="204" fill="#07140D" stroke="#5E431A" stroke-width="8"/>
+    <circle cx="256" cy="250" r="199" fill="url(#gold)" stroke="#F7E5A0" stroke-width="2"/>
+    <circle cx="256" cy="250" r="184" fill="#68491C" stroke="#FFF0B1" stroke-opacity=".72" stroke-width="2"/>
+    <circle cx="256" cy="250" r="178" fill="url(#edge)"/>
+    <circle cx="256" cy="250" r="162" fill="url(#enamel)" stroke="#0A281A" stroke-width="5"/>
+
+    <circle cx="256" cy="250" r="170" stroke="#FFF0B1" stroke-opacity=".68" stroke-width="2"/>
+    <circle cx="256" cy="250" r="153" stroke="#E3C568" stroke-opacity=".64" stroke-width="1.5"/>
+    <circle cx="256" cy="250" r="143" stroke="#7D642F" stroke-opacity=".72" stroke-width="1" stroke-dasharray="2 7"/>
+
+    <path d="M256 91c-6 10-17 16-27 21 9 10 13 22 13 34 0 9-5 17-13 22 10 1 19-4 27-12 8 8 17 13 27 12-8-5-13-13-13-22 0-12 4-24 13-34-10-5-21-11-27-21Z" fill="url(#gold)" stroke="#FFF0B1" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M256 158v17" stroke="#F1D777" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+    <path d="M193 184c19-20 41-31 63-31s44 11 63 31" stroke="#E6C86A" stroke-opacity=".48" stroke-width="1.5"/>
+
+    <path d="M119 251h20M373 251h20M256 365v18" stroke="#F0D477" stroke-opacity=".78" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="110" cy="250" r="4" fill="#FFF0B1"/>
+    <circle cx="402" cy="250" r="4" fill="#FFF0B1"/>
+    <circle cx="256" cy="393" r="4" fill="#FFF0B1"/>
+
+    <ellipse cx="256" cy="275" rx="103" ry="42" fill="#D9B956" opacity=".18" filter="url(#glow)"/>
+    <text x="256" y="226" text-anchor="middle" fill="#F1D77A" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" letter-spacing="4">РЕРЕЙЗ</text>
+    <path d="M166 238h39M307 238h39" stroke="#B89440" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="m155 238 5-4 5 4-5 4-5-4ZM347 238l5-4 5 4-5 4-5-4Z" fill="#F0D477"/>
+
+    <text x="256" y="320" text-anchor="middle" fill="url(#letter)" stroke="#06170F" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="Georgia, 'Times New Roman', serif" font-size="76" font-weight="700" letter-spacing="1">2026</text>
+    <path d="M207 342h98" stroke="#D8B95B" stroke-opacity=".64" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="m250 356 6-7 6 7-6 7-6-7Z" fill="#E7CB70"/>
+
+    <path d="M256 114v9M138 250h9M365 250h9M256 377v9M172 166l7 7M333 327l7 7M340 166l-7 7M179 327l-7 7" stroke="#FFF0B1" stroke-opacity=".64" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

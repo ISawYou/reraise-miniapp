@@ -170,4 +170,12 @@ describe("achievement display model", () => {
     const family = buildAchievementDisplayModel(rows).families.find((card) => card.family === "in_game");
     expect(family?.tiers[1]).toMatchObject({ tier: "silver", completedAt: "2", earned: true });
   });
+
+  it("shows the annual collectible only after it is earned and permits it in the existing showcase", () => {
+    expect(buildAchievementDisplayModel([]).collectibles).toEqual([]);
+    const earnedRows = [{ achievement_code: "reraise_2026", current_value: 1, completed_at: "2026-12-28T12:00:00.000Z" }];
+    expect(buildAchievementDisplayModel(earnedRows).collectibles).toMatchObject([{ code: "reraise_2026", name: "РЕРЕЙЗ 2026", completedAt: "2026-12-28T12:00:00.000Z" }]);
+    expect(validateFeaturedAchievementKeys(earnedRows, ["reraise_2026"])).toEqual(["reraise_2026"]);
+    expect(resolveFeaturedAchievements(earnedRows, ["reraise_2026"])).toMatchObject([{ key: "reraise_2026", name: "РЕРЕЙЗ 2026" }]);
+  });
 });

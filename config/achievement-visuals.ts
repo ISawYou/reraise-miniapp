@@ -35,6 +35,7 @@ export const DEFAULT_ACHIEVEMENT_VISUALS = {
   [ACHIEVEMENT_VISUAL_KEY.NUMBER_ONE]: "/achievement-assets/number-one.png",
   [ACHIEVEMENT_VISUAL_KEY.HEADHUNTER]: "/achievement-assets/headhunter.png",
   [ACHIEVEMENT_VISUAL_KEY.MARCO_REUS]: "/achievement-assets/marco-reus.png",
+  [ACHIEVEMENT_VISUAL_KEY.RERAISE_2026]: "/achievement-assets/reraise-2026.svg",
   [ACHIEVEMENT_FRAME_KEY.BRONZE]: "/achievement-assets/bronze.png",
   [ACHIEVEMENT_FRAME_KEY.SILVER]: "/achievement-assets/silver.png",
   [ACHIEVEMENT_FRAME_KEY.GOLD]: "/achievement-assets/gold.png",
@@ -89,6 +90,10 @@ export function resolveAchievementAssetUrl(
   assetUrl: string,
   variant: AchievementAssetVariant,
 ): string {
+  // The annual collectible is a native vector asset. Keeping the same SVG
+  // for every render size gives the small Home icon and large detail view a
+  // sharp result without generating or referencing nonexistent derivatives.
+  if (assetUrl.endsWith(".svg")) return assetUrl;
   if (variant === "thumbnail") return ACHIEVEMENT_THUMBNAIL_URLS.get(assetUrl) ?? assetUrl;
   if (variant === "medium") return ACHIEVEMENT_MEDIUM_URLS.get(assetUrl) ?? assetUrl;
   return assetUrl;

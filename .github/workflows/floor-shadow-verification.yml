@@ -24,7 +24,14 @@ on:
       - "lib/db/schema/index.ts"
       - "lib/db/migrations/0051_floor_shadow_core.sql"
       - "lib/db/migrations/meta/0051_snapshot.json"
+      - "lib/db/migrations/0055_reraise_2026_collectible.sql"
+      - "lib/db/migrations/meta/0055_snapshot.json"
       - "lib/db/migrations/meta/_journal.json"
+      - "config/achievements.ts"
+      - "config/achievement-visuals.ts"
+      - "lib/achievement-display.ts"
+      - "app/players/[id]/achievements/page.tsx"
+      - "public/achievement-assets/reraise-2026.svg"
       - "lib/repositories/floor-shadow/**"
       - "lib/__tests__/floor-shadow-authorization.test.ts"
       - "features/__tests__/floor-shadow.test.ts"
@@ -113,6 +120,7 @@ jobs:
           if (addedEntries.length > 0) {
             const changed = execFileSync("git", ["diff", "--name-only", baseDiff], { encoding: "utf8" }).split("\n").filter(Boolean);
             const adventRelease = addedEntries.length === 1 && addedEntries[0].tag === "0053_advent_2026";
+              const annualCollectibleRelease = addedEntries.length === 1 && addedEntries[0].tag === "0055_reraise_2026_collectible";
             const isAdventFile = file => file.startsWith("app/admin/advent/2026/") ||
               file.startsWith("app/advent/2026/") ||
               file.startsWith("app/api/admin/advent/2026/") ||
@@ -130,6 +138,31 @@ jobs:
               const expectedMigrationFiles = ["lib/db/migrations/0053_advent_2026.sql", "lib/db/migrations/meta/0053_snapshot.json", "lib/db/migrations/meta/_journal.json"];
               if (expectedMigrationFiles.some(file => !migrationDiff.includes(file))) throw new Error("Advent 0053 SQL, snapshot, and journal must all be present");
               if (changed.some(file => !file.startsWith("lib/db/migrations/") && !isAdventFile(file))) throw new Error("Advent 0053 may include only Advent runtime and integration files");
+              } else if (annualCollectibleRelease) {
+                const expectedMigrationFiles = ["lib/db/migrations/0055_reraise_2026_collectible.sql", "lib/db/migrations/meta/0055_snapshot.json", "lib/db/migrations/meta/_journal.json"];
+                if (expectedMigrationFiles.some(file => !migrationDiff.includes(file))) throw new Error("Annual collectible 0055 SQL, snapshot, and journal must all be present");
+                const allowedFiles = new Set([
+                  "app/api/admin/advent/2026/route.ts",
+                  "app/api/admin/advent/2026/route.test.ts",
+                  "app/admin/advent/2026/page.tsx",
+                  "app/players/[id]/achievements/page.tsx",
+                  "components/advent/advent-calendar.tsx",
+                  "config/achievement-visuals.ts",
+                  "config/achievements.ts",
+                  "config/advent-2026.ts",
+                  "features/advent-2026.ts",
+                  "lib/__tests__/achievement-display.test.ts",
+                  "lib/achievement-display.ts",
+                  "lib/repositories/advent-2026/PostgresAdvent2026Repository.ts",
+                  "lib/repositories/advent-2026/__tests__/advent-2026.postgres.test.ts",
+                  "public/achievement-assets/reraise-2026.svg",
+                  "tests/advent-2026/capture.mjs",
+                  "tests/advent-2026/prepare-preview.mjs",
+                  ".github/workflows/advent-2026-verification.yml",
+                  ".github/workflows/floor-shadow-verification.yml",
+                  ".github/workflows/legacy-infrastructure-verification.yml",
+                ]);
+                if (changed.some(file => !file.startsWith("lib/db/migrations/") && !allowedFiles.has(file))) throw new Error("Annual collectible migration may include only its reviewed achievement and Advent files");
             } else if (changed.some(file => !file.startsWith("lib/db/migrations/") && ![".github/workflows/floor-shadow-verification.yml", ".github/workflows/akis-closed-tournament-verification.yml", ".github/workflows/legacy-infrastructure-verification.yml", ".github/workflows/advent-2026-verification.yml", ".github/workflows/deploy.yml"].includes(file))) {
               throw new Error("An additional migration must be released without changing runtime schema declarations");
             }

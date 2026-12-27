@@ -77,6 +77,7 @@ export const ACHIEVEMENT_CATEGORY = {
   REFERRAL: "referral",
   ATTENDANCE: "attendance",
   LEGENDARY: "legendary",
+  COLLECTIBLE: "collectible",
 } as const;
 export type AchievementCategory = (typeof ACHIEVEMENT_CATEGORY)[keyof typeof ACHIEVEMENT_CATEGORY];
 
@@ -159,6 +160,7 @@ export const ACHIEVEMENT_VISUAL_KEY = {
   NUMBER_ONE: "number_one",
   HEADHUNTER: "headhunter",
   MARCO_REUS: "marco_reus",
+  RERAISE_2026: "reraise_2026",
 } as const;
 export type AchievementVisualKey =
   (typeof ACHIEVEMENT_VISUAL_KEY)[keyof typeof ACHIEVEMENT_VISUAL_KEY];
@@ -883,6 +885,22 @@ export const ACHIEVEMENTS_CATALOG = [
     visualKey: ACHIEVEMENT_VISUAL_KEY.MARCO_REUS,
     hidden: true,
     sortOrder: 33,
+  },
+  {
+    id: "reraise_2026",
+    code: "reraise_2026",
+    name: "РЕРЕЙЗ 2026",
+    description: "Памятная медаль участника клуба РЕРЕЙЗ в 2026 году.",
+    category: ACHIEVEMENT_CATEGORY.COLLECTIBLE,
+    icon: ACHIEVEMENT_ICON.AWARD,
+    // Issued by the database's idempotent annual-membership grant for every
+    // canonical account created before 2027-01-01 00:00 Europe/Moscow. It
+    // has no tournament metric, rating, season, or performance requirement.
+    type: ACHIEVEMENT_TYPE.AUTOMATIC,
+    source: ACHIEVEMENT_SOURCE.AUTOMATIC,
+    visualKey: ACHIEVEMENT_VISUAL_KEY.RERAISE_2026,
+    hidden: false,
+    sortOrder: 34,
   },
 ] as const satisfies readonly AchievementDefinition[];
 

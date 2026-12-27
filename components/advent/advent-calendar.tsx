@@ -27,6 +27,7 @@ type Gift = {
   redemptionCode?: string;
   validUntil?: string;
   giftType?: string;
+  itemCode?: string;
   tournamentId?: string;
   eventCode?: string;
   tournamentTitle?: string;
@@ -41,10 +42,15 @@ type HistoryItem = { day: number; rewardSnapshot: Gift; rewardGranted: boolean; 
 function isYearSummaryGift(gift: Gift) {
   return gift.contentType === "wrapped" || gift.day === 22;
 }
+function isAnnualCollectibleGift(gift: Gift) {
+  return gift.contentType === "annual_collectible" || gift.itemCode === "reraise_2026";
+}
 function displayGiftTitle(gift: Gift) {
+  if (isAnnualCollectibleGift(gift)) return "РЕРЕЙЗ 2026";
   return isYearSummaryGift(gift) ? "Итоги года 2026" : gift.title || "Твой подарок";
 }
 function displayGiftDescription(gift: Gift) {
+  if (isAnnualCollectibleGift(gift)) return "Этот год мы провели вместе. Памятная медаль уже в твоём профиле.";
   return isYearSummaryGift(gift) ? "Твои персональные итоги года: турниры, достижения и яркие моменты в РЕРЕЙЗ." : gift.description;
 }
 
@@ -53,6 +59,7 @@ function isTournamentGift(gift: Gift) {
 }
 
 function giftStatusText(gift: Gift) {
+  if (isAnnualCollectibleGift(gift)) return "Медаль навсегда в профиле";
   if (gift.status === "used") return "Подарок использован";
   if (gift.redemptionAvailability?.available === false) return gift.redemptionAvailability.reason || gift.unavailableReason || "Подарок недоступен";
   if (gift.status === "expired") return "Срок действия истёк";
@@ -147,6 +154,7 @@ export function AdventCalendar() {
   const orderedDoors = useMemo(() => [...doors].sort((a, b) => a.day - b.day), [doors]);
   const doorLabel = (door: Door) => {
     if (door.state !== "opened") return stateCopy[door.state];
+    if (door.day === 28) return "Медаль в профиле";
     if (door.gift?.status === "used") return "Подарок использован";
     if ((door.gift?.redemptionAvailability as Gift["redemptionAvailability"] | undefined)?.available === false) return "Подарок недоступен";
     if (door.gift?.status === "expired") return "Подарок истёк";
@@ -215,6 +223,7 @@ export function AdventCalendar() {
           {gift.redemptionCode ? <div className="mt-5 rounded-xl border border-[#d6bc70]/30 bg-black/25 p-3"><p className="text-[10px] tracking-[.18em] text-[#d8c47e]">КОД ПОДАРКА</p><p className="mt-1 font-mono text-lg font-semibold tracking-wider">{gift.redemptionCode}</p><button type="button" className="mt-2 min-h-9 rounded-lg border border-[#d6bc70]/30 px-3 text-xs text-[#ead58a]" onClick={async () => { try { await navigator.clipboard.writeText(gift.redemptionCode!); setCopiedCode(gift.redemptionCode!); } catch { setCopiedCode(null); } }}>{copiedCode === gift.redemptionCode ? "Скопировано" : "Скопировать код"}</button><p className="mt-2 text-xs text-white/55">Покажи подарок администратору клуба. {isTournamentGift(gift) ? "Действует только на привязанном турнире." : `Действует до ${gift.validUntil ? new Date(gift.validUntil).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" }) : "указанной даты"}.`} Статус: {giftStatusText(gift)}.</p></div> : null}
           {isTournamentGift(gift) ? <p className="mt-3 rounded-xl border border-[#d6bc70]/20 bg-black/20 p-3 text-left text-xs leading-5 text-[#e2cf91]">Действует только на турнире «{gift.tournamentTitle || "указанный турнир"}»{gift.tournamentStartAt ? ` · ${new Date(gift.tournamentStartAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })} МСК` : ""}.<br />Код не переносится на другие события. Для входа и add-on сохраняются ограничения соответствующего этапа; сотрудник клуба подтверждает применение. Подарок сам не меняет стек, цену, рейтинг или результаты.</p> : null}
           {gift.redemptionAvailability?.available === false ? <p role="status" className="mt-4 rounded-xl border border-amber-300/25 bg-amber-950/25 p-3 text-sm text-[#ead58a]">{gift.redemptionAvailability.reason || gift.unavailableReason || "Подарок недоступен"}</p> : null}
+          {isAnnualCollectibleGift(gift) ? <p className="mt-4 rounded-xl border border-[#d6bc70]/25 bg-[#d6bc70]/[.07] p-3 text-sm text-[#ead58a]">Памятная медаль уже добавлена в твой профиль и останется там навсегда.</p> : null}
           {gift.day === 30 && gift.memorialAwardGranted ? <p className="mt-4 rounded-xl border border-[#d6bc70]/25 bg-[#d6bc70]/[.07] p-3 text-sm text-[#ead58a]">Памятная награда РЕРЕЙЗ 2026 также добавлена в твой профиль.</p> : null}
           {gift.granted === false ? <p className="mt-4 rounded-xl border border-[#d8bd78]/20 bg-black/20 p-3 text-sm text-[#e3d4a9]">{gift.unavailableReason || "Подарок пока недоступен"}</p> : null}
           {isYearSummaryGift(gift) && gift.targetUrl ? <div className="mt-5">
@@ -233,6 +242,9 @@ export function AdventCalendar() {
                 setWrappedMessage("Итоги года пока недоступны. Попробуй перейти позже.");
               }
             }} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#d9bd68] px-5 font-semibold text-[#11170f]">Посмотреть итоги года</Link>
+          </div> : null}
+          {isAnnualCollectibleGift(gift) && gift.targetUrl ? <div className="mt-5">
+            <Link href={gift.targetUrl} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#d9bd68] px-5 font-semibold text-[#11170f]">Перейти в профиль</Link>
           </div> : null}
           {typeof gift.maxDiscount === "number" ? <p className="mt-2 text-xs text-white/50">Скидка ограничена суммой {gift.maxDiscount} ₽ и учитывается однократно при подтверждении сотрудником клуба.</p> : null}
         </section>

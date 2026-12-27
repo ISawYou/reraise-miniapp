@@ -49,6 +49,14 @@ export type LegendaryAchievementCard = {
   completedAt: string | null;
 };
 
+export type CollectibleAchievementCard = {
+  code: string;
+  name: string;
+  description: string;
+  visualKey: AchievementVisualKey;
+  completedAt: string;
+};
+
 const TIER_ORDER: AchievementTierLevel[] = [
   ACHIEVEMENT_TIER.BRONZE,
   ACHIEVEMENT_TIER.SILVER,
@@ -164,7 +172,23 @@ export function buildAchievementDisplayModel(rows: AchievementProgressRow[]) {
     };
   });
 
-  return { families, legendary };
+  // Collectibles are permanent earned records, never locked objectives.
+  // This intentionally hides the 2026 medal from accounts created after
+  // its eligibility window instead of showing an impossible-to-earn card.
+  const collectibles = (ACHIEVEMENTS_CATALOG as readonly AchievementDefinition[])
+    .filter((definition) => definition.category === ACHIEVEMENT_CATEGORY.COLLECTIBLE)
+    .flatMap((definition): CollectibleAchievementCard[] => {
+      const completedAt = progress.get(definition.code)?.completed_at;
+      return completedAt ? [{
+        code: definition.code,
+        name: definition.name,
+        description: definition.description,
+        visualKey: definition.visualKey!,
+        completedAt,
+      }] : [];
+    });
+
+  return { families, legendary, collectibles };
 }
 
 export type FeaturedAchievementKey = AchievementFamily | string;
@@ -179,6 +203,12 @@ export function getEarnedFeaturedOptions(rows: AchievementProgressRow[]) {
       tier: card.currentTier,
     })),
     ...model.legendary.filter((card) => card.earned).map((card) => ({
+      key: card.code,
+      name: card.name,
+      visualKey: card.visualKey,
+      tier: null,
+    })),
+    ...model.collectibles.map((card) => ({
       key: card.code,
       name: card.name,
       visualKey: card.visualKey,

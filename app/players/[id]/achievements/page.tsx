@@ -10,6 +10,7 @@ import {
   buildAchievementDisplayModel,
   TIER_LABELS,
   type AchievementProgressRow,
+  type CollectibleAchievementCard,
   type LegendaryAchievementCard,
   type TieredAchievementCard,
 } from "@/lib/achievement-display";
@@ -31,6 +32,7 @@ export default function PlayerAchievementsPage() {
   const [detail, setDetail] = useState<
     { kind: "family"; card: TieredAchievementCard }
     | { kind: "legendary"; card: LegendaryAchievementCard }
+    | { kind: "collectible"; card: CollectibleAchievementCard }
     | null
   >(null);
 
@@ -188,6 +190,27 @@ export default function PlayerAchievementsPage() {
                 ))}
               </div>
             </section>
+
+            {model.collectibles.length > 0 ? <section className="mt-8">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-white/45">
+                Коллекционные
+              </h2>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {model.collectibles.map((card) => (
+                  <button type="button" onClick={() => setDetail({ kind: "collectible", card })} key={card.code} className="rounded-3xl border border-[#d6b85f]/30 bg-gradient-to-br from-[#11291c] to-[#0d120f]/95 p-3.5 text-left">
+                    <AchievementVisual
+                      visualKey={card.visualKey}
+                      configs={configs}
+                      className="mx-auto h-28 w-28"
+                      assetVariant="medium"
+                      loading="lazy"
+                    />
+                    <h3 className="mt-2 text-base font-semibold">{card.name}</h3>
+                    <p className="mt-2 text-[11px] font-semibold text-[#d5b867]">Получено</p>
+                  </button>
+                ))}
+              </div>
+            </section> : null}
           </>
         )}
       </div>
@@ -228,8 +251,8 @@ export default function PlayerAchievementsPage() {
                 </>
               ) : (
                 <div className="mt-5 rounded-3xl border border-white/10 bg-black/30 p-5 text-center">
-                  <AchievementVisual visualKey={detail.card.visualKey} configs={configs} locked={detail.card.hidden && !detail.card.earned} dimmed={detail.card.code === "royal_flush" && !detail.card.earned} className="mx-auto h-44 w-44" assetVariant="medium" />
-                  <p className={`mt-3 text-xs font-semibold ${detail.card.earned ? "text-[#d5b867]" : "text-white/35"}`}>{detail.card.earned ? "Получено" : detail.card.code === "royal_flush" ? "Заблокировано" : "Закрыто"}</p>
+                  <AchievementVisual visualKey={detail.card.visualKey} configs={configs} locked={detail.kind === "legendary" && detail.card.hidden && !detail.card.earned} dimmed={detail.kind === "legendary" && detail.card.code === "royal_flush" && !detail.card.earned} className="mx-auto h-44 w-44" assetVariant="medium" />
+                  <p className={`mt-3 text-xs font-semibold ${(detail.kind === "collectible" || detail.card.earned) ? "text-[#d5b867]" : "text-white/35"}`}>{detail.kind === "collectible" || detail.card.earned ? "Получено" : detail.card.code === "royal_flush" ? "Заблокировано" : "Закрыто"}</p>
                   {detail.card.completedAt ? <p className="mt-1 text-xs text-white/40">Получено {new Date(detail.card.completedAt).toLocaleDateString("ru-RU")}</p> : null}
                 </div>
               )}

@@ -56,4 +56,16 @@ try {
   await sql`INSERT INTO advent_2026_claims (player_id,day,reward_snapshot,reward_granted,memorial_award_granted,redemption_code,status,estimated_cost,opened_at)
     VALUES (${adminId},30,${sql.json({ day: 30, title: "Чай клуба · synthetic", description: gift.description, imageUrl: "", contentType: "free_tea", giftType: "free_tea", giftId: gift.id, redemptionCode: "RR26-LOCAL804", validUntil: "2027-01-29T09:00:00.000Z", granted: true })},true,false,'RR26-LOCAL804','available',80,'2026-12-30 12:00:00+03')
     ON CONFLICT (player_id,day) DO UPDATE SET reward_snapshot=EXCLUDED.reward_snapshot,reward_granted=true,memorial_award_granted=false,redemption_code=EXCLUDED.redemption_code,status='available',estimated_cost=80,opened_at=EXCLUDED.opened_at`;
+  await sql`INSERT INTO player_achievements (player_id,achievement_code,current_value,completed_at)
+    VALUES (${adminId},'reraise_2026',1,'2026-12-28 12:00:00+00')
+    ON CONFLICT (player_id,achievement_code) DO UPDATE SET current_value=1,completed_at=EXCLUDED.completed_at,updated_at=now()`;
+  await sql`INSERT INTO player_featured_achievements (player_id,achievement_keys)
+    VALUES (${adminId},'["reraise_2026"]'::jsonb)
+    ON CONFLICT (player_id) DO UPDATE SET achievement_keys=EXCLUDED.achievement_keys,updated_at=now()`;
+  await sql`INSERT INTO advent_2026_claims (player_id,day,reward_snapshot,reward_granted,redemption_code,status,estimated_cost,opened_at)
+    VALUES (${adminId},28,${sql.json({ day: 28, title: "Синтетический кофе", description: "Synthetic unredeemed claim before the annual medal replacement.", contentType: "free_coffee", giftType: "free_coffee", giftId: "preview-coffee", granted: true })},true,'RR28-PREVIEW804','available',200,'2026-12-28 12:00:00+03')
+    ON CONFLICT (player_id,day) DO UPDATE SET reward_snapshot=EXCLUDED.reward_snapshot,reward_granted=true,redemption_code=EXCLUDED.redemption_code,status='available',used_at=null,used_by=null,estimated_cost=200,opened_at=EXCLUDED.opened_at`;
+  await sql`INSERT INTO advent_2026_claims (player_id,day,reward_snapshot,reward_granted,redemption_code,status,estimated_cost,used_at,used_by,opened_at)
+    VALUES ('00000000-0000-4000-8000-000000000801',28,${sql.json({ day: 28, title: "Синтетический чай", description: "Synthetic used gift must be preserved.", contentType: "free_tea", giftType: "free_tea", giftId: "preview-tea", granted: true })},true,'RR28-USED801','used',100,'2026-12-28 16:00:00+03',${adminId},'2026-12-28 12:00:00+03')
+    ON CONFLICT (player_id,day) DO UPDATE SET reward_snapshot=EXCLUDED.reward_snapshot,reward_granted=true,redemption_code=EXCLUDED.redemption_code,status='used',used_at=EXCLUDED.used_at,used_by=EXCLUDED.used_by,estimated_cost=100,opened_at=EXCLUDED.opened_at`;
 } finally { await sql.end(); }
