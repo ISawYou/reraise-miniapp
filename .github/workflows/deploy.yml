@@ -8,6 +8,11 @@ on:
       - '.github/workflows/deploy.yml'
       - '.github/workflows/production-diagnostics.yml'
       - 'scripts/production-diagnostics-readonly.sh'
+      - '.github/workflows/awards-2026-readonly.yml'
+      - '.github/workflows/awards-2026-verification.yml'
+      - 'scripts/awards-2026-readonly.sql'
+      - 'scripts/awards-2026-format.mjs'
+      - 'tests/awards-2026/**'
   pull_request:
     branches: [main, feat/advent-stack-bonus-schema]
   workflow_dispatch: {}
@@ -212,3 +217,4 @@ jobs:
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             bash -s -- "${{ github.sha }}" "${{ env.IMAGE }}" \
               "${{ github.run_id }}.${{ github.run_attempt }}" "$CHECKSUM" "$PAIR_HELPER" "$PAIR_HELPER_CHECKSUM" < scripts/deploy-production.sh
+

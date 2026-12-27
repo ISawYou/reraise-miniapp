@@ -1,0 +1,51 @@
+name: Awards 2026 read-only SQL verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/awards-2026-readonly.yml'
+      - '.github/workflows/awards-2026-verification.yml'
+      - '.github/workflows/deploy.yml'
+      - 'scripts/awards-2026-readonly.sql'
+      - 'scripts/awards-2026-format.mjs'
+      - 'tests/awards-2026/**'
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: awards_test
+          POSTGRES_USER: awards_test
+          POSTGRES_PASSWORD: disposable-awards-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U awards_test -d awards_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: awards_test
+      PGPASSWORD: disposable-awards-password
+      PGDATABASE: awards_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Verify fixed report SQL and workflow safety
+        run: node tests/awards-2026/verify.mjs
