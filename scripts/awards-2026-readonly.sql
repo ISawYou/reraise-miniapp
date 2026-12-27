@@ -178,11 +178,17 @@ format_stats AS (
   FROM attendance_by_tournament GROUP BY tournament_type
 ),
 monthly_stats AS (
-  SELECT to_char(start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS month,
-    count(*)::int AS tournaments,
-    sum(attendance)::int AS participations,
-    round(avg(attendance)::numeric, 2) AS average_attendance
-  FROM attendance_by_tournament GROUP BY 1 ORDER BY 1
+  SELECT to_char(months.month_start AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS month,
+    count(a.id)::int AS tournaments,
+    coalesce(sum(a.attendance), 0)::int AS participations,
+    round(avg(a.attendance)::numeric, 2) AS average_attendance
+  FROM (
+    SELECT generate_series(p.year_start, p.year_end - interval '1 month', interval '1 month') AS month_start
+    FROM params p
+  ) months
+  LEFT JOIN attendance_by_tournament a
+    ON date_trunc('month', a.start_at AT TIME ZONE 'Europe/Moscow') = date_trunc('month', months.month_start AT TIME ZONE 'Europe/Moscow')
+  GROUP BY months.month_start ORDER BY months.month_start
 ),
 standard_ko_total AS (
   SELECT coalesce(sum(greatest(knockouts, 0)), 0)::int AS count
