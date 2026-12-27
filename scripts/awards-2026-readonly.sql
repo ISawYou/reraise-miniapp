@@ -183,8 +183,11 @@ monthly_stats AS (
     coalesce(sum(a.attendance), 0)::int AS participations,
     round(avg(a.attendance)::numeric, 2) AS average_attendance
   FROM (
-    SELECT generate_series(p.year_start, p.year_end - interval '1 month', interval '1 month') AS month_start
-    FROM params p
+    SELECT (
+      date_trunc('year', p.year_start AT TIME ZONE 'Europe/Moscow')
+        + make_interval(months => month_number)
+    ) AT TIME ZONE 'Europe/Moscow' AS month_start
+    FROM params p CROSS JOIN generate_series(0, 11) AS calendar(month_number)
   ) months
   LEFT JOIN attendance_by_tournament a
     ON date_trunc('month', a.start_at AT TIME ZONE 'Europe/Moscow') = date_trunc('month', months.month_start AT TIME ZONE 'Europe/Moscow')
