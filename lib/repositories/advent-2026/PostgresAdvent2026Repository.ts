@@ -1,10 +1,10 @@
 import "server-only";
 
 import { randomInt, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { advent2026AdminAudit, advent2026Claims, appSettings, players, registrations, results, tournamentAttendance, tournamentLateRegistration, tournamentRebuyState, tournaments } from "@/lib/db/schema";
-import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, validateAdvent2026Config, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
+import { ADVENT_2026_SETTING_KEY, DEFAULT_ADVENT_2026_CONFIG, RERAISE_2026_COLLECTIBLE_CODE, RERAISE_2026_COLLECTIBLE_DAY, isAdventTournamentGiftCompatible, isAdventTournamentGiftType, validateAdvent2026Config, withReraise2026CollectibleDay, type Advent2026Config, type Advent2026DayNumber, type Advent2026Gift } from "@/config/advent-2026";
 import { ADVENT_2026_CAMPAIGN_PRESET } from "@/config/advent-2026-preset";
 import { ADVENT_2026_CLAIM_END_UTC, advent2026CalendarYearBoundsUtc, advent2026DoorStartUtc } from "@/lib/advent-2026-time";
 import { resolveAdventDayTournamentBindings, resolveAdventGiftTournament, withOwnerApprovedAdventTerms, type AdventScheduledTournament } from "@/features/advent-2026-tournament-binding";
@@ -18,7 +18,23 @@ function renderTournamentStartAt(value: Date): string {
 }
 
 function safeConfig(value: unknown): Advent2026Config {
-  return validateAdvent2026Config(value) ?? DEFAULT_ADVENT_2026_CONFIG;
+  return withReraise2026CollectibleDay(validateAdvent2026Config(value) ?? DEFAULT_ADVENT_2026_CONFIG);
+}
+
+const DECEMBER_28_START_UTC = new Date("2026-12-27T21:00:00.000Z");
+const DECEMBER_29_START_UTC = new Date("2026-12-28T21:00:00.000Z");
+
+function annualCollectibleSnapshot(playerId: string) {
+  return {
+    day: 28,
+    title: RERAISE_2026_COLLECTIBLE_DAY.title,
+    description: RERAISE_2026_COLLECTIBLE_DAY.description,
+    imageUrl: RERAISE_2026_COLLECTIBLE_DAY.imageUrl,
+    contentType: "annual_collectible",
+    itemCode: RERAISE_2026_COLLECTIBLE_CODE,
+    targetUrl: `/players/${playerId}`,
+    granted: true,
+  };
 }
 
 type ClaimRow = {
@@ -149,7 +165,7 @@ export class PostgresAdvent2026Repository {
 
   async getConfig(): Promise<Advent2026Config> {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).limit(1);
-    const config = row ? safeConfig(row.value) : DEFAULT_ADVENT_2026_CONFIG;
+    const config = row ? safeConfig(row.value) : safeConfig(DEFAULT_ADVENT_2026_CONFIG);
     if (config.tournamentBindingVersion !== 1) return config;
     const now = new Date();
     const targets = await db.select({ id: tournaments.id, title: tournaments.title, startAt: tournaments.startAt, status: tournaments.status, kind: tournaments.kind, tournamentType: tournaments.tournamentType, startingStack: tournaments.startingStack, maxReEntries: tournaments.maxReEntries, reentryFeeRub: tournaments.reentryFeeRub, isFinal: tournaments.isFinal })
@@ -162,8 +178,9 @@ export class PostgresAdvent2026Repository {
       await tx.insert(appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: DEFAULT_ADVENT_2026_CONFIG }).onConflictDoNothing({ target: appSettings.key });
       const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).for("update");
       const before = safeConfig(row?.value);
-      await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
-      await tx.insert(advent2026AdminAudit).values({ actorId, action, beforeState: before, afterState: next });
+      const saved = withReraise2026CollectibleDay(next);
+      await tx.update(appSettings).set({ value: saved, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
+      await tx.insert(advent2026AdminAudit).values({ actorId, action, beforeState: before, afterState: saved });
     }, { isolationLevel: "read committed" });
   }
 
@@ -195,9 +212,10 @@ export class PostgresAdvent2026Repository {
           return resolveAdventDayTournamentBindings(preserved, targets, new Date(), true);
         }),
       };
-      await tx.update(appSettings).set({ value: next, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
-      await tx.insert(advent2026AdminAudit).values({ actorId, action: "apply_campaign_preset", beforeState: before, afterState: next });
-      return next;
+      const saved = withReraise2026CollectibleDay(next);
+      await tx.update(appSettings).set({ value: saved, updatedAt: new Date() }).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY));
+      await tx.insert(advent2026AdminAudit).values({ actorId, action: "apply_campaign_preset", beforeState: before, afterState: saved });
+      return saved;
     }, { isolationLevel: "read committed" });
   }
 
@@ -230,6 +248,85 @@ export class PostgresAdvent2026Repository {
     const claims = await db.select({ id: advent2026Claims.id, playerId: advent2026Claims.playerId, day: advent2026Claims.day, rewardSnapshot: advent2026Claims.rewardSnapshot, rewardGranted: advent2026Claims.rewardGranted, status: advent2026Claims.status, expiredAt: advent2026Claims.expiredAt, redemptionCode: advent2026Claims.redemptionCode, usedAt: advent2026Claims.usedAt, openedAt: advent2026Claims.openedAt })
       .from(advent2026Claims).where(eq(advent2026Claims.playerId, playerId)).orderBy(advent2026Claims.day);
     return this.decorateClaimAvailability(claims, now);
+  }
+
+  /** Aggregated dry-run for the exact Moscow-local 28 December claim set. */
+  async previewDecember28AnnualCollectibleReplacement() {
+    const rows = await db.select({
+      status: advent2026Claims.status,
+      usedAt: advent2026Claims.usedAt,
+      redemptionCode: advent2026Claims.redemptionCode,
+      count: sql<number>`count(*)::int`,
+    }).from(advent2026Claims).where(and(
+      eq(advent2026Claims.day, 28),
+      gte(advent2026Claims.openedAt, DECEMBER_28_START_UTC),
+      lt(advent2026Claims.openedAt, DECEMBER_29_START_UTC),
+    )).groupBy(advent2026Claims.status, advent2026Claims.usedAt, advent2026Claims.redemptionCode);
+    const counts = { total: 0, replaceable: 0, preservedUsed: 0, other: 0 };
+    for (const row of rows) {
+      counts.total += row.count;
+      if ((row.status === "available" || row.status === "expired") && row.usedAt === null && row.redemptionCode !== null) counts.replaceable += row.count;
+      else if (row.status === "used" || row.usedAt !== null) counts.preservedUsed += row.count;
+      else counts.other += row.count;
+    }
+    return counts;
+  }
+
+  /**
+   * Atomically revoke only unconsumed day-28 codes and preserve their exact
+   * original draw in the existing append-only admin audit. Opening shares
+   * the app_settings row lock; redemption shares each claim's row lock.
+   */
+  async replaceDecember28ClaimsWithAnnualCollectible(actorId: string, expectedCount: number, now = new Date()) {
+    if (!Number.isInteger(expectedCount) || expectedCount < 0) throw new RangeError("Некорректное ожидаемое количество замен");
+    return db.transaction(async (tx) => {
+      await tx.insert(appSettings).values({ key: ADVENT_2026_SETTING_KEY, value: DEFAULT_ADVENT_2026_CONFIG }).onConflictDoNothing({ target: appSettings.key });
+      await tx.select({ key: appSettings.key }).from(appSettings).where(eq(appSettings.key, ADVENT_2026_SETTING_KEY)).for("update").limit(1);
+      const claims = await tx.select().from(advent2026Claims).where(and(
+        eq(advent2026Claims.day, 28),
+        gte(advent2026Claims.openedAt, DECEMBER_28_START_UTC),
+        lt(advent2026Claims.openedAt, DECEMBER_29_START_UTC),
+        inArray(advent2026Claims.status, ["available", "expired"]),
+        isNull(advent2026Claims.usedAt),
+        isNotNull(advent2026Claims.redemptionCode),
+      )).for("update");
+      if (claims.length !== expectedCount) {
+        throw new Advent2026UnavailableError(`Количество неиспользованных подарков изменилось: ожидалось ${expectedCount}, найдено ${claims.length}. Обновите сводку и повторите.`);
+      }
+      const [usedRow] = await tx.select({ count: sql<number>`count(*)::int` }).from(advent2026Claims).where(and(
+        eq(advent2026Claims.day, 28),
+        gte(advent2026Claims.openedAt, DECEMBER_28_START_UTC),
+        lt(advent2026Claims.openedAt, DECEMBER_29_START_UTC),
+        eq(advent2026Claims.status, "used"),
+        isNotNull(advent2026Claims.usedAt),
+      ));
+
+      let replaced = 0;
+      for (const claim of claims) {
+        const nextSnapshot = annualCollectibleSnapshot(claim.playerId);
+        const [updated] = await tx.update(advent2026Claims).set({
+          status: "expired",
+          expiredAt: now,
+          redemptionCode: null,
+          estimatedCost: 0,
+          rewardSnapshot: nextSnapshot,
+        }).where(and(
+          eq(advent2026Claims.id, claim.id),
+          inArray(advent2026Claims.status, ["available", "expired"]),
+          isNull(advent2026Claims.usedAt),
+          isNotNull(advent2026Claims.redemptionCode),
+        )).returning({ id: advent2026Claims.id });
+        if (!updated) continue;
+        await tx.insert(advent2026AdminAudit).values({
+          actorId,
+          action: "replace_december_28_claim_with_reraise_2026_collectible",
+          beforeState: { claimId: claim.id, day: 28, status: claim.status, rewardSnapshot: claim.rewardSnapshot, redemptionCode: claim.redemptionCode, estimatedCost: claim.estimatedCost },
+          afterState: { claimId: claim.id, day: 28, status: "expired", rewardSnapshot: nextSnapshot, reason: "owner-approved-annual-collectible-replacement" },
+        });
+        replaced += 1;
+      }
+      return { replaced, preservedUsed: usedRow?.count ?? 0 };
+    }, { isolationLevel: "read committed" });
   }
 
   async hasValidFinalizedTournament2026(playerId: string): Promise<boolean> {
@@ -303,6 +400,7 @@ export class PostgresAdvent2026Repository {
 
       const [existing] = await tx.select().from(advent2026Claims).where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, day))).limit(1);
       if (existing) {
+        if (day === 28) return existing;
         if (day !== 30 || existing.memorialAwardGranted) return existing;
         const bounds = advent2026CalendarYearBoundsUtc();
         const [eligible] = await tx.select({ id: results.id }).from(results).innerJoin(tournaments, eq(results.tournamentId, tournaments.id)).innerJoin(players, eq(results.playerId, players.id))
@@ -321,6 +419,22 @@ export class PostgresAdvent2026Repository {
         if (inserted) return inserted;
         const [raced] = await tx.select().from(advent2026Claims).where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, day))).limit(1);
         if (!raced) throw new Error("Advent claim disappeared after conflict");
+        return raced;
+      }
+
+      if (day === 28) {
+        const [inserted] = await tx.insert(advent2026Claims).values({
+          playerId,
+          day,
+          rewardSnapshot: annualCollectibleSnapshot(playerId),
+          rewardGranted: true,
+          status: "used",
+          estimatedCost: 0,
+          openedAt: now,
+        }).onConflictDoNothing().returning();
+        if (inserted) return inserted;
+        const [raced] = await tx.select().from(advent2026Claims).where(and(eq(advent2026Claims.playerId, playerId), eq(advent2026Claims.day, day))).limit(1);
+        if (!raced) throw new Error("Annual collectible receipt disappeared after conflict");
         return raced;
       }
 
@@ -457,6 +571,9 @@ export class PostgresAdvent2026Repository {
       if (!claim) throw new Advent2026UnavailableError("Подарок не найден");
       if (claim.status === "used") throw new Advent2026UnavailableError("Подарок уже был использован");
       const snapshot = claim.rewardSnapshot as Record<string, unknown>;
+      if (claim.day === 28 && snapshot.itemCode !== RERAISE_2026_COLLECTIBLE_CODE) {
+        throw new Advent2026UnavailableError("Подарки двери 28 декабря заменены памятной медалью РЕРЕЙЗ 2026");
+      }
       const giftType = typeof snapshot.giftType === "string" ? snapshot.giftType as Advent2026Gift["type"] : null;
       if (giftType && isAdventTournamentGiftType(giftType)) {
         const boundTournamentId = typeof snapshot.tournamentId === "string" ? snapshot.tournamentId : typeof snapshot.eventCode === "string" ? snapshot.eventCode : "";

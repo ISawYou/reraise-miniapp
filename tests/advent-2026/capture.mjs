@@ -12,15 +12,16 @@ const out = process.env.SCREENSHOT_DIR || "artifacts/advent-2026";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const errors = [];
-for (const width of [360, 390, 430, 1440]) {
+for (const width of [320, 360, 390, 430, 1440]) {
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
-  for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"]]) {
+  for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"], ["achievements", "/players/00000000-0000-4000-8000-000000000804/achievements"]]) {
     await context.addCookies([sessionCookie(name === "home" ? firstEntryPlayerId : adminId)]);
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
     else if (name === "home") await page.getByRole("dialog", { name: "Твой новогодний календарь уже здесь" }).waitFor({ timeout: 45000 });
+    else if (name === "achievements") await page.getByRole("heading", { name: "Достижения" }).waitFor({ timeout: 45000 });
     else await page.getByRole("heading", { name: name === "calendar" ? "Адвент клуба" : name === "issue" ? "Выдача подарков" : "Адвент РЕРЕЙЗ · 2026" }).waitFor({ timeout: 45000 });
     if (name === "profile") await page.getByTestId("profile-memorial-awards").waitFor({ timeout: 45000 });
     const metrics = await page.evaluate(() => ({
@@ -94,6 +95,19 @@ for (const width of [360, 390, 430, 1440]) {
       } else {
         errors.push(`No available or previously opened Advent door is visible at ${width}px: ${JSON.stringify(state.doors)}`);
       }
+      if (width === 390) {
+        await page.getByRole("button", { name: /^Дверь 28 декабря:/ }).click();
+        await page.getByRole("heading", { name: "РЕРЕЙЗ 2026" }).waitFor({ timeout: 15000 });
+        await page.screenshot({ path: `${out}/day-28-annual-collectible-390.png`, fullPage: false, animations: "disabled" });
+        await page.getByRole("button", { name: "Закрыть подарок" }).click();
+      }
+    }
+    if (name === "achievements") {
+      await page.getByRole("heading", { name: "Коллекционные" }).waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: "РЕРЕЙЗ 2026" }).click();
+      await page.getByRole("heading", { name: "РЕРЕЙЗ 2026" }).last().waitFor({ timeout: 15000 });
+      await page.screenshot({ path: `${out}/achievement-collection-${width}.png`, fullPage: false, animations: "disabled" });
+      await page.getByRole("button", { name: "Закрыть" }).click();
     }
     await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true, animations: "disabled" });
     console.log(`${name} ${width}px: ${metrics.scrollWidth}/${width}px`);

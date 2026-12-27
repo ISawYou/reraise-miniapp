@@ -16,6 +16,7 @@ type AuditRow = { action: string; actorId: string; createdAt: string; afterState
 type OpenCount = { day: number; count: number };
 type CostRow = { day: number; status: string; giftType: string; count: number; estimatedCost: number };
 type GiftCount = { issued: number; used: number; available: number };
+type AnnualCollectibleReplacementPreview = { total: number; replaceable: number; preservedUsed: number; other: number };
 const giftLabels: Record<Advent2026GiftType, string> = { free_tea: "Бесплатный чай", free_coffee: "Бесплатный кофе", free_soft_drink: "Безалкогольный напиток", bar_discount_10: "Скидка 10% на бар", bar_discount_20: "Скидка 20% на бар", bar_discount_30: "Скидка 30% на бар", free_entry: "Бесплатный первоначальный вход", free_reentry: "Бесплатный re-entry", free_addon: "Бесплатный add-on", stack_5000: "+5 000 фишек к стеку", stack_10000: "+10 000 фишек к стеку", digital_surprise: "Цифровой праздничный сюрприз" };
 
 async function adminRequest(method = "GET", body?: unknown) {
@@ -41,6 +42,7 @@ export default function AdminAdvent2026Page() {
   const [opensByDay, setOpensByDay] = useState<OpenCount[]>([]);
   const [costs, setCosts] = useState<CostRow[]>([]);
   const [giftCounts, setGiftCounts] = useState<Record<string, GiftCount>>({});
+  const [annualReplacement, setAnnualReplacement] = useState<AnnualCollectibleReplacementPreview>({ total: 0, replaceable: 0, preservedUsed: 0, other: 0 });
   const [eligibleTournaments, setEligibleTournaments] = useState<AdventScheduledTournament[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -62,6 +64,7 @@ export default function AdminAdvent2026Page() {
       setOpensByDay(data.opensByDay ?? []);
       setCosts(data.costs ?? []);
       setGiftCounts(data.giftCounts ?? {});
+      setAnnualReplacement(data.annualCollectibleReplacement ?? { total: 0, replaceable: 0, preservedUsed: 0, other: 0 });
       setEligibleTournaments(data.eligibleTournaments ?? []);
       setLoaded(true);
     } catch (reason) {
@@ -149,6 +152,26 @@ export default function AdminAdvent2026Page() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось обновить привязки турниров"); }
     finally { setSaving(false); }
   };
+  const replaceDecember28Claims = async () => {
+    if (!loaded || saving || annualReplacement.replaceable < 1) return;
+    const expectedCount = annualReplacement.replaceable;
+    if (!window.confirm(`Заменить ${expectedCount} неиспользованных подарка двери 28 декабря на медаль «РЕРЕЙЗ 2026»? Их коды будут отключены, исходные розыгрыши останутся в аудите. Уже использованные подарки (${annualReplacement.preservedUsed}) сохраняются.`)) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const data = await adminRequest("PUT", { action: "replace_december_28_collectible_claims", expectedCount });
+      setAnnualReplacement(data.annualCollectibleReplacement ?? { total: 0, replaceable: 0, preservedUsed: 0, other: 0 });
+      setNotice(`Заменено подарков: ${data.replacement?.replaced ?? 0}. Сохранено уже использованных: ${data.replacement?.preservedUsed ?? 0}.`);
+      const overview = await adminRequest();
+      setClaims(overview.claims ?? []);
+      setAudit(overview.audit ?? []);
+      setOpensByDay(overview.opensByDay ?? []);
+      setCosts(overview.costs ?? []);
+      setGiftCounts(overview.giftCounts ?? {});
+      setEligibleTournaments(overview.eligibleTournaments ?? []);
+      setAnnualReplacement(overview.annualCollectibleReplacement ?? { total: 0, replaceable: 0, preservedUsed: 0, other: 0 });
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось заменить подарки 28 декабря"); }
+    finally { setSaving(false); }
+  };
 
   if (loading) return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><p>Загружаем настройки адвента…</p></main>;
   if (!player || player.role !== "admin") return <main className="min-h-screen bg-[#080b09] px-4 pt-12 text-white"><div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/5 p-5"><h1 className="text-xl font-semibold">Нет доступа</h1><p className="mt-2 text-sm text-white/65">{error || "Управление календарём доступно администратору клуба."}</p><button className="mt-4 underline" onClick={() => void load()}>Повторить</button></div></main>;
@@ -174,6 +197,17 @@ export default function AdminAdvent2026Page() {
           <button disabled={!loaded || saving || !config.days.some((day) => !day.published && day.title.trim() && (day.day === 22 || day.gifts.some((gift) => gift.active && gift.weight > 0)))} onClick={() => void save("publish_ready_days")} className="rounded-xl border border-[#d6bc70]/35 px-4 py-2 text-sm text-[#e1cc84] disabled:opacity-40">Опубликовать подготовленные дни по расписанию</button>
         </div>
       </section>
+
+      {annualReplacement.total > 0 ? <section className="mt-4 rounded-2xl border border-[#d6bc70]/25 bg-[#d6bc70]/[.05] p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Дверь 28 декабря · РЕРЕЙЗ 2026</h2>
+            <p className="mt-1 text-sm text-white/60">Всего открыто: {annualReplacement.total} · ожидают замены: {annualReplacement.replaceable} · использованы и сохраняются: {annualReplacement.preservedUsed}</p>
+            <p className="mt-1 text-xs text-white/45">Замена отключает только неиспользованные коды за московские сутки 28 декабря и сохраняет исходный розыгрыш в журнале аудита.</p>
+          </div>
+          {annualReplacement.replaceable > 0 ? <button type="button" disabled={!loaded || saving} onClick={() => void replaceDecember28Claims()} className="min-h-11 rounded-xl bg-[#d8bd70] px-4 py-2 text-sm font-semibold text-[#11170f] disabled:opacity-40">Заменить неиспользованные подарки</button> : <span className="rounded-full border border-emerald-300/25 px-3 py-1 text-xs text-emerald-200">Сверка завершена</span>}
+        </div>
+      </section> : null}
 
       <section className="mt-4 rounded-2xl border border-[#d6bc70]/30 bg-[radial-gradient(ellipse_at_top_right,rgba(207,185,105,.12),transparent_55%),linear-gradient(115deg,#10251a,#08130d)] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

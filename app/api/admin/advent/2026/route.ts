@@ -6,8 +6,12 @@ import { parseAdvent2026Config } from "@/features/advent-2026";
 export async function GET() {
   try {
     await assertServerActorRole(["admin"]);
-    const [config, overview] = await Promise.all([advent2026Repository.getConfig(), advent2026Repository.getAdminOverview()]);
-    return NextResponse.json({ config, ...overview }, { headers: { "Cache-Control": "no-store" } });
+    const [config, overview, annualCollectibleReplacement] = await Promise.all([
+      advent2026Repository.getConfig(),
+      advent2026Repository.getAdminOverview(),
+      advent2026Repository.previewDecember28AnnualCollectibleReplacement(),
+    ]);
+    return NextResponse.json({ config, ...overview, annualCollectibleReplacement }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof UnauthorizedActionError) return NextResponse.json({ error: "Необходимо войти в систему" }, { status: 401 });
     if (error instanceof ForbiddenActionError) return NextResponse.json({ error: "Недостаточно прав" }, { status: 403 });
@@ -18,7 +22,7 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const actor = await assertServerActorRole(["admin"]);
-    const body = await request.json() as { config?: unknown; action?: unknown };
+    const body = await request.json() as { config?: unknown; action?: unknown; expectedCount?: unknown };
     if (body.action === "apply_preset") {
       const config = await advent2026Repository.applyPreset(actor.id);
       return NextResponse.json({ config }, { headers: { "Cache-Control": "no-store" } });
@@ -26,6 +30,14 @@ export async function PUT(request: NextRequest) {
     if (body.action === "refresh_tournament_bindings") {
       const config = await advent2026Repository.refreshTournamentBindings(actor.id);
       return NextResponse.json({ config }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (body.action === "replace_december_28_collectible_claims") {
+      if (!Number.isInteger(body.expectedCount) || (body.expectedCount as number) < 0) {
+        return NextResponse.json({ error: "Обновите сводку неиспользованных подарков и повторите" }, { status: 400 });
+      }
+      const replacement = await advent2026Repository.replaceDecember28ClaimsWithAnnualCollectible(actor.id, body.expectedCount as number);
+      const annualCollectibleReplacement = await advent2026Repository.previewDecember28AnnualCollectibleReplacement();
+      return NextResponse.json({ replacement, annualCollectibleReplacement }, { headers: { "Cache-Control": "no-store" } });
     }
     const action = body.action === "enable" || body.action === "disable" || body.action === "publish_ready_days" ? body.action : "save_campaign";
     const submittedConfig = parseAdvent2026Config(body.config);

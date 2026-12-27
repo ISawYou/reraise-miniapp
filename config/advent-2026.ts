@@ -38,6 +38,29 @@ export type Advent2026Day = {
   dailyBudget: number | null;
 };
 
+export const RERAISE_2026_COLLECTIBLE_CODE = "reraise_2026" as const;
+export const RERAISE_2026_COLLECTIBLE_DAY = {
+  day: 28,
+  published: true,
+  title: "РЕРЕЙЗ 2026",
+  description: "Этот год мы провели вместе. Памятная медаль уже в твоём профиле.",
+  imageUrl: "/achievement-assets/reraise-2026.svg",
+  contentType: "memorial_trophy",
+  targetUrl: "",
+  itemCode: RERAISE_2026_COLLECTIBLE_CODE,
+  message: "Этот год мы провели вместе. Памятная медаль уже в твоём профиле.",
+  gifts: [],
+  dailyBudget: null,
+} as const satisfies Advent2026Day;
+
+/** Enforce the one-time 28 December collectible while retaining every other door. */
+export function withReraise2026CollectibleDay(config: Advent2026Config): Advent2026Config {
+  return {
+    ...config,
+    days: config.days.map((day) => day.day === 28 ? { ...RERAISE_2026_COLLECTIBLE_DAY } : day),
+  };
+}
+
 /** v2 removes inventory/budget caps and requires a real-gift pool for every door. */
 export type Advent2026Config = { enabled: boolean; distributionVersion?: 2; tournamentBindingVersion?: 1; days: Advent2026Day[] };
 
@@ -144,7 +167,8 @@ export function validateAdvent2026Config(value: unknown): Advent2026Config | nul
     if (expected !== 22 && contentType !== "message" && contentType !== "memorial_trophy") return null;
     if (expected === 30 && raw.distributionVersion === 2 && contentType !== "message") return null;
     if (item.published && expected === 22 && !String(item.title).trim()) return null;
-    if (item.published && expected !== 22 && gifts.filter((gift) => gift.active && gift.weight > 0 && !isAdventTournamentGiftType(gift.type) && gift.type !== "digital_surprise").length === 0) return null;
+    const annualCollectibleDay = expected === 28 && item.itemCode === RERAISE_2026_COLLECTIBLE_CODE && contentType === "memorial_trophy";
+    if (item.published && expected !== 22 && !annualCollectibleDay && gifts.filter((gift) => gift.active && gift.weight > 0 && !isAdventTournamentGiftType(gift.type) && gift.type !== "digital_surprise").length === 0) return null;
     days.push({ day: expected, published: item.published, title: item.title as string, description: item.description as string, imageUrl, contentType: contentType as Advent2026Day["contentType"], targetUrl, itemCode: item.itemCode as string, message: item.message as string, gifts, dailyBudget: item.dailyBudget as number | null });
   }
   return { enabled: raw.enabled, ...(raw.distributionVersion === 2 ? { distributionVersion: 2 as const } : {}), ...(raw.tournamentBindingVersion === 1 ? { tournamentBindingVersion: 1 as const } : {}), days };

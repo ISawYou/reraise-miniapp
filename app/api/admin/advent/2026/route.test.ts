@@ -2,19 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenActionError } from "@/lib/admin-auth";
 import { DEFAULT_ADVENT_2026_CONFIG, type Advent2026Config } from "@/config/advent-2026";
 
-const h = vi.hoisted(() => ({ actor: vi.fn(), config: vi.fn(), overview: vi.fn(), save: vi.fn(), applyPreset: vi.fn(), refreshBindings: vi.fn() }));
+const h = vi.hoisted(() => ({ actor: vi.fn(), config: vi.fn(), overview: vi.fn(), previewReplacement: vi.fn(), replaceClaims: vi.fn(), save: vi.fn(), applyPreset: vi.fn(), refreshBindings: vi.fn() }));
 vi.mock("@/lib/admin-auth", async () => {
   const actual = await vi.importActual<typeof import("@/lib/admin-auth")>("@/lib/admin-auth");
   return { ...actual, assertServerActorRole: h.actor };
 });
-vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getAdminOverview: h.overview, saveConfig: h.save, applyPreset: h.applyPreset, refreshTournamentBindings: h.refreshBindings } }));
+vi.mock("@/lib/repositories/advent-2026/PostgresAdvent2026Repository", () => ({ advent2026Repository: { getConfig: h.config, getAdminOverview: h.overview, previewDecember28AnnualCollectibleReplacement: h.previewReplacement, replaceDecember28ClaimsWithAnnualCollectible: h.replaceClaims, saveConfig: h.save, applyPreset: h.applyPreset, refreshTournamentBindings: h.refreshBindings } }));
 const { GET, PUT } = await import("./route");
 const request = (body: unknown) => new Request("https://example.test/api/admin/advent/2026", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("admin Advent 2026 controls", () => {
   beforeEach(() => {
     h.actor.mockReset().mockResolvedValue({ id: "admin-1", role: "admin" });
-    h.config.mockReset(); h.overview.mockReset().mockResolvedValue({ claims: [], audit: [], opensByDay: [] }); h.save.mockReset(); h.applyPreset.mockReset(); h.refreshBindings.mockReset();
+    h.config.mockReset(); h.overview.mockReset().mockResolvedValue({ claims: [], audit: [], opensByDay: [] }); h.previewReplacement.mockReset().mockResolvedValue({ total: 0, replaceable: 0, preservedUsed: 0, other: 0 }); h.replaceClaims.mockReset(); h.save.mockReset(); h.applyPreset.mockReset(); h.refreshBindings.mockReset();
   });
   it("requires a global admin and exposes settings, opens, and audit history", async () => {
     h.actor.mockRejectedValueOnce(new ForbiddenActionError());
@@ -22,7 +22,7 @@ describe("admin Advent 2026 controls", () => {
     h.config.mockResolvedValue({ enabled: false, days: [] });
     const response = await GET();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ config: { enabled: false }, claims: [], audit: [], opensByDay: [] });
+    expect(await response.json()).toMatchObject({ config: { enabled: false }, claims: [], audit: [], opensByDay: [], annualCollectibleReplacement: { total: 0, replaceable: 0 } });
     expect(h.actor).toHaveBeenLastCalledWith(["admin"]);
   });
   it("validates all days before writing and stores the actor plus audit action", async () => {
@@ -69,5 +69,18 @@ describe("admin Advent 2026 controls", () => {
     expect(await response.json()).toMatchObject({ config: { enabled: true, distributionVersion: 2, tournamentBindingVersion: 1 } });
     expect(h.applyPreset).not.toHaveBeenCalled();
     expect(h.save).not.toHaveBeenCalled();
+  });
+  it("replaces only the expected number of unused December 28 claims and returns a fresh preview", async () => {
+    h.replaceClaims.mockResolvedValue({ replaced: 3, preservedUsed: 2 });
+    h.previewReplacement.mockResolvedValue({ total: 5, replaceable: 0, preservedUsed: 2, other: 3 });
+    const response = await PUT(request({ action: "replace_december_28_collectible_claims", expectedCount: 3 }) as never);
+    expect(response.status).toBe(200);
+    expect(h.replaceClaims).toHaveBeenCalledWith("admin-1", 3);
+    expect(await response.json()).toMatchObject({ replacement: { replaced: 3, preservedUsed: 2 }, annualCollectibleReplacement: { replaceable: 0, preservedUsed: 2 } });
+  });
+  it("rejects an invalid replacement count without calling the repository", async () => {
+    const response = await PUT(request({ action: "replace_december_28_collectible_claims", expectedCount: -1 }) as never);
+    expect(response.status).toBe(400);
+    expect(h.replaceClaims).not.toHaveBeenCalled();
   });
 });
