@@ -1,0 +1,79 @@
+name: RERAISE Awards 2026 Read-only Report
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Checkout fixed report code from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$VPS_SSH_KEY" ] || { echo "VPS_SSH_KEY is missing." >&2; exit 1; }
+          [ -n "$VPS_SSH_HOST" ] || { echo "VPS_HOST is missing." >&2; exit 1; }
+          if [ -z "$VPS_SSH_PORT" ]; then VPS_SSH_PORT=22; fi
+          [[ "$VPS_SSH_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "VPS_SSH_PORT is invalid." >&2; exit 1; }
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          timeout --signal=TERM --kill-after=2s 15s \
+            ssh-keyscan -p "$VPS_SSH_PORT" -H "$VPS_SSH_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null
+          test -s "$HOME/.ssh/known_hosts" || { echo "VPS host key could not be obtained." >&2; exit 1; }
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Run fixed read-only SQL under the shared VPS lock
+        env:
+          VPS_SSH_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [ -n "$VPS_SSH_USER" ] || { echo "VPS_USER is missing." >&2; exit 1; }
+          if [ -z "$VPS_SSH_PORT" ]; then VPS_SSH_PORT=22; fi
+          [[ "$VPS_SSH_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "VPS_SSH_PORT is invalid." >&2; exit 1; }
+          output="$RUNNER_TEMP/awards-2026-report.json"
+          # Fixed Moscow local-time boundaries; no workflow input or caller SQL.
+          timeout --signal=TERM --kill-after=5s 60s \
+            ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=10 \
+              -o ServerAliveCountMax=3 \
+              "$VPS_SSH_USER@$VPS_SSH_HOST" \
+              "flock -n -x /var/lock/poker-production.lock timeout --signal=TERM --kill-after=3s 30s docker exec -i poker-clock-db psql -X -q -A -t -v ON_ERROR_STOP=1 -v year_start=2026-01-01T00:00:00+03:00 -v year_end=2027-01-01T00:00:00+03:00 -U reraise -d reraise" \
+              < scripts/awards-2026-readonly.sql > "$output"
+          test -s "$output" || { echo "Read-only query returned no report." >&2; exit 1; }
+          node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$output"
+          node scripts/awards-2026-format.mjs "$output" > "$RUNNER_TEMP/awards-2026-report.md"
+          chmod 600 "$output" "$RUNNER_TEMP/awards-2026-report.md"
+
+      - name: Upload restricted-detail report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reraise-awards-2026-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/awards-2026-report.md
+            ${{ runner.temp }}/awards-2026-report.json
+          if-no-files-found: error
+          retention-days: 7
