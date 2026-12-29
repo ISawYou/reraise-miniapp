@@ -82,6 +82,44 @@ try {
   assert.equal(after.status, 0, after.stderr);
   assert.equal(after.stdout.trim(), before.stdout.trim(), "report must not change fixture rows");
 
+  const extended = psql(["-f", path.join(root, "tests/awards-2026/extended-fixture.sql")]);
+  assert.equal(extended.status, 0, `Extended fixture failed: ${extended.stderr}`);
+  const extendedQuery = psql(["-f", sqlFile]);
+  assert.equal(extendedQuery.status, 0, `Extended read-only report query failed: ${extendedQuery.stderr}`);
+  const extendedDocument = JSON.parse(extendedQuery.stdout.trim());
+  assert.equal(extendedDocument.efficiency.eligiblePlayerCount, 6);
+  assert.equal(extendedDocument.efficiency.winRateTop15.length, 6);
+  const winTop = extendedDocument.efficiency.winRateTop15;
+  assert.equal(winTop[0].nickname, "Gafar0112");
+  assert.equal(winTop[0].played, 22);
+  assert.equal(winTop[0].wins, 11);
+  assert.equal(winTop[0].podiums, 19);
+  assert.equal(winTop[0].win_rate, 50);
+  assert.equal(winTop[0].podium_rate, 86.36);
+  const podiumTop = extendedDocument.efficiency.podiumRateTop15;
+  assert.equal(podiumTop[0].nickname, "Gafar0112");
+  assert.equal(podiumTop[0].podium_rate, podiumTop[1].podium_rate, "podium ties use deterministic secondary ordering");
+  const named = Object.fromEntries(extendedDocument.namedPlayerWins.map((x) => [x.requestedNickname, x]));
+  assert.equal(named.Gafar0112.available, true);
+  assert.equal(named.Gafar0112.winningFormats.reduce((sum, x) => sum + x.wins, 0), 11);
+  assert.ok(named.Gafar0112.winningFormats.some((x) => x.format === "qualification_final"));
+  assert.equal(named.LLlAU6A.winningFormats.reduce((sum, x) => sum + x.wins, 0), 6);
+  assert.equal(named["The Black Pearl"].winningFormats.reduce((sum, x) => sum + x.wins, 0), 2);
+  assert.equal(extendedDocument.specialEvents.qualificationFinals.length, 1);
+  assert.equal(extendedDocument.specialEvents.qualificationFinals[0].results.length, 6);
+  assert.equal(extendedDocument.specialEvents.mainEvents.length, 1);
+  assert.equal(extendedDocument.specialEvents.mainEvents[0].title, "RERAISE Main Event");
+  assert.equal(extendedDocument.specialEvents.mainEvents[0].results.length, 6);
+  fs.writeFileSync(reportFile, extendedQuery.stdout.trim() + "\n", { mode: 0o600 });
+  const extendedMarkdown = spawnSync(process.execPath, ["scripts/awards-2026-format.mjs", reportFile], {
+    cwd: root, encoding: "utf8", timeout: 10_000,
+  });
+  assert.equal(extendedMarkdown.status, 0, extendedMarkdown.stderr);
+  assert.match(extendedMarkdown.stdout, /TOP-15 по проценту побед/);
+  assert.match(extendedMarkdown.stdout, /TOP-15 по проценту TOP-3/);
+  assert.match(extendedMarkdown.stdout, /Gafar0112/);
+  assert.match(extendedMarkdown.stdout, /RERAISE Main Event/);
+
   const mutation = psql(["-c", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; UPDATE public.players SET display_name=display_name; ROLLBACK;"]);
   assert.notEqual(mutation.status, 0, "read-only transaction unexpectedly accepted an UPDATE");
   assert.match(mutation.stderr, /read-only transaction/i);
@@ -118,7 +156,7 @@ try {
   assert.match(formatter.stdout, /Король финальных столов/);
   assert.match(formatter.stdout, /не показаны|спорные строки/);
 
-  console.log("Awards 2026 disposable PostgreSQL + workflow safety checks: PASS");
+  console.log("Awards 2026 disposable PostgreSQL + workflow safety + added statistics checks: PASS");
 } finally {
   fs.rmSync(reportFile, { force: true });
 }
