@@ -153,6 +153,115 @@ active_player_metrics AS (
   FROM participant_keys p
   GROUP BY p.player_id, p.display_name, p.role
 ),
+efficiency_players AS (
+  SELECT m.*,
+    round(100.0 * m.wins / nullif(m.played, 0), 2) AS win_rate,
+    round(100.0 * m.podiums / nullif(m.played, 0), 2) AS podium_rate
+  FROM player_metrics m
+  WHERE m.played >= 20
+),
+win_rate_top15 AS (
+  SELECT row_number() OVER (ORDER BY win_rate DESC, wins DESC, played DESC, display_name)::int AS rank,
+    display_name AS nickname, played, wins, podiums, win_rate, podium_rate
+  FROM efficiency_players
+  ORDER BY win_rate DESC, wins DESC, played DESC, display_name
+  LIMIT 15
+),
+podium_rate_top15 AS (
+  SELECT row_number() OVER (ORDER BY podium_rate DESC, podiums DESC, wins DESC, played DESC, display_name)::int AS rank,
+    display_name AS nickname, played, wins, podiums, win_rate, podium_rate
+  FROM efficiency_players
+  ORDER BY podium_rate DESC, podiums DESC, wins DESC, played DESC, display_name
+  LIMIT 15
+),
+requested_players AS (
+  SELECT * FROM (VALUES ('Gafar0112'), ('LLlAU6A'), ('The Black Pearl')) AS target(nickname)
+),
+named_matches AS (
+  SELECT t.nickname AS requested_nickname, cp.player_id::text AS player_id, cp.display_name
+  FROM requested_players t
+  JOIN canonical_players cp ON lower(cp.display_name) = lower(t.nickname)
+),
+named_resolution AS (
+  SELECT t.nickname AS requested_nickname,
+    count(DISTINCT nm.player_id)::int AS matched_accounts,
+    min(nm.player_id) AS player_id,
+    min(nm.display_name) AS nickname,
+    coalesce(bool_or(EXISTS (SELECT 1 FROM duplicate_player_tournaments d WHERE d.player_id::text = nm.player_id)), false) AS has_duplicate_results
+  FROM requested_players t
+  LEFT JOIN named_matches nm ON nm.requested_nickname = t.nickname
+  GROUP BY t.nickname
+),
+named_wins AS (
+  SELECT nm.requested_nickname, nm.player_id, p.tournament_type, p.title, p.start_at
+  FROM named_matches nm
+  JOIN clean_participation p ON p.player_id::text = nm.player_id AND p.place = 1
+  WHERE NOT EXISTS (SELECT 1 FROM duplicate_player_tournaments d WHERE d.player_id::text = nm.player_id)
+),
+named_format_json AS (
+  SELECT requested_nickname, player_id, tournament_type, count(*)::int AS wins,
+    coalesce(jsonb_agg(jsonb_build_object(
+      'title', title, 'dateMoscow', to_char(start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD')
+    ) ORDER BY start_at, title), '[]'::jsonb) AS tournaments
+  FROM named_wins
+  GROUP BY requested_nickname, player_id, tournament_type
+),
+named_player_json AS (
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'requestedNickname', r.requested_nickname,
+    'available', r.matched_accounts = 1 AND NOT r.has_duplicate_results,
+    'matchedAccounts', r.matched_accounts,
+    'nickname', CASE WHEN r.matched_accounts = 1 THEN r.nickname END,
+    'reason', CASE
+      WHEN r.matched_accounts = 0 THEN 'No canonical account matched this nickname.'
+      WHEN r.matched_accounts > 1 THEN 'Multiple canonical accounts matched; manual identity review required.'
+      WHEN r.has_duplicate_results THEN 'Duplicate canonical player-tournament results make wins ambiguous.'
+      ELSE NULL END,
+    'winningFormats', CASE WHEN r.matched_accounts = 1 AND NOT r.has_duplicate_results
+      THEN coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'format', f.tournament_type, 'wins', f.wins, 'tournaments', f.tournaments
+      ) ORDER BY f.tournament_type) FROM named_format_json f
+        WHERE f.requested_nickname = r.requested_nickname AND f.player_id = r.player_id), '[]'::jsonb)
+      ELSE '[]'::jsonb END
+  ) ORDER BY r.requested_nickname), '[]'::jsonb) AS data
+  FROM named_resolution r
+),
+special_event_groups AS (
+  SELECT c.id, c.title, c.start_at, c.tournament_type,
+    CASE WHEN c.tournament_type = 'qualification_final' THEN 'qualificationFinals'
+      WHEN c.title ~* '(main[[:space:]]+event|главн[а-я]*[[:space:]]+турнир)' THEN 'mainEvents'
+      ELSE NULL END AS category
+  FROM completed c
+),
+special_event_results AS (
+  SELECT g.category, g.id, g.title, g.start_at, g.tournament_type,
+    p.display_name AS nickname, p.place
+  FROM special_event_groups g
+  JOIN clean_participation p ON p.tournament_id = g.id
+  WHERE g.category IS NOT NULL
+),
+special_event_json AS (
+  SELECT jsonb_build_object(
+    'qualificationFinals', coalesce((SELECT jsonb_agg(event_json ORDER BY event_date, event_title) FROM (
+      SELECT title AS event_title, start_at AS event_date, jsonb_build_object(
+        'title', title, 'dateMoscow', to_char(start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD'),
+        'format', tournament_type,
+        'results', jsonb_agg(jsonb_build_object('place', place, 'nickname', nickname) ORDER BY place NULLS LAST, nickname)
+      ) AS event_json
+      FROM special_event_results WHERE category = 'qualificationFinals'
+      GROUP BY id, title, start_at, tournament_type
+    ) q), '[]'::jsonb),
+    'mainEvents', coalesce((SELECT jsonb_agg(event_json ORDER BY event_date, event_title) FROM (
+      SELECT title AS event_title, start_at AS event_date, jsonb_build_object(
+        'title', title, 'dateMoscow', to_char(start_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD'),
+        'format', tournament_type,
+        'results', jsonb_agg(jsonb_build_object('place', place, 'nickname', nickname) ORDER BY place NULLS LAST, nickname)
+      ) AS event_json
+      FROM special_event_results WHERE category = 'mainEvents'
+      GROUP BY id, title, start_at, tournament_type
+    ) m), '[]'::jsonb)
+  ) AS data
+),
 nomination_rows AS (
   SELECT 'champion'::text AS category, m.*, m.wins AS metric FROM player_metrics m WHERE m.wins > 0
   UNION ALL SELECT 'hunter', m.*, m.confirmed_ko_credits FROM player_metrics m WHERE m.confirmed_ko_credits > 0
@@ -371,6 +480,13 @@ report AS (
     'largestTournaments', (SELECT data FROM largest_fields),
     'records', jsonb_build_object('highestPlayerKos',(SELECT data FROM record_ko),'highestRecordedEntries',(SELECT data FROM record_entries)),
     'nominations', coalesce((SELECT data FROM nomination_json), '{}'::jsonb) || jsonb_build_object('finalTables',jsonb_build_object('available',false,'reason','No persisted final-table marker or verified final-table boundary was found in the canonical results model.')),
+    'efficiency', jsonb_build_object(
+      'eligiblePlayerCount', (SELECT count(*)::int FROM efficiency_players),
+      'winRateTop15', coalesce((SELECT jsonb_agg(to_jsonb(w) ORDER BY w.rank) FROM win_rate_top15 w), '[]'::jsonb),
+      'podiumRateTop15', coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.rank) FROM podium_rate_top15 p), '[]'::jsonb)
+    ),
+    'namedPlayerWins', (SELECT data FROM named_player_json),
+    'specialEvents', (SELECT data FROM special_event_json),
     'activeTop30', (SELECT data FROM active_top30),
     'dealers', (SELECT data FROM dealer_json),
     'dataQuality', (SELECT to_jsonb(quality) FROM quality),

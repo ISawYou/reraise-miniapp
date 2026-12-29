@@ -6,6 +6,14 @@ if (!input) throw new Error("Usage: node scripts/awards-2026-format.mjs <report.
 const report = JSON.parse(fs.readFileSync(input, "utf8"));
 const n = (value) => value == null ? "—" : new Intl.NumberFormat("ru-RU").format(value);
 const safe = (value) => String(value ?? "—").replaceAll("|", "\\|").replaceAll("\n", " ");
+const percent = (value) => value == null ? "—" : `${n(value)}%`;
+const formatNames = {
+  classic: "Classic", phoenix: "Phoenix", deep_stack: "Deep Stack", bounty: "Bounty",
+  boss_bounty: "Boss Bounty", win_the_button: "Win The Button", mystery_bounty: "Mystery Bounty",
+  progressive_knockout: "Progressive Knockout", qualification_final: "Финал квалификации",
+  omaha_holdem_mix: "Omaha / Hold'em Mix", crazy_pineapple: "Crazy Pineapple",
+  bomb_pot: "Bomb Pot", boost_rating: "Boost Rating", free_roll: "Free Roll",
+};
 const table = (headers, rows) => [
   `| ${headers.join(" | ")} |`,
   `| ${headers.map(() => "---").join(" | ")} |`,
@@ -87,6 +95,56 @@ out.push(report.nominations?.finalTables?.available
   ? "Источник финальных столов подтверждён; данные включены в приложенную таблицу."
   : `**Недоступно:** ${report.nominations?.finalTables?.reason ?? "нет подтверждённого источника"}`);
 out.push("");
+out.push("## Эффективность игроков (не менее 20 турниров)");
+out.push("");
+const efficiency = report.efficiency ?? {};
+out.push(`В порог вошли ${n(efficiency.eligiblePlayerCount ?? 0)} игроков без конфликтов дублирующихся результатов.`);
+out.push("");
+out.push("### TOP-15 по проценту побед");
+out.push("");
+out.push((efficiency.winRateTop15 ?? []).length
+  ? table(["#", "Ник", "Турниров", "Побед", "TOP-3", "Win Rate", "Podium Rate"], efficiency.winRateTop15.map((x) => [x.rank, x.nickname, n(x.played), n(x.wins), n(x.podiums), percent(x.win_rate), percent(x.podium_rate)]))
+  : "Нет игроков с 20 подтверждёнными участиями.");
+out.push("");
+out.push("### TOP-15 по проценту TOP-3");
+out.push("");
+out.push((efficiency.podiumRateTop15 ?? []).length
+  ? table(["#", "Ник", "Турниров", "Побед", "TOP-3", "Win Rate", "Podium Rate"], efficiency.podiumRateTop15.map((x) => [x.rank, x.nickname, n(x.played), n(x.wins), n(x.podiums), percent(x.win_rate), percent(x.podium_rate)]))
+  : "Нет игроков с 20 подтверждёнными участиями.");
+out.push("");
+out.push("## Победы выбранных игроков по форматам");
+out.push("");
+for (const player of report.namedPlayerWins ?? []) {
+  out.push(`### ${safe(player.requestedNickname)}`);
+  out.push("");
+  if (!player.available) {
+    out.push(`**Недоступно:** ${player.reason ?? "канонический аккаунт не подтверждён"}`);
+  } else {
+    const rows = (player.winningFormats ?? []).map((format) => [
+      formatNames[format.format] ?? format.format,
+      n(format.wins),
+      (format.tournaments ?? []).map((tournament) => `${tournament.title} — ${tournament.dateMoscow}`).join("; "),
+    ]);
+    out.push(rows.length
+      ? table(["Формат", "Побед", "Выигранные турниры (дата МСК)"], rows)
+      : "Подтверждённых побед в периоде нет.");
+  }
+  out.push("");
+}
+out.push("## Финалы квалификаций и Main Event");
+out.push("");
+const specialEvents = report.specialEvents ?? {};
+for (const [label, events] of [["Финалы квалификаций", specialEvents.qualificationFinals ?? []], ["Main Event", specialEvents.mainEvents ?? []]]) {
+  out.push(`### ${label}`);
+  out.push("");
+  if (!events.length) out.push("В канонических завершённых турнирах 2026 года не найдено.");
+  for (const event of events) {
+    out.push(`**${safe(event.title)} — ${event.dateMoscow} МСК**`);
+    out.push("");
+    out.push(table(["Место", "Ник"], (event.results ?? []).map((x) => [x.place ?? "—", x.nickname])));
+    out.push("");
+  }
+}
 out.push("## TOP-30 активных игроков для голосования сообщества");
 out.push("");
 out.push(table(["#", "Ник", "Сыграно", "Победы", "Первое участие", "Последнее участие", "Проверка аккаунта"], (report.activeTop30 ?? []).map((x, i) => [i + 1, x.nickname, n(x.played), x.wins == null ? "спорные строки — победы не показаны" : n(x.wins), x.firstPlayedMoscow, x.lastPlayedMoscow, (x.reviewFlags ?? []).join("; ") || "—"])));
