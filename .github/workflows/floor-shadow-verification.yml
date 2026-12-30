@@ -180,6 +180,8 @@ jobs:
                 "app/api/players/[id]/awards/2026/route.test.ts",
                 "app/api/players/[id]/awards/2026/route.ts",
                 "app/players/[id]/page.tsx",
+                "app/players/[id]/__tests__/team-card.test.tsx",
+                "app/players/[id]/__tests__/logout-visibility.test.tsx",
                 "components/achievements/achievement-visual.tsx",
                 "components/admin/awards-2026-manager.tsx",
                 "components/awards/player-awards-2026.tsx",
