@@ -11,7 +11,7 @@ test("captures issued award cards and the existing showcase at mobile widths", a
     await expect(page.getByTestId("profile-awards-2026")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Synthetic Awards Preview" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Витрина достижений" }).locator("img")).toHaveCount(4);
-    await expect(page.getByText("Synthetic award preview", { exact: true })).toBeVisible();
+    await expect(page.getByText("Синтетическая номинация чемпиона", { exact: true })).toBeVisible();
     await expect.poll(() => page.locator("img").evaluateAll((images) => images.filter((image) => image.complete && image.naturalWidth > 0).length)).toBeGreaterThanOrEqual(7);
     const layout = await page.evaluate(() => ({
       viewportWidth: window.innerWidth,
