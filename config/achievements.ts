@@ -161,6 +161,10 @@ export const ACHIEVEMENT_VISUAL_KEY = {
   HEADHUNTER: "headhunter",
   MARCO_REUS: "marco_reus",
   RERAISE_2026: "reraise_2026",
+  AWARDS_2026_CHAMPION: "awards_2026_champion",
+  AWARDS_2026_LAUREATE: "awards_2026_laureate",
+  AWARDS_2026_AMBASSADOR: "awards_2026_ambassador",
+  AWARDS_2026_TEAM: "awards_2026_team",
 } as const;
 export type AchievementVisualKey =
   (typeof ACHIEVEMENT_VISUAL_KEY)[keyof typeof ACHIEVEMENT_VISUAL_KEY];
@@ -902,7 +906,70 @@ export const ACHIEVEMENTS_CATALOG = [
     hidden: false,
     sortOrder: 34,
   },
+  {
+    id: "awards_2026_champion",
+    code: "awards_2026_champion",
+    name: "Чемпион года 2026",
+    description: "Высшая персональная награда РЕРЕЙЗ AWARDS 2026.",
+    category: ACHIEVEMENT_CATEGORY.COLLECTIBLE,
+    icon: ACHIEVEMENT_ICON.AWARD,
+    type: ACHIEVEMENT_TYPE.MANUAL,
+    source: ACHIEVEMENT_SOURCE.MANUAL,
+    visualKey: ACHIEVEMENT_VISUAL_KEY.AWARDS_2026_CHAMPION,
+    hidden: true,
+    sortOrder: 35,
+  },
+  {
+    id: "awards_2026_laureate",
+    code: "awards_2026_laureate",
+    name: "Лауреат РЕРЕЙЗ AWARDS 2026",
+    description: "Персональная награда лауреата РЕРЕЙЗ AWARDS 2026.",
+    category: ACHIEVEMENT_CATEGORY.COLLECTIBLE,
+    icon: ACHIEVEMENT_ICON.AWARD,
+    type: ACHIEVEMENT_TYPE.MANUAL,
+    source: ACHIEVEMENT_SOURCE.MANUAL,
+    visualKey: ACHIEVEMENT_VISUAL_KEY.AWARDS_2026_LAUREATE,
+    hidden: true,
+    sortOrder: 36,
+  },
+  {
+    id: "awards_2026_ambassador",
+    code: "awards_2026_ambassador",
+    name: "РЕРЕЙЗ без границ 2026",
+    description: "За достойное представление клуба РЕРЕЙЗ на выездных турнирах в 2026 году.",
+    category: ACHIEVEMENT_CATEGORY.COLLECTIBLE,
+    icon: ACHIEVEMENT_ICON.AWARD,
+    type: ACHIEVEMENT_TYPE.MANUAL,
+    source: ACHIEVEMENT_SOURCE.MANUAL,
+    visualKey: ACHIEVEMENT_VISUAL_KEY.AWARDS_2026_AMBASSADOR,
+    hidden: true,
+    sortOrder: 37,
+  },
+  {
+    id: "awards_2026_team",
+    code: "awards_2026_team",
+    name: "За вклад в развитие РЕРЕЙЗ",
+    description: "Награда за вклад в развитие клуба РЕРЕЙЗ.",
+    category: ACHIEVEMENT_CATEGORY.COLLECTIBLE,
+    icon: ACHIEVEMENT_ICON.AWARD,
+    type: ACHIEVEMENT_TYPE.MANUAL,
+    source: ACHIEVEMENT_SOURCE.MANUAL,
+    visualKey: ACHIEVEMENT_VISUAL_KEY.AWARDS_2026_TEAM,
+    hidden: true,
+    sortOrder: 38,
+  },
 ] as const satisfies readonly AchievementDefinition[];
+
+export const AWARDS_2026_ACHIEVEMENT_CODES = [
+  "awards_2026_champion",
+  "awards_2026_laureate",
+  "awards_2026_ambassador",
+  "awards_2026_team",
+] as const;
+
+export function isAwards2026AchievementCode(code: string): boolean {
+  return (AWARDS_2026_ACHIEVEMENT_CODES as readonly string[]).includes(code);
+}
 
 // Closed union of every achievement code that actually exists in the
 // catalog today — derived, not hand-maintained. Adding a catalog entry

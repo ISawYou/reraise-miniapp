@@ -28,6 +28,7 @@ import { PlayerAvatarImage } from "@/components/profile/player-avatar-image";
 import { logEvent } from "@/lib/activity-client";
 import { AchievementVisual } from "@/components/achievements/achievement-visual";
 import { TrophyMedal } from "@/components/trophies/trophy-medal";
+import { PlayerAwards2026 } from "@/components/awards/player-awards-2026";
 import type { AchievementVisualConfig } from "@/config/achievement-visuals";
 import { TeamIdentity } from "@/components/teams/team-ui";
 import type { TournamentVisualConfig } from "@/config/tournament-visuals";
@@ -665,6 +666,7 @@ export default function PlayerProfilePage() {
               ) : null}
             </div>
           ) : null}
+          {playerId ? <PlayerAwards2026 playerId={playerId} isOwnProfile={isOwnProfile} /> : null}
           {isOwnProfile && dealerCard?.dealer ? (
             <ProfileNavigationRow
               href="/dealer"
