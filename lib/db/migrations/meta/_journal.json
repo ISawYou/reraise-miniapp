@@ -386,6 +386,13 @@
       "when": 1798480800000,
       "tag": "0055_reraise_2026_collectible",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798644851324,
+      "tag": "0056_awards_2026_personal_awards",
+      "breakpoints": true
     }
   ]
 }

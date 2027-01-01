@@ -26,6 +26,8 @@ on:
       - "lib/db/migrations/meta/0051_snapshot.json"
       - "lib/db/migrations/0055_reraise_2026_collectible.sql"
       - "lib/db/migrations/meta/0055_snapshot.json"
+      - "lib/db/migrations/0056_awards_2026_personal_awards.sql"
+      - "lib/db/migrations/meta/0056_snapshot.json"
       - "lib/db/migrations/meta/_journal.json"
       - "config/achievements.ts"
       - "config/achievement-visuals.ts"
@@ -121,6 +123,7 @@ jobs:
             const changed = execFileSync("git", ["diff", "--name-only", baseDiff], { encoding: "utf8" }).split("\n").filter(Boolean);
             const adventRelease = addedEntries.length === 1 && addedEntries[0].tag === "0053_advent_2026";
               const annualCollectibleRelease = addedEntries.length === 1 && addedEntries[0].tag === "0055_reraise_2026_collectible";
+              const awards2026Release = addedEntries.length === 1 && addedEntries[0].tag === "0056_awards_2026_personal_awards";
             const isAdventFile = file => file.startsWith("app/admin/advent/2026/") ||
               file.startsWith("app/advent/2026/") ||
               file.startsWith("app/api/admin/advent/2026/") ||
@@ -163,6 +166,51 @@ jobs:
                   ".github/workflows/legacy-infrastructure-verification.yml",
                 ]);
                 if (changed.some(file => !file.startsWith("lib/db/migrations/") && !allowedFiles.has(file))) throw new Error("Annual collectible migration may include only its reviewed achievement and Advent files");
+            } else if (awards2026Release) {
+              const expectedMigrationFiles = ["lib/db/migrations/0056_awards_2026_personal_awards.sql", "lib/db/migrations/meta/0056_snapshot.json", "lib/db/migrations/meta/_journal.json"];
+              if (expectedMigrationFiles.some(file => !migrationDiff.includes(file))) throw new Error("AWARDS 2026 migration 0056 SQL, snapshot, and journal must all be present");
+              const allowedFiles = new Set([
+                ".github/workflows/awards-2026-verification.yml",
+                ".github/workflows/floor-shadow-verification.yml",
+                ".github/workflows/legacy-infrastructure-verification.yml",
+                "app/admin/awards/2026/page.tsx",
+                "app/admin/sections.tsx",
+                "app/api/admin/awards/2026/route.test.ts",
+                "app/api/admin/awards/2026/route.ts",
+                "app/api/players/[id]/awards/2026/route.test.ts",
+                "app/api/players/[id]/awards/2026/route.ts",
+                "app/players/[id]/page.tsx",
+                "components/achievements/achievement-visual.tsx",
+                "components/admin/awards-2026-manager.tsx",
+                "components/awards/player-awards-2026.tsx",
+                "config/__tests__/achievement-thumbnails.test.ts",
+                "config/__tests__/awards-2026-artwork.test.ts",
+                "config/achievement-visuals.ts",
+                "config/achievements.ts",
+                "features/__tests__/achievements.test.ts",
+                "features/__tests__/awards-2026.test.ts",
+                "features/achievements.ts",
+                "features/awards-2026.ts",
+                "lib/__tests__/admin-permissions.test.ts",
+                "lib/awards-2026/catalog.ts",
+                "lib/db/schema/index.ts",
+                "lib/db/schema/playerAwards.ts",
+                "lib/repositories/index.ts",
+                "lib/repositories/player-award/PostgresPlayerAwardRepository.integration.test.ts",
+                "lib/repositories/player-award/PostgresPlayerAwardRepository.ts",
+                "lib/repositories/player-award/PlayerAwardRepository.ts",
+                "lib/repositories/player-award/index.ts",
+                "public/awards/2026/ambassador.webp",
+                "public/awards/2026/champion.webp",
+                "public/awards/2026/laureate.webp",
+                "public/awards/2026/team.webp",
+                "tests/awards-2026/PreviewClient.tsx",
+                "tests/awards-2026/assert-private-roster-not-client.mjs",
+                "tests/awards-2026/awards-2026.spec.mjs",
+                "tests/awards-2026/playwright.config.mjs",
+                "tests/awards-2026/preview-route.mjs",
+              ]);
+              if (changed.some(file => !file.startsWith("lib/db/migrations/") && !allowedFiles.has(file))) throw new Error("AWARDS 2026 migration may include only its reviewed personal-award runtime, tests, and visual assets");
             } else if (changed.some(file => !file.startsWith("lib/db/migrations/") && ![".github/workflows/floor-shadow-verification.yml", ".github/workflows/akis-closed-tournament-verification.yml", ".github/workflows/legacy-infrastructure-verification.yml", ".github/workflows/advent-2026-verification.yml", ".github/workflows/deploy.yml"].includes(file))) {
               throw new Error("An additional migration must be released without changing runtime schema declarations");
             }
