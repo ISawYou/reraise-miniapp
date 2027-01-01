@@ -57,7 +57,7 @@ test("captures the Super Admin preview with prepared, granted, and unresolved st
   await mkdir(screenshotDir, { recursive: true });
   await page.setViewportSize({ width: 430, height: 932 });
   await page.goto("/awards-2026-preview?view=admin");
-  await expect(page.getByRole("heading", { name: "AWARDS 2026" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AWARDS 2026", exact: true })).toBeVisible();
   await expect(page.locator('[data-award-status="prepared"]')).toHaveCount(2);
   await expect(page.locator('[data-award-status="granted"]')).toHaveCount(1);
   await expect(page.locator('[data-award-status="unresolved"]')).toHaveCount(1);
