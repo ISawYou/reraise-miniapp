@@ -103,6 +103,13 @@ describe("isAdminRouteAllowedForOperator -- Advent gift handoff only", () => {
   });
 });
 
+describe("isAdminRouteAllowedForOperator -- AWARDS 2026 Super Admin only", () => {
+  it("keeps the confidential roster and grant endpoint unavailable to operators", () => {
+    expect(isAdminRouteAllowedForOperator("GET", "/api/admin/awards/2026")).toBe(false);
+    expect(isAdminRouteAllowedForOperator("POST", "/api/admin/awards/2026")).toBe(false);
+  });
+});
+
 // RELEASE A -- Admin Operations. Referral simplification: operator may
 // view the player list and edit ONLY referral_count via the narrow
 // count-only route; the generic bundled-action route (free-reentry

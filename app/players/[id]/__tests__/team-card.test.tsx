@@ -157,6 +157,8 @@ describe("Profile V2 composition", () => {
           ? { wrapped_2026_available: wrappedCampaignAvailable }
         : url.endsWith("/trophies")
           ? { totalVictories: 0, trophies: [] }
+        : url.endsWith("/awards/2026")
+          ? { awards: [] }
           : { visuals: [] },
     })));
   }

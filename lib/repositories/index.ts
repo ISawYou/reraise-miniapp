@@ -8,6 +8,7 @@ export * from "./email-otp";
 export * from "./player";
 export * from "./season";
 export * from "./achievement";
+export * from "./player-award";
 export * from "./tournament";
 export * from "./registration";
 export * from "./tournament-live-state";

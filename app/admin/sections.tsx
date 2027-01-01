@@ -211,6 +211,11 @@ const SYSTEM_SECTION = {
       ),
     },
     {
+      href: "/admin/awards/2026",
+      title: "РЕРЕЙЗ AWARDS 2026",
+      icon: <span aria-hidden="true">✦</span>,
+    },
+    {
       href: "/admin/tournament-visuals",
       title: "Оформление турниров",
       icon: (

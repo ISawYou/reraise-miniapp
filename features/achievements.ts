@@ -8,6 +8,7 @@ import {
   ACHIEVEMENT_TYPE,
   ACHIEVEMENTS_CATALOG,
   getAchievementDefinition,
+  isAwards2026AchievementCode,
 } from "@/config/achievements";
 import { runAchievementEngine } from "@/lib/achievement-engine";
 import type { PlayerAchievementMetrics } from "@/lib/achievement-engine";
@@ -353,6 +354,9 @@ async function upsertGrantedAchievement(playerId: string, code: string): Promise
 }
 
 function assertManualAchievement(code: string) {
+  if (isAwards2026AchievementCode(code)) {
+    throw new Error("РЕРЕЙЗ AWARDS 2026 выдаются только через защищённый раздел награждения");
+  }
   const definition = getAchievementDefinition(code);
 
   if (!definition) {
@@ -412,7 +416,7 @@ export async function getManualAchievementsForPlayer(playerId: string) {
   const summaryByCode = new Map(summaries.map((row) => [row.achievement_code, row]));
 
   return ACHIEVEMENTS_CATALOG.filter(
-    (definition) => definition.type === ACHIEVEMENT_TYPE.MANUAL
+    (definition) => definition.type === ACHIEVEMENT_TYPE.MANUAL && !isAwards2026AchievementCode(definition.code)
   ).map((definition) => {
     const summary = summaryByCode.get(definition.code);
     return {

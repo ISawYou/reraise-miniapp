@@ -4,7 +4,13 @@ import { chromium } from "playwright";
 
 const baseUrl = process.env.PREVIEW_BASE_URL || "http://127.0.0.1:4179";
 const adminId = "00000000-0000-4000-8000-000000000804";
-const firstEntryPlayerId = "00000000-0000-4000-8000-000000000801";
+let adventPreviewAt = null;
+const injectAdventPreviewAt = async (route) => {
+  if (!adventPreviewAt) return route.continue();
+  const url = new URL(route.request().url());
+  url.searchParams.set("previewAt", adventPreviewAt);
+  await route.continue({ url: url.toString() });
+};
 const secret = process.env.SESSION_SECRET;
 if (!secret) throw new Error("SESSION_SECRET is required");
 const sessionCookie = (playerId) => ({ name: "reraise_session", value: `${playerId}.${createHmac("sha256", secret).update(playerId).digest("hex")}`, url: baseUrl, httpOnly: true, sameSite: "Lax" });
@@ -24,7 +30,11 @@ for (const width of [320, 360, 390, 430, 1440]) {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
   for (const [name, route] of [["home", "/"], ["calendar", "/advent/2026"], ["admin", "/admin/advent/2026"], ["issue", "/admin/advent/2026/issue"], ["profile", "/players/00000000-0000-4000-8000-000000000804"], ["achievements", "/players/00000000-0000-4000-8000-000000000804/achievements"]]) {
-    await context.addCookies([sessionCookie(name === "home" ? firstEntryPlayerId : adminId)]);
+    if (name === "home") {
+      adventPreviewAt = "2026-12-29T12:00:00+03:00";
+      await page.route("**/api/advent/2026", injectAdventPreviewAt);
+    }
+    await context.addCookies([sessionCookie(adminId)]);
     await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 60000 });
     if (name === "profile") await page.getByTestId("profile-hero").waitFor({ timeout: 45000 });
     else if (name === "home") await page.getByRole("dialog", { name: "Твой новогодний календарь уже здесь" }).waitFor({ timeout: 45000 });
@@ -85,6 +95,19 @@ for (const width of [320, 360, 390, 430, 1440]) {
       await page.reload();
       await page.getByTestId("home-advent-promo").waitFor({ timeout: 15000 });
       if (await page.getByRole("dialog").count()) errors.push(`Home Advent prompt repeated after dismissal at ${width}px`);
+
+      adventPreviewAt = "2027-01-01T12:00:00+03:00";
+      await page.reload();
+      await page.waitForLoadState("networkidle", { timeout: 15000 });
+      const endedState = await page.evaluate(async () => {
+        const response = await fetch("/api/advent/2026", { credentials: "include", cache: "no-store" });
+        const data = await response.json();
+        return { status: response.status, ended: data.ended };
+      });
+      if (endedState.status !== 200 || endedState.ended !== true) errors.push(`Advent campaign did not report ended at 2027-01-01: ${JSON.stringify(endedState)}`);
+      if (await page.getByRole("dialog").count()) errors.push(`Home Advent prompt appeared after the campaign ended at ${width}px`);
+      await page.unroute("**/api/advent/2026", injectAdventPreviewAt);
+      adventPreviewAt = null;
     }
     if (name === "calendar") {
       const state = await page.evaluate(async () => {

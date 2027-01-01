@@ -101,6 +101,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.includes("profile-v2")) return Promise.resolve(Response.json(profile(mocks.playerId, mocks.playerId === "p1" ? "own" : "public")));
     if (url.includes("/trophies")) return Promise.resolve(Response.json({ totalVictories: 0, trophies: [] }));
+    if (url.endsWith("/awards/2026")) return Promise.resolve(Response.json({ awards: [] }));
     if (url.includes("achievement-visuals")) return Promise.resolve(Response.json({ visuals: [] }));
     return Promise.resolve(Response.json({}));
   }));

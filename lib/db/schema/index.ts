@@ -5,6 +5,7 @@ export * from "./tournamentInvitations";
 export * from "./registrations";
 export * from "./results";
 export * from "./achievements";
+export * from "./playerAwards";
 export * from "./tournamentLiveState";
 export * from "./tournamentMysteryBounty";
 export * from "./tournamentLateRegistration";

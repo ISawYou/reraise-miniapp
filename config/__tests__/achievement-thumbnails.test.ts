@@ -25,9 +25,12 @@ function pngDimensions(path: string): { width: number; height: number } {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-const builtInFiles = [...new Set(Object.values(DEFAULT_ACHIEVEMENT_VISUALS))].map(
-  (assetUrl) => assetUrl.replace("/achievement-assets/", ""),
-);
+// The generator has an explicit PNG source list. The legacy annual medal and
+// the AWARDS 2026 collection use separately authored WebP originals and are
+// verified by their own format-specific artwork checks.
+const builtInFiles = [...new Set(Object.values(DEFAULT_ACHIEVEMENT_VISUALS))]
+  .filter((assetUrl) => assetUrl.startsWith("/achievement-assets/") && assetUrl.endsWith(".png"))
+  .map((assetUrl) => assetUrl.replace("/achievement-assets/", ""));
 
 describe("achievement thumbnails -- generated asset verification", () => {
   it("every DEFAULT_ACHIEVEMENT_VISUALS built-in local asset has a generated thumbnail", () => {

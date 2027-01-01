@@ -811,6 +811,7 @@ describe("manual achievement moderation", () => {
     expect(codes).not.toContain("headhunter"); // automatic, excluded
     expect(codes).not.toContain("marco_reus"); // automatic, excluded
     expect(codes).not.toContain("number_one"); // event-based automatic, excluded
+    expect(codes).not.toContain("awards_2026_champion"); // exclusive Awards only, excluded from operator manual moderation
 
     const royalFlush = list.find((a) => a.code === "royal_flush");
     expect(royalFlush).toMatchObject({ granted: true, completed_at: "2020-01-01T00:00:00.000Z" });
@@ -818,6 +819,16 @@ describe("manual achievement moderation", () => {
 
   it("rejects granting number_one (event-based automatic) through the manual API", async () => {
     await expect(grantManualAchievement(PLAYER_ID, "number_one")).rejects.toThrow(/automatic/);
+    expect(mockAchievementRepository.upsertMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects granting an exclusive AWARDS medal through generic manual achievement moderation", async () => {
+    await expect(grantManualAchievement(PLAYER_ID, "awards_2026_champion")).rejects.toThrow(/только через защищённый раздел награждения/);
+    expect(mockAchievementRepository.upsertMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects revoking an exclusive AWARDS medal through generic manual achievement moderation", async () => {
+    await expect(revokeManualAchievement(PLAYER_ID, "awards_2026_champion")).rejects.toThrow(/только через защищённый раздел награждения/);
     expect(mockAchievementRepository.upsertMany).not.toHaveBeenCalled();
   });
 });
